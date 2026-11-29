@@ -535,14 +535,26 @@ function codeBlocks(markdown: string): string[] {
   return [...text.matchAll(/^ *```[^\n]*\n([\s\S]*?)^ *```/gm)].map((m) => m[1] ?? '');
 }
 
-/** A secret on the docker command line: `-e`, `--env`, `--env=`, quoted or glued (#51 M4). */
+/**
+ * A secret on the docker command line: `-e`, `--env`, `--env=`, `--build-arg`, quoted or
+ * glued (#51 M4, #59). A build arg stays in the image history, so it is flagged whatever
+ * its value.
+ */
 const SECRET_ON_COMMAND_LINE =
-  /(?:^|\s)(?:-e|--env)(?:\s+|=)?["']?(TOKEN_SECRET(_PREVIOUS)?|REDIS_URL)\b/m;
+  /(?:^|\s)(?:-e|--env|--build-arg)(?:\s+|=)?["']?(TOKEN_SECRET(_PREVIOUS)?|REDIS_URL)\b/m;
 
-/** The `-e`/`--env` secret in `text`, if any, also across `\` line continuations. */
+/** The `-e`/`--env`/`--build-arg` secret in `text`, if any, also across `\` line continuations. */
 function secretOnCommandLine(text: string): string | null {
   const joined = text.replace(/\r\n/g, '\n').replace(/\\\n[ \t]*/g, ' ');
   return SECRET_ON_COMMAND_LINE.exec(joined)?.[0] ?? null;
+}
+
+/** A Dockerfile `ENV`/`ARG` naming a secret, anywhere on the line: it stays in the image (#59). */
+const SECRET_IN_IMAGE = /^[ \t]*(?:ENV|ARG)[ \t][^\n]*?\b(TOKEN_SECRET(?:_PREVIOUS)?|REDIS_URL)\b/m;
+
+/** The Dockerfile `ENV`/`ARG` line naming a secret in `text`, if any. */
+function secretInImage(text: string): string | null {
+  return SECRET_IN_IMAGE.exec(text.replace(/\r\n/g, '\n'))?.[0] ?? null;
 }
 
 /**
@@ -590,6 +602,11 @@ describe('operator guide passes secrets safely (#51)', () => {
       '  -e TOKEN_SECRET="$(cat /run/secrets/x)" img',
       'docker run -e \\\n  TOKEN_SECRET=x img',
       'docker run --env \\\r\n  "REDIS_URL=x" img',
+      'docker build --build-arg TOKEN_SECRET=x .',
+      'docker build --build-arg=REDIS_URL=x .',
+      'docker build --build-arg "TOKEN_SECRET_PREVIOUS=x" .',
+      'docker build --build-arg TOKEN_SECRET .',
+      'docker build \\\n  --build-arg TOKEN_SECRET=x .',
     ]) {
       expect(secretOnCommandLine(bad), bad).not.toBeNull();
     }
@@ -597,8 +614,31 @@ describe('operator guide passes secrets safely (#51)', () => {
       'docker run --env-file "$HOME/sync-server.env" img',
       '-e SYNC_CONFIG_PATH=/x',
       'docker run -e SYNC_CONFIG_PATH=/x \\\n  --env-file "$HOME/sync-server.env" img',
+      'docker build --build-arg NODE_VERSION=22 .',
+      'docker build --build-arg TOKEN_SECRET_FILE=/run/secrets/x .',
+      '-e TOKEN_SECRET_FILE=/run/secrets/sync_token_secret',
     ]) {
       expect(secretOnCommandLine(ok), ok).toBeNull();
+    }
+    for (const bad of [
+      'ENV TOKEN_SECRET=abc',
+      'ENV TOKEN_SECRET abc',
+      'ARG REDIS_URL=redis://:pw@redis',
+      'ARG TOKEN_SECRET_PREVIOUS',
+      'ENV NODE_ENV=production TOKEN_SECRET=abc',
+      'ENV TOKEN_SECRET=${TOKEN_SECRET}',
+      '  ENV "REDIS_URL"="redis://:pw@redis"',
+    ]) {
+      expect(secretInImage(bad), bad).not.toBeNull();
+    }
+    for (const ok of [
+      'ENV TOKEN_SECRET_FILE=/run/secrets/sync_token_secret',
+      'ENV REDIS_URL_FILE=/run/secrets/redis_url',
+      'ARG NODE_VERSION',
+      'ENV NODE_ENV=production',
+      '# ENV TOKEN_SECRET=abc',
+    ]) {
+      expect(secretInImage(ok), ok).toBeNull();
     }
     expect(literalSecrets('    TOKEN_SECRET: abc')).toHaveLength(1);
     expect(literalSecrets("      - 'REDIS_URL=redis://:pw@redis:6379'")).toHaveLength(1);
@@ -661,10 +701,11 @@ describe('operator guide passes secrets safely (#51)', () => {
     }
   });
 
-  it('passes no secret with -e or --env in any example', () => {
+  it('passes no secret with -e, --env, --build-arg, ENV or ARG in any example', () => {
     expect(blocks.length).toBeGreaterThan(5);
     for (const block of blocks) {
       expect(secretOnCommandLine(block), block).toBeNull();
+      expect(secretInImage(block), block).toBeNull();
     }
   });
 
