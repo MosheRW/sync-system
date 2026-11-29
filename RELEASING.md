@@ -507,7 +507,7 @@ always be run again:
   export MSYS_NO_PATHCONV=1
   [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'set V=X.Y.Z'; exit 1; }
   [[ "$M" =~ ^[0-9a-f]{40}$ ]] || { echo 'set M (step 1)'; exit 1; }
-  [ -n "${IMG:-}" ] && [ "$IMG" = "${REL:-}/image" ] || { echo 'set REL and IMG (Phase B setup)'; exit 1; }
+  [ -n "${REL:-}" ] && [ "${IMG:-}" = "$REL/image" ] || { echo 'set REL and IMG (Phase B setup)'; exit 1; }
   SRC_URL="${SRC_URL:-https://github.com/MosheRW/sync-system.git}"; REF="${REF:-v$V}"
   D="$IMG"; if command -v cygpath >/dev/null; then D="$(cygpath -m "$IMG")"; fi
   rm -rf "$D/src"
@@ -590,7 +590,7 @@ logouts and the removal of the config run on every exit:
   [[ "$M" =~ ^[0-9a-f]{40}$ ]] || { echo 'set M (step 1)'; exit 1; }
   [[ "$V" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+$ ]] || { echo 'set V=X.Y.Z'; exit 1; }
   MAJOR="${BASH_REMATCH[1]}"; MINOR="${BASH_REMATCH[2]}"
-  [ -n "${IMG:-}" ] && [ "$IMG" = "${REL:-}/image" ] || { echo 'set REL and IMG (Phase B setup)'; exit 1; }
+  [ -n "${REL:-}" ] && [ "${IMG:-}" = "$REL/image" ] || { echo 'set REL and IMG (Phase B setup)'; exit 1; }
   D="$IMG"; if command -v cygpath >/dev/null; then D="$(cygpath -m "$IMG")"; fi
   [ "$(git -C "$D/src" rev-parse HEAD)" = "$M" ] || { echo 'the clone is not the release commit: run the check block again'; exit 1; }
   [ -z "$(git -C "$D/src" status --porcelain --ignored)" ] || { echo 'the clone is not clean: run the check block again'; exit 1; }

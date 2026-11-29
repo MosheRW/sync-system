@@ -601,6 +601,27 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
       );
       expect(phaseB.replace(/\s+/g, ' ')).toContain('A bad `V` leaves `REL` and `IMG` unset');
     });
+
+    it('refuses an empty REL in both step 6 blocks, before the clone is touched (control 4)', () => {
+      const guard =
+        '[ -n "${REL:-}" ] && [ "${IMG:-}" = "$REL/image" ] || { echo \'set REL and IMG (Phase B setup)\'; exit 1; }';
+      const sixth = step('6. The server image');
+      expect(sixth.split(guard).length - 1, guard).toBe(2);
+      expect(doc).not.toContain('[ -n "${IMG:-}" ] && [ "$IMG" = "${REL:-}/image" ]');
+      const all = blocks(sixth);
+      const check = all.find((lines) => at(lines, 'rm -rf "$D/src"') > -1) ?? [];
+      const push = all.find((lines) => at(lines, 'docker buildx build ') > -1) ?? [];
+      // T2: the guard runs before D is set and before anything under it is removed or read
+      expect(at(check, guard), guard).toBeGreaterThan(-1);
+      expect(at(check, guard), 'before D="$IMG"').toBeLessThan(at(check, 'D="$IMG"'));
+      expect(at(check, guard), 'before rm -rf "$D/src"').toBeLessThan(at(check, 'rm -rf "$D/src"'));
+      const firstGit = push.findIndex((line) => line.includes('git -C "$D/src"'));
+      expect(at(push, guard), guard).toBeGreaterThan(-1);
+      expect(firstGit, 'git -C "$D/src"').toBeGreaterThan(-1);
+      expect(at(push, guard), 'before D="$IMG"').toBeLessThan(at(push, 'D="$IMG"'));
+      expect(at(push, guard), 'before the first git -C "$D/src"').toBeLessThan(firstGit);
+      expectInSubshell(check, [guard], 'rm -rf "$D/src"');
+    });
   });
 
   it('keeps the registry DOCKER_CONFIG a mktemp folder, never under $REL (L9, #81)', () => {
@@ -614,7 +635,7 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
   it('re-clones in the check block and re-checks the clone before the push (#81, L2, L3)', () => {
     const push = step('6. The server image');
     const guard =
-      '[ -n "${IMG:-}" ] && [ "$IMG" = "${REL:-}/image" ] || { echo \'set REL and IMG (Phase B setup)\'; exit 1; }';
+      '[ -n "${REL:-}" ] && [ "${IMG:-}" = "$REL/image" ] || { echo \'set REL and IMG (Phase B setup)\'; exit 1; }';
     expect(push.split(guard).length - 1).toBe(2);
     const clone = push.indexOf('git clone');
     expect(push.indexOf('rm -rf "$D/src"')).toBeLessThan(clone);
