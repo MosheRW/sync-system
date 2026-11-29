@@ -981,14 +981,47 @@ secrets:
   `docker compose up`. If the external secret is not found, fix the
   deployment; never fall back to `environment:`.
 
-- In Swarm mode, drop the `ports:` entry. `docker stack deploy` ignores the
-  `127.0.0.1:` part and publishes the port on every interface, so clients
-  could reach the server over plain HTTP, bypassing TLS. Long syntax with
-  `mode: host` also listens on every interface, and `host_ip` is rejected
-  (checked with Docker 29.10). Instead, run the reverse proxy as a service on
-  the same overlay network (the stack's default network is enough), publish
-  only the proxy's port, and point it at `http://sync-server:8080` instead of
+- In Swarm mode, drop the `ports:` entry of `sync-server` (and of Redis, if
+  it runs in the stack). `docker stack deploy` ignores the `127.0.0.1:` part
+  and publishes the port on every interface, so clients could reach the
+  server over plain HTTP, bypassing TLS. Long syntax with `mode: host` also
+  listens on every interface, and `host_ip` is rejected (checked with Docker
+  29.2.0). Instead, run the reverse proxy as a service on the same overlay
+  network (the stack's default network is enough), publish only the proxy's
+  port, and point it at `http://sync-server:8080` instead of
   `127.0.0.1:8080`.
+- Publish the proxy's port with the long syntax and `mode: host`, not
+  through the default routing mesh. Through the mesh, nginx sees the
+  `ingress` network's address (`10.0.0.x`) for every client, so an
+  allow-list of `10.0.0.0/8` admits everyone and `limit_conn perip` counts
+  all clients as one; with `mode: host` it sees each client's own address
+  (checked with Docker 29.2.0). A `mode: host` port opens only on the nodes
+  that run a proxy task, and only one such task fits on a node per port: pin
+  the proxy with a placement constraint on `node.labels` (set by a manager
+  with `docker node update --label-add`, not `engine.labels`, which a node
+  sets itself) or use `deploy.mode: global`, and point DNS or the load
+  balancer at those nodes. An unprivileged proxy listens on a high port
+  inside the container:
+
+  ```yaml
+  services:
+    proxy:
+      image: nginxinc/nginx-unprivileged:1.30.6-alpine # pin a version and digest
+      ports:
+        - target: 8443 # nginx: listen 8443 ssl;
+          published: 443
+          protocol: tcp
+          mode: host
+      deploy:
+        placement:
+          constraints: [node.labels.sync-proxy == true]
+  ```
+
+  Docker inserts its published-port rules ahead of the host firewall's own
+  rules, so ufw or firewalld INPUT rules do not limit this port; to restrict
+  who can reach it, use the cloud provider's security group or the
+  `DOCKER-USER` chain.
+
 - For a rotation, add a second secret (`sync_token_secret_previous`) under
   the service and the top-level `secrets:` (in Swarm, with the same `uid`,
   `gid` and `mode`), and set
