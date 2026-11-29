@@ -123,17 +123,25 @@ release.
 Set these in your shell first (none of them is a secret):
 
 ```sh
-unset REF MODE SRC_URL M                # left over from a dry run in this terminal
+unset REF MODE SRC_URL M REL IMG        # left over from a dry run, an older V or a bad V
 export V=1.0.0                          # the version on main
 export PR=0                             # the merged PR to release, see "Which PR" below
-export REL="$HOME/sync-release-$V"      # outside the repo; the same in every terminal
-export IMG="$REL/image"                 # the step 6 clone
+if [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  export REL="$HOME/sync-release-$V"    # outside the repo; the same in every terminal
+  export IMG="$REL/image"               # the step 6 clone
+else
+  echo 'set V=X.Y.Z, then paste these lines again'
+fi
 ( set -euo pipefail
   [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'set V=X.Y.Z'; exit 1; }
+  [ "${REL:-}" = "$HOME/sync-release-$V" ] || { echo 'REL is not set (Phase B setup)'; exit 1; }
   [ ! -L "$REL" ] || { echo "$REL is a symlink"; exit 1; }
   mkdir -p "$REL" && chmod 700 "$REL"
 )
 ```
+
+A bad `V` leaves `REL` and `IMG` unset, so every later block stops instead
+of using an older folder.
 
 `$REL` holds the bundle, the checked tarballs and the step 6 clone. It is
 fixed per version, so a new terminal finds the same folder. It is outside
