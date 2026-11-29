@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { GroupLock } from '../src/groups/group-lock.js';
 import { GroupTimers } from '../src/groups/group-timers.js';
 import { createLogger } from '../src/logging/logger.js';
@@ -19,18 +19,23 @@ const NOW = 1_767_225_600_000;
 describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
   let link: RedisLink;
   let inspect: Awaited<ReturnType<typeof inspector>>;
-  let prefix = randomPrefix();
+  /** Only the contract harness below uses this; every other test has its own local prefix. */
+  let contractPrefix = randomPrefix();
   beforeAll(async () => {
-    link = await testLink(prefix);
+    link = await testLink(randomPrefix());
     inspect = await inspector();
   });
   afterAll(async () => {
     inspect.close();
     await link.close();
   });
+  // A spy left by a failed or timed-out test must not reach the next one.
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
   async function setup() {
-    prefix = randomPrefix();
+    const prefix = randomPrefix();
     const scheduler = new ManualScheduler(NOW);
     const ctx = redisContext({
       link,
@@ -59,12 +64,13 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
       await backend.runDue();
       while (pending.size > 0) await Promise.all([...pending]);
     };
-    return { scheduler, store, backend, timers, inTask, settle };
+    return { prefix, scheduler, store, backend, timers, inTask, settle };
   }
 
   timerBackendContract('redis', {
     make: async () => {
-      const { scheduler, timers, inTask, settle } = await setup();
+      const { prefix, scheduler, timers, inTask, settle } = await setup();
+      contractPrefix = prefix;
       return {
         timers,
         inTask,
@@ -75,11 +81,11 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
         now: () => scheduler.now(),
       };
     },
-    cleanup: () => inspect.flush(prefix),
+    cleanup: () => inspect.flush(contractPrefix),
   });
 
   it('fires deadlines that passed while nothing ran, once (AC12)', async () => {
-    const { scheduler, timers, inTask, backend, settle } = await setup();
+    const { prefix, scheduler, timers, inTask, backend, settle } = await setup();
     const fired: string[] = [];
     timers.on('frozenEnd', (_ns, _id, _data, claim) => {
       void inTask(() => {
@@ -100,7 +106,7 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
   });
 
   it('runs a timer again after its lease when the handler failed', async () => {
-    const { scheduler, timers, inTask, settle } = await setup();
+    const { prefix, scheduler, timers, inTask, settle } = await setup();
     let calls = 0;
     timers.on('grace', (_ns, _id, _data, claim) => {
       calls += 1;
@@ -122,7 +128,7 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
   });
 
   it('drops invalid timer data and keeps the group (C1)', async () => {
-    const { scheduler, timers, inTask, store, settle } = await setup();
+    const { prefix, scheduler, timers, inTask, store, settle } = await setup();
     const fired: string[] = [];
     timers.on('frozenEnd', () => fired.push('frozenEnd'));
     await inTask(() => timers.arm('app-a', G, 'frozenEnd', NOW + 10));
@@ -136,7 +142,7 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
   });
 
   it('prunes due members of gone groups and live members past their end (F13)', async () => {
-    const { scheduler, timers, inTask, settle } = await setup();
+    const { prefix, scheduler, timers, inTask, settle } = await setup();
     await inTask(() => timers.arm('app-a', G, 'maxSession', NOW + 10));
     // The group's keys expired while the server was down.
     await inspect.client.del([`${prefix}:v1:t:app-a:${G}`, `${prefix}:v1:g:app-a:${G}`]);
@@ -148,7 +154,7 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
   });
 
   it('keeps the timer hash and the due set no longer than the group (AC24)', async () => {
-    const { timers, inTask } = await setup();
+    const { prefix, timers, inTask } = await setup();
     await inTask(() => timers.arm('app-a', G, 'maxSession', NOW + 60 * 60_000));
     for (const key of [`${prefix}:v1:t:app-a:${G}`, `${prefix}:v1:due`]) {
       const ttl = await inspect.client.pTTL(key);
@@ -162,7 +168,7 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
     Array.from({ length: n }, (_, i) => String(from + i).padStart(43, '0'));
 
   /** Seeds expired members of app-a in `live` and `lg:app-a` (end bound before NOW). */
-  async function seedExpired(groupIds: string[]): Promise<void> {
+  async function seedExpired(prefix: string, groupIds: string[]): Promise<void> {
     for (const [i, id] of groupIds.entries()) {
       await inspect.client.zAdd(`${prefix}:v1:live`, {
         score: NOW - 1000 - i,
@@ -173,11 +179,11 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
   }
 
   it('frees expired live members in bounded batches, whatever their shape (#47 AC2)', async () => {
-    prefix = randomPrefix();
+    const prefix = randomPrefix();
     const live = `${prefix}:v1:live`;
     const lg = `${prefix}:v1:lg:app-a`;
     const expired = ids(5);
-    await seedExpired(expired);
+    await seedExpired(prefix, expired);
     // A member without ':' (removed from live only) and one still live.
     await inspect.client.zAdd(live, { score: NOW - 10, value: 'malformed' });
     const [kept] = ids(1, 100);
@@ -211,12 +217,12 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
     [64, 2],
   ] as const) {
     it(`frees a backlog of ${count} expired live members in one runDue (#47 AC2)`, async () => {
-      const { backend } = await setup();
+      const { prefix, backend } = await setup();
       const live = `${prefix}:v1:live`;
       const lg = `${prefix}:v1:lg:app-a`;
       const liveBefore = await inspect.client.zRange(live, 0, -1);
       const lgBefore = await inspect.client.zRange(lg, 0, -1);
-      await seedExpired(ids(count));
+      await seedExpired(prefix, ids(count));
       const script = vi.spyOn(link, 'script');
       try {
         await backend.runDue();
