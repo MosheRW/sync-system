@@ -2,7 +2,7 @@
 - Path: fast
 - Phase: architecture
 - Branch: test/59-operator-guide-secret-check
-- PR: none
+- PR: #109
 - Plan approved by user: no
 - Security-sensitive: no
 - Review rounds: 0
