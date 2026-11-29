@@ -1022,6 +1022,48 @@ secrets:
   who can reach it, use the cloud provider's security group or the
   `DOCKER-USER` chain.
 
+- On a multi-node Swarm, encrypt the stack network. Overlay data traffic
+  between nodes is not encrypted by default: proxy-to-server traffic
+  (tokens, messages) and server-to-Redis traffic (the Redis password, group
+  state) cross the network between the nodes as plain HTTP, WebSocket and
+  RESP. (Swarm's own management traffic is already encrypted, per Docker's
+  documentation.) Set the option on the stack's network:
+
+  ```yaml
+  networks:
+    default:
+      driver: overlay
+      driver_opts:
+        encrypted: 'true'
+  ```
+
+  - It encrypts only that network's traffic between nodes, as IPsec ESP
+    (checked with Docker 29.2.0: the payload is no longer visible on the
+    wire). It does not cover the routing mesh's `ingress` network, other
+    networks without the option, or a Redis that is not a service on this
+    network (a managed Redis, another network): for those, keep `rediss://`
+    (see [Storage (Redis)](#storage-redis)).
+  - The option is read only when the network is created. Adding it to a
+    running stack and deploying again succeeds but leaves the existing
+    network unencrypted (checked with Docker 29.2.0). After each deploy,
+    confirm it with
+    `docker network inspect sync_default --format '{{json .Options}}'`
+    (expect `"encrypted":"true"`; `sync` is the stack name). If it is
+    missing, remove the stack (`docker stack rm sync`), wait until the
+    network is gone, and deploy again.
+  - Open Swarm's ports only between the Swarm nodes, never to the internet
+    or another untrusted network: TCP 2377 (managers), TCP and UDP 7946,
+    UDP 4789 (VXLAN; anyone who can send to it can inject traffic into an
+    unencrypted overlay), and IP protocol 50 (ESP) for the encrypted
+    network.
+  - Encryption costs some CPU. Docker's documentation says encrypted
+    overlays are not supported on Windows nodes. Neither was tested here.
+  - Alternative: keep the proxy, `sync-server` and Redis on **one** node with
+    the same `node.labels` placement constraint; their traffic then never
+    leaves that node (checked with Docker 29.2.0: no packet on the node's
+    network interface for a same-node request). A single-node Swarm needs
+    neither.
+
 - For a rotation, add a second secret (`sync_token_secret_previous`) under
   the service and the top-level `secrets:` (in Swarm, with the same `uid`,
   `gid` and `mode`), and set
