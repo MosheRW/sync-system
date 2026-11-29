@@ -553,15 +553,18 @@ function secretOnCommandLine(text: string): string | null {
 const SECRET_ASSIGNMENT =
   /(?:^[ \t]*(?:export[ \t]+)?(?:-[ \t]*)?|(?:(?<!\$)\{|,)[ \t]*)["']?(TOKEN_SECRET(?:_PREVIOUS)?|REDIS_URL)["']?[ \t]*[:=][ \t]*(?=(.*)$)/gm;
 
-/** `${NAME}` or a required `${NAME:?message}` / `${NAME?message}`: no default value. */
-const SAFE_INTERPOLATION = /^"?\$\{\w+(?::?\?[^}]*)?\}/;
+/**
+ * A whole value with no literal part: `${NAME}`, `${NAME:?msg}`, `${NAME?msg}` (bare or
+ * double-quoted), a generated `"$(openssl rand ...)"` or a compose `"$$(cat /run/secrets/x)"`,
+ * followed by the end of the line, a flow-collection end or `, `, a shell `&&`, `||`, `;`,
+ * a trailing `\` or a `#` comment (#59).
+ */
+const SAFE_SECRET_VALUE =
+  /^(?:\$\{\w+(?::?\?[^}]*)?\}|"\$\{\w+(?::?\?[^}"]*)?\}"|"\$\(openssl rand [^)"]*\)"|"\$\$\(cat \/run\/secrets\/[\w.-]+\)")(?=[ \t]*(?:$|[}\]]|,[ \t]|&&|\|\||;|\\$|#))/;
 
-/** Values that never hold a secret: interpolation without a default, a generated one, or a secret file. */
+/** Values that never hold a secret: see {@link SAFE_SECRET_VALUE}. */
 function isSafeSecretValue(value: string): boolean {
-  return (
-    SAFE_INTERPOLATION.test(value) ||
-    ['"$(openssl rand ', '"$$(cat /run/secrets/'].some((prefix) => value.startsWith(prefix))
-  );
+  return SAFE_SECRET_VALUE.test(value);
 }
 
 /** The assignments in `block` that set a secret to a literal value. */
@@ -612,6 +615,17 @@ describe('operator guide passes secrets safely (#51)', () => {
       '    environment: { TOKEN_SECRET: abc }',
       '    environment: { SYNC_CONFIG_PATH: /x, REDIS_URL: redis://:pw@redis }',
       '    environment: { TOKEN_SECRET: ${TOKEN_SECRET}, TOKEN_SECRET_PREVIOUS: abc }',
+      '    TOKEN_SECRET: ${TOKEN_SECRET}abc',
+      '    TOKEN_SECRET: ${TOKEN_SECRET:?}abc',
+      '    REDIS_URL: ${SCHEME}://:pw@redis',
+      '    TOKEN_SECRET: "${TOKEN_SECRET}abc"',
+      '    TOKEN_SECRET: "${TOKEN_SECRET}"abc',
+      '    TOKEN_SECRET: ${TOKEN_SECRET}"',
+      'TOKEN_SECRET="$(openssl rand -base64 32)abc" \\',
+      '        TOKEN_SECRET="$$(cat /run/secrets/s)abc" &&',
+      '    TOKEN_SECRET: ${TOKEN_SECRET},abc',
+      // Unterminated, so flagged; must also finish fast (no backtracking blow-up).
+      'TOKEN_SECRET: ${' + 'x'.repeat(100_000),
     ]) {
       expect(literalSecrets(bad), bad).toHaveLength(1);
     }
