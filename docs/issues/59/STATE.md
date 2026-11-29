@@ -5,8 +5,8 @@
 - PR: #109
 - Plan approved by user: yes
 - Security-sensitive: no
-- Review rounds: 1 (fix round 1 done; re-review pending)
-- Last updated by: engineer
+- Review rounds: 2
+- Last updated by: qa
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: opus (rule: orchestrator one tier up for ReDoS/secret guard) → DONE
@@ -15,6 +15,7 @@
 - security code r1: opus (rule) → PASS (0 critical/high, 4 low)
 - orchestrator: merged origin/main (a8f15d7, #82 + #87), repo-hygiene 48/48, typecheck clean
 - engineer fix r1: opus (rule: fix round) → DONE (security L1-L4 at Gate 3, user: fix now)
+- qa review r2: opus (rule: round 2) → PASS
 ## Open questions
 - none
 ## Deviations from plan
