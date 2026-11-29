@@ -563,32 +563,61 @@ function secretInImage(text: string): string | null {
  * behind `export`, `readonly`, `env`, `declare -<flags>` or `typeset -<flags>` (#51, #59).
  * The match ends where the value starts and {@link literalSecrets} checks the value in place,
  * so no match re-reads the rest of the line: many keys on one line stay linear (#59).
+ * The named groups give the value's context: see {@link valueContext}.
  */
 const SECRET_ASSIGNMENT =
-  /(?:^|(?<!\$)\{|\[|,|&&|\|\||;)[ \t]*(?:(?:export|readonly|env|(?:declare|typeset)[ \t]+-[A-Za-z]+)[ \t]+)?(?:-[ \t]*)?["']?(TOKEN_SECRET(?:_PREVIOUS)?|REDIS_URL)["']?[ \t]*[:=][ \t]*/gm;
+  /(?:^|(?<lead>(?<!\$)\{|\[|,|&&|\|\||;))[ \t]*(?<keyword>(?:export|readonly|env|(?:declare|typeset)[ \t]+-[A-Za-z]+)[ \t]+)?(?<dash>-[ \t]*)?["']?(TOKEN_SECRET(?:_PREVIOUS)?|REDIS_URL)["']?[ \t]*(?<sep>[:=])[ \t]*/gm;
 
 /**
  * A whole value with no literal part: `${NAME}`, `${NAME:?msg}`, `${NAME?msg}` (bare or
- * double-quoted), a generated `"$(openssl rand ...)"` or a compose `"$$(cat /run/secrets/x)"`,
- * followed by the end of the line, a flow-collection end or `, `, a shell `&&`, `||`, `;`,
- * a trailing `\` or a `#` comment (#59). Sticky: it is tried at the value's index only.
- * Free text inside a value is capped at 200 characters, so each of many unterminated values
- * on one line costs at most that much (a longer message counts as a literal).
+ * double-quoted), a generated `"$(openssl rand ...)"` or a compose `"$$(cat /run/secrets/x)"`
+ * (#59). Free text inside a value is capped at 200 characters, so each of many unterminated
+ * values on one line costs at most that much (a longer message counts as a literal).
  */
-const SAFE_SECRET_VALUE =
-  /(?:\$\{\w+(?::?\?[^}\n]{0,200})?\}|"\$\{\w+(?::?\?[^}"\n]{0,200})?\}"|"\$\(openssl rand [^)"\n]{0,200}\)"|"\$\$\(cat \/run\/secrets\/[\w.-]+\)")(?=[ \t]*(?:$|[}\]]|,[ \t]|&&|\|\||;|\\$|#))/my;
+const SAFE_VALUE_TOKEN = String.raw`(?:\$\{\w+(?::?\?[^}\n]{0,200})?\}|"\$\{\w+(?::?\?[^}"\n]{0,200})?\}"|"\$\(openssl rand [^)"\n]{0,200}\)"|"\$\$\(cat /run/secrets/[\w.-]+\)")`;
+
+/**
+ * A safe token followed by what ends a value in its context, and nothing else (#59): in a
+ * YAML block value only the end of the line or a ` #` comment, in a flow collection also
+ * `,`, `}` or `]`, in a shell command also `&&`, `||`, `;` or a trailing `\`. Anything else
+ * after the token (`${X}, abc` in a block value, `${X}; abc` in YAML) is part of the value.
+ * Sticky: tried at the value's index only.
+ */
+const SAFE_SECRET_VALUE = {
+  yaml: new RegExp(String.raw`${SAFE_VALUE_TOKEN}(?=[ \t]*$|[ \t]+#)`, 'my'),
+  flow: new RegExp(String.raw`${SAFE_VALUE_TOKEN}(?=[ \t]*(?:$|[,}\]])|[ \t]+#)`, 'my'),
+  shell: new RegExp(String.raw`${SAFE_VALUE_TOKEN}(?=[ \t]*(?:$|&&|\|\||;|\\$)|[ \t]+#)`, 'my'),
+};
+
+type ValueContext = keyof typeof SAFE_SECRET_VALUE;
+
+/**
+ * Where a {@link SECRET_ASSIGNMENT} value sits: after `{`, `[` or `,` in a flow collection;
+ * at line start as `NAME: value` or `- NAME=value` in a YAML block; else in a shell command.
+ */
+function valueContext(groups: Record<string, string | undefined>): ValueContext {
+  const { lead, keyword, dash, sep } = groups;
+  if (lead === '{' || lead === '[' || lead === ',') return 'flow';
+  if (lead === undefined && keyword === undefined && (sep === ':' || dash !== undefined)) {
+    return 'yaml';
+  }
+  return 'shell';
+}
 
 /** Whether the value at `index` in `text` never holds a secret: see {@link SAFE_SECRET_VALUE}. */
-function isSafeSecretValue(text: string, index: number): boolean {
-  SAFE_SECRET_VALUE.lastIndex = index;
-  return SAFE_SECRET_VALUE.test(text);
+function isSafeSecretValue(text: string, index: number, context: ValueContext): boolean {
+  const safe = SAFE_SECRET_VALUE[context];
+  safe.lastIndex = index;
+  return safe.test(text);
 }
 
 /** The assignments in `block` that set a secret to a literal value (key and start of value). */
 function literalSecrets(block: string): string[] {
   const text = block.replace(/\r\n/g, '\n');
   return [...text.matchAll(SECRET_ASSIGNMENT)]
-    .filter((m) => !isSafeSecretValue(text, m.index + m[0].length))
+    .filter(
+      (m) => !isSafeSecretValue(text, m.index + m[0].length, valueContext(m.groups ?? {})),
+    )
     .map((m) => {
       const valueStart = m.index + m[0].length;
       const value = text.slice(valueStart, valueStart + 60).split('\n')[0] ?? '';
@@ -686,6 +715,19 @@ describe('operator guide passes secrets safely (#51)', () => {
       'declare -x TOKEN_SECRET=abc',
       'declare -rx TOKEN_SECRET=abc',
       'readonly REDIS_URL=redis://:pw@redis',
+      // A terminator only ends a value in its own context (#59 security L1).
+      '    TOKEN_SECRET: ${TOKEN_SECRET}, abc',
+      '    TOKEN_SECRET: ${TOKEN_SECRET}; abc',
+      '    TOKEN_SECRET: ${TOKEN_SECRET} && abc',
+      '    TOKEN_SECRET: ${TOKEN_SECRET} || abc',
+      '    TOKEN_SECRET: ${TOKEN_SECRET}]abc',
+      '    TOKEN_SECRET: ${TOKEN_SECRET} \\',
+      '    TOKEN_SECRET: ${TOKEN_SECRET}#abc',
+      '      - TOKEN_SECRET=${TOKEN_SECRET}; abc',
+      '    environment: { TOKEN_SECRET: ${TOKEN_SECRET}; abc }',
+      '    environment: [TOKEN_SECRET=${TOKEN_SECRET} && abc]',
+      'TOKEN_SECRET=${TOKEN_SECRET}, abc',
+      'TOKEN_SECRET=${TOKEN_SECRET}}abc',
     ]) {
       expect(literalSecrets(bad), bad).toHaveLength(1);
     }
@@ -705,6 +747,10 @@ describe('operator guide passes secrets safely (#51)', () => {
       '      REDIS_URL_FILE: /run/secrets/redis_url',
       'env TOKEN_SECRET_FILE=/run/secrets/s node',
       'readonly TOKEN_SECRET',
+      '    environment: [TOKEN_SECRET=${TOKEN_SECRET},SYNC_CONFIG_PATH=/x]',
+      '      - TOKEN_SECRET=${TOKEN_SECRET}  # from the env file',
+      'TOKEN_SECRET=${TOKEN_SECRET} && node dist/index.js',
+      'cd /srv; TOKEN_SECRET="$$(cat /run/secrets/s)"; node dist/index.js',
     ]) {
       expect(literalSecrets(ok), ok).toEqual([]);
     }
