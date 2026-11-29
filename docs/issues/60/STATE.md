@@ -2,7 +2,7 @@
 - Path: fast
 - Phase: architecture
 - Branch: docs/60-swarm-hardening
-- PR: none
+- PR: #111
 - Plan approved by user: no
 - Security-sensitive: yes (Swarm secret mode/owner, plaintext overlay traffic, allow-list and per-IP limits)
 - Review rounds: 0
