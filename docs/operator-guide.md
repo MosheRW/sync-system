@@ -1277,6 +1277,7 @@ server {
 
   # Health and readiness for the load balancer and monitoring only: they
   # show the server version (see "Health and readiness").
+  # Allow only your load balancer's or monitoring's addresses (Swarm: see below).
   location = /health {
     allow 10.0.0.0/8;
     deny all;
@@ -1290,6 +1291,20 @@ server {
   }
 }
 ```
+
+Under Swarm, use `proxy_pass http://sync-server:8080;` (and `listen 8443 ssl;`
+with the unprivileged image) and publish the proxy's port with `mode: host`
+(see [Passing secrets to the container](#passing-secrets-to-the-container)).
+Then `$remote_addr` is the client's address and `limit_conn perip` works.
+Replace `10.0.0.0/8` with the exact addresses of your monitoring or load
+balancer, and never allow the `ingress` subnet (`10.0.0.0/24` by default) or
+Swarm's default address pool `10.0.0.0/8`, which also holds every overlay
+network. If an outer load balancer sits in front of the proxy, nginx sees
+the balancer's address instead: use the PROXY protocol or `real_ip`, and
+trust it only from that balancer (`set_real_ip_from` its exact address). If
+you must keep the routing mesh, the allow-list and per-IP limits do not work
+at this proxy: enforce them at an outer load balancer that sees client
+addresses.
 
 ## Known limits of 1.0.0
 
