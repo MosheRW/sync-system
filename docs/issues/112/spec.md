@@ -7,7 +7,9 @@ Follow-up to #103 / PR #106. #106 fixed the AC18 take-back flake with a file-loc
 - AC19 "a timer fires once with three instances, and again elsewhere if its claimer stalls" and C11 "an instance paused past its self-fence takes no lease and writes nothing as its old ID" each failed once in a plain `pnpm test`.
 - Under parallel load AC6, AC16, the AC18 last-slot test and AC24 failed with `Redis connection failed (REDIS_URL)`, `unexpected response 503`, and `expected group.ended, got leader.offline` (around L429).
 
-Related flake issues: #80, #87/PR #98, #101/#104, #102/#105, #103/#106.
+Takes over the `multi-cluster.redis.test.ts` items from #110 (redis tests flaky under concurrent load, which lists AC6). Other files stay in #110.
+
+Related flake issues: #110 (partial), #80, #87/PR #98, #101/#104, #102/#105, #103/#106.
 
 ## Acceptance criteria
 - [ ] Each named test (AC6, AC16, AC18 last-slot, AC19, AC24, C11) is reproduced under induced stall or load (e.g. a synchronous busy-wait stall), or is documented as not reproducible with the method used.
@@ -20,7 +22,8 @@ Related flake issues: #80, #87/PR #98, #101/#104, #102/#105, #103/#106.
 
 ## Out of scope
 - Production code, ADR 0014 behaviour, and the Redis command timeout in production.
-- Flakes in other test files.
+- Flakes in other test files (stay in #110).
+- `redis-timers.redis.test.ts` and `src/storage/redis/timers.ts` (owned by another session).
 - Changing the defaults of `FAST_TIMINGS`.
 
 ## Open questions
