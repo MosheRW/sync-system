@@ -2,13 +2,14 @@
 - Path: fast
 - Phase: architecture
 - Branch: fix/90-release-rel-guards
-- PR: none
+- PR: #115
 - Plan approved by user: no
 - Security-sensitive: yes
 - Review rounds: 0
 - Last updated by: architect
 ## Model log
 - pm grooming: sonnet (default) → DONE
+- architect plan: opus (default) → DONE
 ## Open questions
 - none
 ## Deviations from plan
