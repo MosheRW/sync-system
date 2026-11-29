@@ -546,12 +546,13 @@ function secretOnCommandLine(text: string): string | null {
 }
 
 /**
- * A secret assignment (`NAME: value`, `NAME=value`, `- NAME=value`, `export NAME=value`,
- * or a key in a YAML/JSON flow map `{ NAME: value }`); group 2 is the value. The value
- * sits in a lookahead, so a second secret key on the same line is matched too.
+ * A secret assignment: `NAME: value`, `NAME=value`, `- NAME=value`, at line start, after
+ * `{`, `[` or `,` in a flow map/sequence, or after a shell `&&`, `||` or `;`; optionally
+ * behind `export`, `readonly`, `env`, `declare -<flags>` or `typeset -<flags>` (#51, #59).
+ * Group 2 is the value; it sits in a lookahead, so a second key on the line is matched too.
  */
 const SECRET_ASSIGNMENT =
-  /(?:^[ \t]*(?:export[ \t]+)?(?:-[ \t]*)?|(?:(?<!\$)\{|,)[ \t]*)["']?(TOKEN_SECRET(?:_PREVIOUS)?|REDIS_URL)["']?[ \t]*[:=][ \t]*(?=(.*)$)/gm;
+  /(?:^|(?<!\$)\{|\[|,|&&|\|\||;)[ \t]*(?:(?:export|readonly|env|(?:declare|typeset)[ \t]+-[A-Za-z]+)[ \t]+)?(?:-[ \t]*)?["']?(TOKEN_SECRET(?:_PREVIOUS)?|REDIS_URL)["']?[ \t]*[:=][ \t]*(?=(.*)$)/gm;
 
 /**
  * A whole value with no literal part: `${NAME}`, `${NAME:?msg}`, `${NAME?msg}` (bare or
@@ -626,6 +627,16 @@ describe('operator guide passes secrets safely (#51)', () => {
       '    TOKEN_SECRET: ${TOKEN_SECRET},abc',
       // Unterminated, so flagged; must also finish fast (no backtracking blow-up).
       'TOKEN_SECRET: ${' + 'x'.repeat(100_000),
+      'env TOKEN_SECRET=abc node dist/index.js',
+      'cd /srv && TOKEN_SECRET=abc node dist/index.js',
+      'cd /srv && export REDIS_URL=redis://:pw@redis',
+      'true || TOKEN_SECRET=abc',
+      'cd /srv; TOKEN_SECRET_PREVIOUS=abc',
+      '    environment: [TOKEN_SECRET=abc]',
+      '    environment: [SYNC_CONFIG_PATH=/x, REDIS_URL=redis://:pw@redis]',
+      'declare -x TOKEN_SECRET=abc',
+      'declare -rx TOKEN_SECRET=abc',
+      'readonly REDIS_URL=redis://:pw@redis',
     ]) {
       expect(literalSecrets(bad), bad).toHaveLength(1);
     }
@@ -637,6 +648,14 @@ describe('operator guide passes secrets safely (#51)', () => {
       '        export TOKEN_SECRET &&',
       'TOKEN_SECRET="$(openssl rand -base64 32)" \\',
       `printf 'TOKEN_SECRET=%s\\n' "$(openssl rand -base64 32)" > "$HOME/sync-server.env"`,
+      '    environment: [TOKEN_SECRET=${TOKEN_SECRET}]',
+      '    environment: [TOKEN_SECRET=${TOKEN_SECRET}, SYNC_CONFIG_PATH=/x]',
+      '    TOKEN_SECRET: ${TOKEN_SECRET:?set it}  # required',
+      'cd /srv && TOKEN_SECRET="$$(cat /run/secrets/s)" &&',
+      '      TOKEN_SECRET_FILE: /run/secrets/sync_token_secret',
+      '      REDIS_URL_FILE: /run/secrets/redis_url',
+      'env TOKEN_SECRET_FILE=/run/secrets/s node',
+      'readonly TOKEN_SECRET',
     ]) {
       expect(literalSecrets(ok), ok).toEqual([]);
     }
