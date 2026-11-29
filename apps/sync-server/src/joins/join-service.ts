@@ -771,7 +771,7 @@ export class JoinService {
    * app (shared by every instance with Redis, #41). Both run before any
    * normalization or code lookup. Undefined when the attempt may go on.
    * Nothing here catches a storage failure of the app budget: it closes the
-   * connection with `1001` like any storage failure (ADR 0024), and no
+   * connection with `1001` like any storage failure (ADR 0025), and no
    * lookup runs.
    */
   private async spendJoinAttempt(

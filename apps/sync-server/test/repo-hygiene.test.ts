@@ -456,7 +456,7 @@ describe('operator guide documents the lifecycle (#13 AC4, AC38, RC14)', () => {
     const flat = readme.replace(/\s+/g, ' ');
     for (const text of [
       'compose.multi.yaml',
-      // #41: the per-app join budget is global, with ADR 0024 and the clock note.
+      // #41: the per-app join budget is global, with ADR 0025 and the clock note.
       'The per-app join budget is shared by every instance.',
       'closes its connection with `1001` like any other request that needs storage',
       'keep instance clocks within well under a second of each other (NTP)',

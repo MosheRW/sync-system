@@ -591,7 +591,7 @@ whichever instance gets them; the 10 attempts per connection are counted by
 the connection's instance. If the budget step cannot reach Redis, the join
 attempt closes its connection with `1001` like any other request that needs
 storage, and nothing is looked up
-([ADR 0024](decisions/0024-join-budget-while-redis-is-unreachable.md)).
+([ADR 0025](decisions/0025-join-budget-while-redis-is-unreachable.md)).
 Each instance times attempts with its own clock: keep instance clocks within
 well under a second of each other (NTP), since a clock that runs ahead
 loosens the shared budget. The per-app wrong-door budget and `tokens.check`

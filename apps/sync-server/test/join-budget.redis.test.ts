@@ -284,11 +284,11 @@ describeRedis('the per-app join budget across instances (#41)', () => {
 });
 
 /**
- * ADR 0024 option 1 (#41 AC5, security JB6, JB7): a join whose budget step
+ * ADR 0025 option 1 (#41 AC5, security JB6, JB7): a join whose budget step
  * cannot reach Redis closes with `1001` like any storage failure, and no
  * lookup or ticket check runs; a reply error stays INTERNAL_ERROR.
  */
-describeRedis('a join while the budget step fails (#41 ADR 0024)', () => {
+describeRedis('a join while the budget step fails (#41 ADR 0025)', () => {
   let inspect: Awaited<ReturnType<typeof inspector>>;
   let proxy: TcpProxy;
   let prefix: string;

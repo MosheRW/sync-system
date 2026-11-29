@@ -29,7 +29,7 @@ export function parseJoinBudgetReply(reply: unknown, windowMs: number): RateResu
  * is the server clock (`ctx.now()`), as in the memory budget. App-scoped:
  * no group lease and no instance fence (like code releases, security C11).
  * Nothing is caught here: a StorageUnavailableError closes the connection
- * with `1001` (ADR 0024), a StorageReplyError is INTERNAL_ERROR. Nothing is
+ * with `1001` (ADR 0025), a StorageReplyError is INTERNAL_ERROR. Nothing is
  * logged; the member is random and carries nothing (JB5).
  */
 export class RedisJoinBudget implements JoinBudgetStore {

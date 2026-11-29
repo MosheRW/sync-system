@@ -1,6 +1,6 @@
 # Architecture: #41 fix(server): share join-attempt limits across instances through redis
 
-Path: fast. Security-sensitive. One open decision (ADR 0024).
+Path: fast. Security-sensitive. One open decision (ADR 0025).
 
 ## Repo layout
 
@@ -16,7 +16,7 @@ Path: fast. Security-sensitive. One open decision (ADR 0024).
 
 ## Decisions
 
-- **ADR 0024** `docs/decisions/0024-join-budget-while-redis-is-unreachable.md`
+- **ADR 0025** `docs/decisions/0025-join-budget-while-redis-is-unreachable.md`
   (Proposed): what a join attempt gets when the Redis budget step fails.
   Options: (1) fail closed as ADR 0014 (`1001`), (2) fail open to the
   per-instance in-memory budget, (3) fail closed with `RATE_LIMITED`.
@@ -128,7 +128,7 @@ it, so the order of the reply, the lookup and the lock is unchanged.
 `close()` clears the store (Redis: no-op; stored counters expire by TTL);
 `limiterSize` counts the memory store's `size` (Redis: 0).
 
-### Fail behaviour (ADR 0024, user decision)
+### Fail behaviour (ADR 0025, user decision)
 
 Build **one** of these, as decided at Gate 2:
 
@@ -243,7 +243,7 @@ Security-sensitive: yes
 - New Redis key and Lua script on the request path:
   `src/storage/redis/keys.ts`, `scripts.ts`, `join-budget.ts` (part checks,
   constant script, strict reply parse, TTL on every write).
-- Failure mode of a security control while Redis is unavailable (ADR 0024).
+- Failure mode of a security control while Redis is unavailable (ADR 0025).
 - Privacy of stored data: namespace and random members only.
 
 ## Implementer model
@@ -321,7 +321,7 @@ test`) and Redis (`SYNC_TEST_STORE=redis` with `SYNC_TEST_REDIS_URL`).
     number of instances.** ..." (about line 578) with one sentence: the
     per-app join-attempt budget (and with it the code-guessing budget) is
     shared through Redis by every instance; the per-connection limit is per
-    connection; plus, per ADR 0024, what an attempt gets while Redis is
+    connection; plus, per ADR 0025, what an attempt gets while Redis is
     unreachable.
   - The limits table row "Join attempts per connection and **per app**"
     (about line 571) is now wrong: split it into "per connection: per
@@ -336,13 +336,13 @@ test`) and Redis (`SYNC_TEST_STORE=redis` with `SYNC_TEST_REDIS_URL`).
 - `docs/conventions.md`, "Sync server storage" table: one row
   "Join-attempt budget (#41)": per app in Redis (`lj:<ns>`, sliding log,
   server clock), per connection in the process; failure behaviour per ADR
-  0024. Done in chunk 1 with the ADR acceptance.
+  0025. Done in chunk 1 with the ADR acceptance.
 - `.changeset/shared-join-limits.md`: server `patch`, one paragraph.
 - `docs/roadmap.md`: not edited.
 
 ## Implementation chunks
 
-1. `docs(adr): accept 0024 join-budget-while-redis-is-unreachable`
+1. `docs(adr): accept 0025 join-budget-while-redis-is-unreachable`
    (ADR status and decision per Gate 2; `docs/conventions.md` row)
 2. `refactor(server): put the per-app join budget behind a store`
    (`joins/join-budget.ts` with `MemoryJoinBudget`, `JoinService`,
@@ -354,7 +354,7 @@ test`) and Redis (`SYNC_TEST_STORE=redis` with `SYNC_TEST_REDIS_URL`).
 4. `fix(server): share the per-app join budget across instances`
    (`storage.ts`, `redis-storage.ts`, `server.ts` wiring; the two-instance
    test)
-5. `feat(server): <behaviour per ADR 0024> when the join budget is unreachable`
+5. `feat(server): <behaviour per ADR 0025> when the join budget is unreachable`
    (option 1: `test(server): close joins with 1001 when the join budget is unreachable`,
    test only; option 2 or 3: the code plus its test)
 6. `docs(server): document the shared join budget`

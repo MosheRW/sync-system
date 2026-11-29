@@ -1,4 +1,4 @@
-# 0024. Join-attempt budget while Redis is unreachable
+# 0025. Join-attempt budget while Redis is unreachable
 
 - Status: Accepted (Gate 2, 2026-11-26: user chose the recommended option 1)
 - Date: 2026-11-26

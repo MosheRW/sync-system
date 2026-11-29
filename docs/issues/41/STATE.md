@@ -15,7 +15,7 @@
 - qa review: sonnet (NEXT_MODEL) → PASS
 - security code: opus (rule) → PASS (0 findings; open low S1, S4/S5 in #99)
 ## Gate 2 decisions (user)
-- ADR 0024: option 1, fail closed with `1001` (as ADR 0014); ADR reworded per security S2 (a timed-out script may still have charged one attempt).
+- ADR 0025: option 1, fail closed with `1001` (as ADR 0014); ADR reworded per security S2 (a timed-out script may still have charged one attempt).
 - Docs scope: fix all stale lines here (the multiplication note, the "Several instances" table row, operator guide line ~496 keeping "token-check" per S5, the "Known limits of 1.0.0" bullet); stay outside PR #93's hunk (lines ~520-530).
 - Follow-up issue for the per-app wrong-door budget and `tokens.check` (still per instance): opened as #99, not in this PR.
 - Security S6 folded in (limit <= 10,000 and window <= 1 h, checked in TS and in the script); S1 documented in the operator guide (NTP), the optional clock-difference warning not built.

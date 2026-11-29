@@ -1,14 +1,14 @@
 # Security review (plan): #41 shared join-attempt limits
 
 Mode: plan. Reviewed: `docs/issues/41/spec.md`, `docs/issues/41/architecture.md`,
-`docs/decisions/0024-join-budget-while-redis-is-unreachable.md` (Proposed),
+`docs/decisions/0025-join-budget-while-redis-is-unreachable.md` (Proposed),
 `docs/issues/35/security.md` section 7 (P2-6, F22), and the current code
 (`joins/join-service.ts`, `limits/rate-limiter.ts`, `limits/constants.ts`,
 `storage/redis/keys.ts`, `scripts.ts`, `live-groups.ts`, `ws/connection.ts`).
 
 **Verdict: PASS.** No critical or high finding. The plan closes F22 (P2-6)
 for the code-guessing budget. Findings S1-S6 are low advisories. Choosing
-option 2 of ADR 0024 would add one medium advisory (section 5). The
+option 2 of ADR 0025 would add one medium advisory (section 5). The
 required controls JB1-JB9 (section 4) join the plan. I check them in code mode.
 
 ## 1. Assets and trust boundaries
@@ -19,7 +19,7 @@ required controls JB1-JB9 (section 4) join the plan. I check them in code mode.
 | New key `<prefix>:v1:lj:<ns>` (sorted set) | Lives in the Redis trust zone. It holds the namespace (already in `lg:`/`lb:`), random members and attempt times, and nothing else. |
 | `JOIN_BUDGET` Lua script | Runs on the request path of an unauthenticated-to-group input (any client of the app). Every dynamic value goes in `KEYS`/`ARGV`. |
 | Instance clocks | The score is the caller's clock. Skew between instances is now a property the security control depends on (S1). |
-| Redis availability | The failure mode of a security control (ADR 0024). |
+| Redis availability | The failure mode of a security control (ADR 0025). |
 
 The client is untrusted. The namespace comes from the authenticated app
 config (`session.app.namespace`), not from the message. The app's API key
@@ -36,19 +36,19 @@ ships in client bundles, so treat "any client of the app" as "anyone".
   - (a) An attacker spends the shared app budget. This is a global lockout
     of the app's joins, by design (S3).
   - (b) An attacker drives Redis latency to trip a fail-open path back to
-    N x budget (ADR 0024, section 5).
+    N x budget (ADR 0025, section 5).
   - (c) Refusals cost one script call each. This is bounded by 10 per
     connection per minute and the connection caps.
 - **Repudiation:** not relevant. Refusal logs stay namespace-only.
 
 ## 3. Findings
 
-No critical, no high, no medium (with ADR 0024 option 1 or 3).
+No critical, no high, no medium (with ADR 0025 option 1 or 3).
 
 | # | Sev | Location | Issue / scenario | Fix |
 | - | --- | --- | --- | --- |
 | S1 | Low | architecture "Clock" | Each call prunes with its caller's clock, and `ZREMRANGEBYSCORE` deletes the entries for everyone. An instance whose clock is ahead by `s` removes the other instances' entries `s` ms early, so the global budget loosens by about `s / W`. If `s >= W` (60 s), that instance prunes every entry that peers write and the budget degrades towards N x 600 (today's state, no worse). The plan cites `MAX_CLOCK_SKEW_MS` as the NTP assumption, but that constant is 300 s, five times the window, so it doesn't bound this. Nobody can change a server clock from the network, so this is low. | Operator guide: state that instance clocks must agree well within a second (NTP) and that skew loosens the shared join budget. Optional hardening: when the heartbeat already reads Redis `TIME`, log `clock_skew` (warn, no IDs) when `abs(local - redis)` exceeds 5 s. Keep the `retryAfterMs` clamp `[1, W]` (JB4). |
-| S2 | Low | ADR 0024 option 1 text | "Nothing is charged (the script did not run, or ran atomically)" is not exact. On a command timeout the script may have run and charged one attempt while the client gets `1001` (the F23 pattern). That fails conservative and is harmless, but the record should be accurate. | Reword: "at most one attempt is charged; a timed-out script may still have run". No code change. |
+| S2 | Low | ADR 0025 option 1 text | "Nothing is charged (the script did not run, or ran atomically)" is not exact. On a command timeout the script may have run and charged one attempt while the client gets `1001` (the F23 pattern). That fails conservative and is harmless, but the record should be accurate. | Reword: "at most one attempt is charged; a timed-out script may still have run". No code change. |
 | S3 | Low | architecture "Risks", existing #10 AC28 | The shared app budget is a lockout lever. Anyone with the app's (public) key can spend 600 attempts a minute and refuse every legitimate join of that app, now on every instance at once (before: each instance separately). This is the intended single-instance behaviour of #10 AC28, so it's not new risk. | Accept. Keep the once-per-window `join_app_budget_exhausted` warning so operators see it. No change. |
 | S4 | Low | architecture "Not in scope", `wrongDoorLimiter` | The per-app wrong-door budget (60/min) stays per instance, so it allows up to 60 x N a minute. Its real bound is lower: every door attempt is a `group.joinByCode` and spends the now-global 600/min join budget, so the effective cap is `min(60 x N, 600)`. Per group, the global rotation after 5 failures and the method A pause still hold. | A follow-up issue is fine, not blocking. Moving it needs the check/compare/record block (N2) to stay atomic, for example a Redis `check` + `record` pair with a reserve-then-refund, so it deserves its own plan. The operator guide's limits table keeps it "Per instance". |
 | S5 | Low | operator guide line ~496 / table | `tokens.check` per app (600/min) also stays per instance and multiplies by N. It isn't a guessing bound (tokens are signed), only a load bound. | Keep it listed as per instance in the table. When line ~496 drops "join", keep "token-check". |
@@ -135,9 +135,9 @@ Confirmed with the code:
   - Both run before name or code normalization, the code lookup and the
     QR ticket verify, in `joinByCode` and `joinByQr`.
   - No `catch` in `spendJoinAttempt` or `RedisJoinBudget` lets a failed
-    budget step reach the lookup, except what ADR 0024 explicitly decides
+    budget step reach the lookup, except what ADR 0025 explicitly decides
     (JB7).
-- **JB7 Failure behaviour per the Gate 2 decision on ADR 0024.**
+- **JB7 Failure behaviour per the Gate 2 decision on ADR 0025.**
   - Option 1: nothing catches `StorageUnavailableError`, so
     `ws/connection.ts` closes with `1001`. A `StorageReplyError` gives
     `INTERNAL_ERROR`. Neither runs a lookup.
@@ -152,12 +152,12 @@ Confirmed with the code:
 - **JB9 Docs.** The operator guide states:
   - the per-app join budget is global, and the per-connection one is per
     connection;
-  - the ADR 0024 outage behaviour;
+  - the ADR 0025 outage behaviour;
   - the clock agreement note (S1);
   - that the wrong-door per-app budget and `tokens.check` stay per instance
     (S4, S5).
 
-## 5. ADR 0024, security view
+## 5. ADR 0025, security view
 
 The partial-failure window is small but attacker-influenced: an attacker who
 can raise Redis latency (heavy legitimate-looking load, big documents) can
@@ -206,7 +206,7 @@ make the budget script time out more often than the lookups after it.
 - `storage.ts`, `redis-storage.ts`, `server.ts`, `group-service.ts`
   wiring: no bypass switch (JB8).
 - Tests: two-instance sharing (lookup spy stays at 600), parity, TTL,
-  skew clamp, privacy dump, the ADR 0024 test for the chosen option, and
+  skew clamp, privacy dump, the ADR 0025 test for the chosen option, and
   the existing `redis-privacy` and `join-bruteforce` suites unchanged.
 - `docs/operator-guide.md` and `docs/conventions.md` per JB9, the ADR
   status and wording (S2).
