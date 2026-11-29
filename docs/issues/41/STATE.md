@@ -1,12 +1,12 @@
 # State: #41 fix(server): share join-attempt limits across instances through redis
 - Path: fast
-- Phase: validation
+- Phase: ready-to-merge
 - Branch: fix/41-shared-join-limits
 - PR: #97
 - Plan approved by user: yes
 - Security-sensitive: yes
 - Review rounds: 2
-- Last updated by: qa
+- Last updated by: orchestrator
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: opus (rule: security-sensitive) → DONE
@@ -16,6 +16,7 @@
 - security code: opus (rule) → PASS (0 findings; open low S1, S4/S5 in #99)
 - engineer fix: opus (rule: fix round) → DONE
 - qa review round 2: opus (rule) → PASS (merges and ADR 0024→0025 renumber verified; lint/typecheck/build pass; tests: only L11 plus load-dependent redis-mode timing flakes, same on main; main moved to 8722bea, merges cleanly)
+- security code round 2: opus (rule) → PASS (0 findings)
 ## Gate 2 decisions (user)
 - ADR 0025 (decided as 0024, renumbered): option 1, fail closed with `1001` (as ADR 0014); ADR reworded per security S2 (a timed-out script may still have charged one attempt).
 - Docs scope: fix all stale lines here (the multiplication note, the "Several instances" table row, operator guide line ~496 keeping "token-check" per S5, the "Known limits of 1.0.0" bullet); stay outside PR #93's hunk (lines ~520-530).
