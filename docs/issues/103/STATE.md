@@ -2,7 +2,7 @@
 - Path: fast
 - Phase: architecture
 - Branch: test/103-ac18-takeback-race
-- PR: pending
+- PR: #106
 - Plan approved by user: no
 - Security-sensitive: no
 - Review rounds: 0
