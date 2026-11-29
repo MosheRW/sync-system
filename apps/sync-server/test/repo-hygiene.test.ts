@@ -561,30 +561,39 @@ function secretInImage(text: string): string | null {
  * A secret assignment: `NAME: value`, `NAME=value`, `- NAME=value`, at line start, after
  * `{`, `[` or `,` in a flow map/sequence, or after a shell `&&`, `||` or `;`; optionally
  * behind `export`, `readonly`, `env`, `declare -<flags>` or `typeset -<flags>` (#51, #59).
- * Group 2 is the value; it sits in a lookahead, so a second key on the line is matched too.
+ * The match ends where the value starts and {@link literalSecrets} checks the value in place,
+ * so no match re-reads the rest of the line: many keys on one line stay linear (#59).
  */
 const SECRET_ASSIGNMENT =
-  /(?:^|(?<!\$)\{|\[|,|&&|\|\||;)[ \t]*(?:(?:export|readonly|env|(?:declare|typeset)[ \t]+-[A-Za-z]+)[ \t]+)?(?:-[ \t]*)?["']?(TOKEN_SECRET(?:_PREVIOUS)?|REDIS_URL)["']?[ \t]*[:=][ \t]*(?=(.*)$)/gm;
+  /(?:^|(?<!\$)\{|\[|,|&&|\|\||;)[ \t]*(?:(?:export|readonly|env|(?:declare|typeset)[ \t]+-[A-Za-z]+)[ \t]+)?(?:-[ \t]*)?["']?(TOKEN_SECRET(?:_PREVIOUS)?|REDIS_URL)["']?[ \t]*[:=][ \t]*/gm;
 
 /**
  * A whole value with no literal part: `${NAME}`, `${NAME:?msg}`, `${NAME?msg}` (bare or
  * double-quoted), a generated `"$(openssl rand ...)"` or a compose `"$$(cat /run/secrets/x)"`,
  * followed by the end of the line, a flow-collection end or `, `, a shell `&&`, `||`, `;`,
- * a trailing `\` or a `#` comment (#59).
+ * a trailing `\` or a `#` comment (#59). Sticky: it is tried at the value's index only.
+ * Free text inside a value is capped at 200 characters, so each of many unterminated values
+ * on one line costs at most that much (a longer message counts as a literal).
  */
 const SAFE_SECRET_VALUE =
-  /^(?:\$\{\w+(?::?\?[^}]*)?\}|"\$\{\w+(?::?\?[^}"]*)?\}"|"\$\(openssl rand [^)"]*\)"|"\$\$\(cat \/run\/secrets\/[\w.-]+\)")(?=[ \t]*(?:$|[}\]]|,[ \t]|&&|\|\||;|\\$|#))/;
+  /(?:\$\{\w+(?::?\?[^}\n]{0,200})?\}|"\$\{\w+(?::?\?[^}"\n]{0,200})?\}"|"\$\(openssl rand [^)"\n]{0,200}\)"|"\$\$\(cat \/run\/secrets\/[\w.-]+\)")(?=[ \t]*(?:$|[}\]]|,[ \t]|&&|\|\||;|\\$|#))/my;
 
-/** Values that never hold a secret: see {@link SAFE_SECRET_VALUE}. */
-function isSafeSecretValue(value: string): boolean {
-  return SAFE_SECRET_VALUE.test(value);
+/** Whether the value at `index` in `text` never holds a secret: see {@link SAFE_SECRET_VALUE}. */
+function isSafeSecretValue(text: string, index: number): boolean {
+  SAFE_SECRET_VALUE.lastIndex = index;
+  return SAFE_SECRET_VALUE.test(text);
 }
 
-/** The assignments in `block` that set a secret to a literal value. */
+/** The assignments in `block` that set a secret to a literal value (key and start of value). */
 function literalSecrets(block: string): string[] {
-  return [...block.replace(/\r\n/g, '\n').matchAll(SECRET_ASSIGNMENT)]
-    .filter((m) => !isSafeSecretValue(m[2] ?? ''))
-    .map((m) => `${m[0]}${m[2] ?? ''}`.trim());
+  const text = block.replace(/\r\n/g, '\n');
+  return [...text.matchAll(SECRET_ASSIGNMENT)]
+    .filter((m) => !isSafeSecretValue(text, m.index + m[0].length))
+    .map((m) => {
+      const valueStart = m.index + m[0].length;
+      const value = text.slice(valueStart, valueStart + 60).split('\n')[0] ?? '';
+      return `${m[0]}${value}`.trim();
+    });
 }
 
 describe('operator guide passes secrets safely (#51)', () => {
@@ -699,6 +708,12 @@ describe('operator guide passes secrets safely (#51)', () => {
     ]) {
       expect(literalSecrets(ok), ok).toEqual([]);
     }
+    // Many keys on one line: linear, not one rest-of-line scan per key (#59).
+    const manyKeys = '{ ' + 'TOKEN_SECRET: ${TOKEN_SECRET}, '.repeat(30_000) + '}';
+    const started = Date.now();
+    expect(literalSecrets(manyKeys)).toEqual([]);
+    expect(literalSecrets('{ ' + 'TOKEN_SECRET: ${x:? , '.repeat(30_000))).toHaveLength(30_000);
+    expect(Date.now() - started).toBeLessThan(2_000);
   });
 
   it('passes no secret with -e, --env, --build-arg, ENV or ARG in any example', () => {
