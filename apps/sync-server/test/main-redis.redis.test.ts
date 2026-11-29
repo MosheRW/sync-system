@@ -113,8 +113,10 @@ describeRedis('run() with REDIS_URL (#35 AC2, AC4, AC27)', () => {
   });
 
   /**
-   * A Redis user that passes the connect checks (INFO) but may not GET, so
-   * the epoch read inside `storage.start` fails (QA round 1 finding 2).
+   * A Redis user that passes the connect checks (INFO, granted back after
+   * `-@dangerous`) but may not GET, so the epoch read inside `storage.start`
+   * fails (QA round 1 finding 2). It has no admin or dangerous commands, so a
+   * user left behind by a crashed run cannot administer the test Redis (#113).
    */
   async function userWithoutGet(prefix: string) {
     const inspect = await inspector();
@@ -130,6 +132,8 @@ describeRedis('run() with REDIS_URL (#35 AC2, AC4, AC27)', () => {
       `~${prefix}:*`,
       'resetchannels',
       '+@all',
+      '-@dangerous',
+      '+info',
       '-get',
     ]);
     const url = new URL(TEST_REDIS_URL!);
