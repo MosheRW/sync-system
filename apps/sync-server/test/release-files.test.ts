@@ -446,7 +446,12 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
     ]) {
       expect(setup, line).toContain(line);
     }
-    expect(doc).not.toContain('export IMG="$(mktemp -d)"');
+    // the reader section (#77) deliberately uses mktemp folders; see its own test
+    const readerAt = doc.indexOf('\n## Reader image release\n');
+    expect(readerAt, 'reader section heading').toBeGreaterThanOrEqual(0);
+    const readerEnd = doc.indexOf('\n## ', readerAt + 4);
+    const packageDoc = doc.slice(0, readerAt) + (readerEnd === -1 ? '' : doc.slice(readerEnd));
+    expect(packageDoc).not.toContain('export IMG="$(mktemp -d)"');
     expect(doc.replace(/\s+/g, ' ')).toContain('not checked out at `$HOME` itself');
     // the dry run must not collide with a real release folder of the same V
     const dryRun = doc.slice(doc.indexOf('## Dry run (QA)'));
@@ -706,6 +711,16 @@ describe('RELEASING.md reader image release (#77, ADR 0023, security.md controls
   const pushBlock = sub('R4. Push the image');
   // Built at run time so this file doesn't match itself.
   const placeholderMirror = ['docker.io/', 'mosherw/'].join('');
+
+  it('keeps the reader REL and IMG in mktemp folders outside the repo and removes only those (#101)', () => {
+    const setup = reader.slice(reader.indexOf('export REL="$(mktemp -d)"'));
+    expect(setup).toContain('export REL="$(mktemp -d)"');
+    expect(setup).toContain('export IMG="$(mktemp -d)"');
+    expect(sub('R6. After the reader release')).toContain('rm -rf "$IMG" "$REL"');
+    const dryRun = sub('Reader dry run (QA)');
+    expect(dryRun).toContain('IMG="$(mktemp -d)"');
+    expect(dryRun).toContain('rm -rf "$IMG"');
+  });
 
   it('is one section between step 8 and the dry run, linked from the intro', () => {
     expect(start).toBeGreaterThan(doc.indexOf('### 8. After the release'));
