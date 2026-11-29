@@ -5,8 +5,8 @@
 - PR: #76
 - Plan approved by user: yes
 - Security-sensitive: yes
-- Review rounds: 5
-- Last updated by: engineer
+- Review rounds: 6
+- Last updated by: qa
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: opus (rule: security-sensitive + NEXT_MODEL) → DONE
@@ -27,6 +27,7 @@
 - qa review r5: opus (rule) → PASS (interrupted once by an API rate limit while waiting on checks; resumed)
 - security code r5: opus (rule) → PASS (0 critical/high/medium, 1 low advisory: residual guard limits)
 - engineer merge-fix: opus (rule: fix round) → DONE
+- qa review r6: opus (rule) → PASS (interrupted once by an API rate limit while waiting on the Linux run; resumed)
 ## Gate 2 decisions (user)
 - ADR 0024 option 1: Accepted; ADR 0015 gains only a "Related: 0024" line; conventions.md row added
 - Q6 narrowing accepted: the path is omitted for "does not exist" (ENOENT/ENOTDIR) and unknown errors; printed (via shownText) only for entries that exist
@@ -36,6 +37,7 @@
 - QA verdict (round 2): PASS, 13/13 criteria met; POSIX-only tests run by QA in the node:24 image as uid 1000 (143/143, none skipped); CI paused (#54), checks run locally
 - QA verdict (round 3): PASS, 13/13 criteria met; A1 fix verified (guard test fails on 3 violating probes; HKDF/HMAC/timingSafeEqual/rotation pinned); full Windows suite has the 4 known load timeouts (main, redis-startup, release-files x2), 84/84 when rerun idle; node:24-alpine as uid 1000: 666/667, 0 skipped, the 1 failure needs the openssl CLI missing from alpine; no API break; roadmap untouched
 - QA verdict (round 4): PASS, 13/13 criteria met; opaque `TokenSecrets` handle verified (only `source` own key; JSON/String/inspect/format/spread show no secret; `tokenSecretBytes` brand-checks); guard fails on 7 violating probes (alias, namespace, dynamic, computed dynamic, re-export, test-file alias, decode in token-keys.ts), probes reverted; HKDF/HMAC/timingSafeEqual/rotation and pinned KAT unchanged; full Windows suite exit 0 with no timeouts; Redis suites 308/308 against a local redis:7; node:24 as uid 1000: 347/347, 0 skipped; only the client test helper changed outside the server; roadmap untouched; 2 non-blocking observations (guard sees relative specifiers in sync-server only; accessor gated statically)
+- QA verdict (round 6, after the origin/main merges): PASS, 13/13 criteria met; lint (Prettier clean), typecheck, build pass; Windows tests: protocol 215, client 581, react 227, reader 1101, scripts 130 all pass; sync-server 2053 pass with 1 pre-existing failure (release-files L11: RELEASING.md and the test are byte-identical to origin/main, so it fails there too; PR #104 still open); Linux node:24 uid 1000 with Redis 7.2: 146/149 files pass, with the same 3 known environment and pre-existing failures as round 5; POSIX secret suites 4/4; ADR renumber to 0024 complete with no duplicate numbers and no #77 0023 references changed; roadmap untouched; guard unchanged since round 5 and passing
 ## Open questions
 - none
 ## Deviations from plan
