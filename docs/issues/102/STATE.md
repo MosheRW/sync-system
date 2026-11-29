@@ -1,16 +1,19 @@
 # State: #102 test(server): wrong-password AC4 test fails against a Redis without a password
 - Path: fast
-- Phase: implementation
+- Phase: validation
 - Branch: test/102-wrong-password-passwordless
 - PR: #105
 - Plan approved by user: yes (Gate 2, 2026-11-26)
 - Security-sensitive: no
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
 ## Model log
 - pm groom: sonnet (default) → DONE
 - architect plan: opus (NEXT_MODEL) → DONE
 - engineer implement: sonnet (Implementer model) → DONE
+- qa review r1: sonnet (NEXT_MODEL) → PASS
+## QA verdict
+- Round 1: PASS (AC 3/3 met; both Redis setups 4/4; lint, typecheck, build pass; release-files L11 fails identically on origin/main)
 ## Open questions
 - (resolved in architecture.md: test-only fix with a dedicated ACL user; product change rejected)
 ## Deviations from plan
