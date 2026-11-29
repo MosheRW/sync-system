@@ -6,18 +6,18 @@ result. Change a choice with a new ADR, never by editing this file alone.
 
 ## Repository and tooling
 
-| Area            | Choice                                                                                        |
-| --------------- | --------------------------------------------------------------------------------------------- |
-| Layout          | pnpm workspace monorepo: `packages/*` libraries, `apps/*` deployables; no submodules          |
-| Runtime         | Node 24 (`.nvmrc`), ESM (`"type": "module"`) everywhere                                       |
-| Package manager | pnpm 10 via corepack (`packageManager` in the root `package.json`)                            |
-| Language        | TypeScript 6, `strict`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`                    |
-| Validation      | zod 4 at every boundary (wire messages, env, content files); `jitless` where a CSP applies    |
-| Tests           | Vitest 4 per package (`test/**/*.test.ts[x]`); jsdom and Testing Library for React code       |
-| Lint and format | ESLint 9 (typescript-eslint, type-checked) and Prettier 3 (`pnpm lint` runs both)             |
-| CI              | `pnpm audit --audit-level=high`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`     |
-| Docker          | Multi-stage images on the pinned `node:24-alpine` digest, `USER node`, loopback compose ports |
-| Commits         | Conventional Commits, one logical chunk per commit (`.claude/rules/git-commits.md`)           |
+| Area            | Choice                                                                                                                                                        |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Layout          | pnpm workspace monorepo: `packages/*` libraries, `apps/*` deployables; no submodules                                                                          |
+| Runtime         | Node 24 (`.nvmrc`), ESM (`"type": "module"`) everywhere                                                                                                       |
+| Package manager | pnpm 10 via corepack (`packageManager` in the root `package.json`)                                                                                            |
+| Language        | TypeScript 6, `strict`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`                                                                                    |
+| Validation      | zod 4 at every boundary (wire messages, env, content files); `jitless` where a CSP applies                                                                    |
+| Tests           | Vitest 4 per package (`test/**/*.test.ts[x]`); jsdom and Testing Library for React code                                                                       |
+| Lint and format | ESLint 9 (typescript-eslint, type-checked) and Prettier 3 (`pnpm lint` runs both; one ESLint process per workspace directory, `scripts/release/lint.ts`, #91) |
+| CI              | `pnpm audit --audit-level=high`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`                                                                     |
+| Docker          | Multi-stage images on the pinned `node:24-alpine` digest, `USER node`, loopback compose ports                                                                 |
+| Commits         | Conventional Commits, one logical chunk per commit (`.claude/rules/git-commits.md`)                                                                           |
 
 GitHub CI (`.github/workflows/ci.yml`) runs the CI row's checks on `push` and
 `pull_request`. While GitHub Actions is billing-blocked it is paused: only
