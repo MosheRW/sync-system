@@ -2,7 +2,7 @@
 - Path: fast
 - Phase: architecture
 - Branch: test/116-redis-timers-backlog-timeout
-- PR: (set below once opened)
+- PR: #118
 - Plan approved by user: no
 - Security-sensitive: no
 - Review rounds: 0
