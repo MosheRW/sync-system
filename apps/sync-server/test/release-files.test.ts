@@ -510,7 +510,7 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
     expect(dryRun).toContain('export IMG="$REL/image"');
     // step 8 removes the folder, guarded
     const after = step('8. After the release');
-    expect(after).toContain('[[ "${REL:-}" == "$HOME"/sync-release-[0-9]* ]]');
+    expect(after).toContain('[ "${REL:-}" = "$HOME/sync-release-$V" ]');
     expect(after).toContain('rm -rf "$REL"');
   });
 
@@ -621,6 +621,26 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
       expect(at(push, guard), 'before D="$IMG"').toBeLessThan(at(push, 'D="$IMG"'));
       expect(at(push, guard), 'before the first git -C "$D/src"').toBeLessThan(firstGit);
       expectInSubshell(check, [guard], 'rm -rf "$D/src"');
+    });
+
+    it('removes only the release folder of a valid V in step 8, no glob (control 3)', () => {
+      const versionGuard =
+        '[[ "${V:-}" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]] || { echo \'set V=X.Y.Z (Phase B setup)\'; exit 1; }';
+      const folderGuard =
+        '[ "${REL:-}" = "$HOME/sync-release-$V" ] || { echo \'REL is not the release folder of V (Phase B setup)\'; exit 1; }';
+      const cleanup =
+        blocks(step('8. After the release')).find((lines) => at(lines, 'rm -rf "$REL"') > -1) ?? [];
+      const version = at(cleanup, versionGuard);
+      const folder = at(cleanup, folderGuard);
+      const remove = at(cleanup, 'rm -rf "$REL"');
+      expect(version, versionGuard).toBeGreaterThan(-1);
+      expect(folder, folderGuard).toBeGreaterThan(version);
+      expect(remove, 'rm -rf "$REL" after both guards').toBeGreaterThan(folder);
+      expectInSubshell(cleanup, [versionGuard, folderGuard], 'rm -rf "$REL"');
+      // V=1/../.. and friends never reach the equality check, let alone rm -rf
+      expectStrictVersion(versionRegex(cleanup[version]));
+      // T4: the old glob, where * also matched /, is gone from the whole doc
+      expect(doc).not.toContain('sync-release-[0-9]*');
     });
   });
 

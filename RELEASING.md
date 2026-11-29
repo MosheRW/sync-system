@@ -703,7 +703,8 @@ gh release create "v$V" --title "v$V" --notes-file notes.md
 
   ```sh
   ( set -euo pipefail
-    [[ "${REL:-}" == "$HOME"/sync-release-[0-9]* ]] || { echo 'REL is not a release folder (Phase B setup)'; exit 1; }
+    [[ "${V:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'set V=X.Y.Z (Phase B setup)'; exit 1; }
+    [ "${REL:-}" = "$HOME/sync-release-$V" ] || { echo 'REL is not the release folder of V (Phase B setup)'; exit 1; }
     rm -rf "$REL"
   )
   ```
