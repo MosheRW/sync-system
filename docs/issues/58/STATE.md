@@ -1,6 +1,6 @@
 # State: #58 feat(server): read secrets from files via _FILE variables (follow-up to #51)
 - Path: full
-- Phase: validation
+- Phase: ready-to-merge
 - Branch: feat/58-secret-files
 - PR: #76
 - Plan approved by user: yes
@@ -28,6 +28,7 @@
 - security code r5: opus (rule) → PASS (0 critical/high/medium, 1 low advisory: residual guard limits)
 - engineer merge-fix: opus (rule: fix round) → DONE
 - qa review r6: opus (rule) → PASS (interrupted once by an API rate limit while waiting on the Linux run; resumed)
+- security code r6: opus (rule) → PASS (0 new findings; merges and ADR renumber reviewed)
 ## Gate 2 decisions (user)
 - ADR 0024 option 1: Accepted; ADR 0015 gains only a "Related: 0024" line; conventions.md row added
 - Q6 narrowing accepted: the path is omitted for "does not exist" (ENOENT/ENOTDIR) and unknown errors; printed (via shownText) only for entries that exist
