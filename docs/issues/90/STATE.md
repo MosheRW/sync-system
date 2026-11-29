@@ -1,0 +1,15 @@
+# State: #90 fix(release): harden REL/IMG guards in RELEASING.md before rm -rf
+- Path: fast
+- Phase: grooming
+- Branch: fix/90-release-rel-guards
+- PR: none
+- Plan approved by user: no
+- Security-sensitive: yes
+- Review rounds: 0
+- Last updated by: pm
+## Model log
+- pm grooming: sonnet (default) → DONE
+## Open questions
+- none
+## Deviations from plan
+- none
