@@ -955,11 +955,32 @@ secrets:
   to get around it: every host user could then read it. A host account with
   uid 1000 can read it too.
 - A Swarm secret (`openssl rand -base64 32 | docker secret create sync_token_secret -`,
-  then `external: true` in place of `file:`) is mounted root-owned with mode
-  0444 on a tmpfs, which the `node` user can read as is. It needs Swarm mode:
+  then `external: true` in place of `file:`) is mounted on a tmpfs. By
+  default it is root-owned with mode 0444, so every user in the container can
+  read it. Use the long syntax so only uid 1000 (the `node` user) can:
+
+  ```yaml
+  services:
+    sync-server:
+      environment:
+        TOKEN_SECRET_FILE: /run/secrets/sync_token_secret
+      secrets:
+        - source: sync_token_secret
+          target: sync_token_secret
+          uid: '1000'
+          gid: '1000'
+          mode: 0400 # octal: keep the leading 0
+  secrets:
+    sync_token_secret:
+      external: true
+  ```
+
+  Check it in the running task with `ls -ln /run/secrets/`: expect
+  `-r-------- 1000 1000` (checked with Docker 29.2.0). It needs Swarm mode:
   deploy with `docker stack deploy -c compose.yaml sync`, not
   `docker compose up`. If the external secret is not found, fix the
   deployment; never fall back to `environment:`.
+
 - In Swarm mode, drop the `ports:` entry. `docker stack deploy` ignores the
   `127.0.0.1:` part and publishes the port on every interface, so clients
   could reach the server over plain HTTP, bypassing TLS. Long syntax with
@@ -969,14 +990,19 @@ secrets:
   only the proxy's port, and point it at `http://sync-server:8080` instead of
   `127.0.0.1:8080`.
 - For a rotation, add a second secret (`sync_token_secret_previous`) under
-  the service and the top-level `secrets:`, and set
+  the service and the top-level `secrets:` (in Swarm, with the same `uid`,
+  `gid` and `mode`), and set
   `TOKEN_SECRET_PREVIOUS_FILE: /run/secrets/sync_token_secret_previous`.
   Remove both when the rotation window ends (see Routine rotation above).
 - `REDIS_URL_FILE` works the same way, with a file holding the whole URL
   (`redis://[user]:password@host:6379/0`) on one line, owned by uid 1000 with
   mode 400. Never type the password on a command line (it lands in shell
   history and the process list): create the empty file as above, then write
-  the URL with an editor (`sudoedit /etc/sync-server/redis_url`).
+  the URL with an editor (`sudoedit /etc/sync-server/redis_url`). In Swarm,
+  create the secret from that file
+  (`docker secret create sync_redis_url /etc/sync-server/redis_url`), never
+  from `echo` or a command-line argument, and mount it with the same `uid`,
+  `gid` and `mode` as the token secret.
 - Keep secret files out of the image, the build context and any git working
   tree.
 - The secret is still readable inside the container, in the mounted file, by
