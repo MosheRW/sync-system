@@ -549,12 +549,18 @@ function secretOnCommandLine(text: string): string | null {
   return SECRET_ON_COMMAND_LINE.exec(joined)?.[0] ?? null;
 }
 
-/** A Dockerfile `ENV`/`ARG` naming a secret, anywhere on the line: it stays in the image (#59). */
-const SECRET_IN_IMAGE = /^[ \t]*(?:ENV|ARG)[ \t][^\n]*?\b(TOKEN_SECRET(?:_PREVIOUS)?|REDIS_URL)\b/m;
+/**
+ * A Dockerfile `ENV`/`ARG` naming a secret, anywhere in the instruction: it stays in the
+ * image (#59). Also behind `ONBUILD`, and lowercase `arg` or `onbuild env` (a bare lowercase
+ * `env` is the shell command, which {@link literalSecrets} checks).
+ */
+const SECRET_IN_IMAGE =
+  /^[ \t]*(?:(?:ONBUILD|onbuild)[ \t]+(?:ENV|env|ARG|arg)|ENV|ARG|arg)[ \t][^\n]*?\b(TOKEN_SECRET(?:_PREVIOUS)?|REDIS_URL)\b/m;
 
-/** The Dockerfile `ENV`/`ARG` line naming a secret in `text`, if any. */
+/** The Dockerfile `ENV`/`ARG` instruction naming a secret in `text`, also across `\` lines. */
 function secretInImage(text: string): string | null {
-  return SECRET_IN_IMAGE.exec(text.replace(/\r\n/g, '\n'))?.[0] ?? null;
+  const joined = text.replace(/\r\n/g, '\n').replace(/\\[ \t]*\n/g, ' ');
+  return SECRET_IN_IMAGE.exec(joined)?.[0] ?? null;
 }
 
 /**
@@ -681,6 +687,14 @@ describe('operator guide passes secrets safely (#51)', () => {
       'ENV NODE_ENV=production TOKEN_SECRET=abc',
       'ENV TOKEN_SECRET=${TOKEN_SECRET}',
       '  ENV "REDIS_URL"="redis://:pw@redis"',
+      // Continued instructions and ONBUILD (#59 security L3).
+      'ARG A \\\n    TOKEN_SECRET',
+      'ENV A=1 \\\n    TOKEN_SECRET=${TOKEN_SECRET}',
+      'ENV A=1 \\  \r\n    B=2 \\\n    REDIS_URL',
+      'ONBUILD ENV TOKEN_SECRET=x',
+      'ONBUILD ARG REDIS_URL',
+      'arg TOKEN_SECRET',
+      'onbuild env TOKEN_SECRET=x',
     ]) {
       expect(secretInImage(bad), bad).not.toBeNull();
     }
@@ -690,6 +704,10 @@ describe('operator guide passes secrets safely (#51)', () => {
       'ARG NODE_VERSION',
       'ENV NODE_ENV=production',
       '# ENV TOKEN_SECRET=abc',
+      'ARG A \\\n    TOKEN_SECRET_FILE',
+      'ONBUILD ENV TOKEN_SECRET_FILE=/run/secrets/s',
+      'RUN echo \\\n    TOKEN_SECRET',
+      'env TOKEN_SECRET="$(openssl rand -base64 32)" node dist/index.js',
     ]) {
       expect(secretInImage(ok), ok).toBeNull();
     }
