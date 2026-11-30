@@ -1,15 +1,16 @@
 # State: #99 fix(server): share the per-app wrong-door budget and tokens.check limit across instances
 - Path: fast
-- Phase: grooming
+- Phase: architecture
 - Branch: fix/99-shared-door-limits
 - PR: none
 - Plan approved by user: no
 - Security-sensitive: yes
 - Review rounds: 0
-- Last updated by: pm
+- Last updated by: architect
 ## Model log
 - pm grooming: sonnet (default) → DONE
+- architect architecture: Claude Opus 5.5 → DONE (no new ADR; Redis-error behaviour settled by ADR 0014 + 0025)
 ## Open questions
-- tokens.check: global in Redis or documented per instance? (architect decides)
+- tokens.check: decided by architect: stays per instance, documented (load bound, not a guessing bound; global would make the lockout lever N times cheaper and add a Redis call to junk checks). Shown at Gate 2; user may override (alternative in architecture.md).
 ## Deviations from plan
 - Issue cites "ADR 0024" for fail-closed; the correct references are ADR 0014 and ADR 0025.
