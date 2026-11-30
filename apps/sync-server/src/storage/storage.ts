@@ -12,6 +12,7 @@ import type { EpochSource } from './redis/epoch.js';
 import type { ClusterHost } from '../groups/cluster-notifier.js';
 import type { RemoteReceiver } from './redis/pubsub.js';
 import type { ApprovalStore } from '../joins/approval-store.js';
+import type { DoorBudgetStore } from '../joins/door-budget.js';
 import type { JoinBudgetStore } from '../joins/join-budget.js';
 import type { ParkingRegistry } from './redis/parking.js';
 import { type LiveGroupsStore, MemoryLiveGroups } from '../groups/live-groups.js';
@@ -74,6 +75,11 @@ export interface Storage {
    * memory leaves it unset and the join service keeps its own.
    */
   readonly joinBudget?: JoinBudgetStore;
+  /**
+   * The per-app wrong-door budget shared by every instance (Redis, #99);
+   * memory leaves it unset and the join service keeps its own.
+   */
+  readonly doorBudget?: DoorBudgetStore;
   /** Which instances hold parked members of a missing group (Redis, 12.10). */
   readonly parked?: ParkingRegistry;
   /**

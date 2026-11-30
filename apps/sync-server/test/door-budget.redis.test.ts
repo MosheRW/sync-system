@@ -1,12 +1,29 @@
+import type { JoinMethod } from '@mosherw/sync-system-protocol';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
+import * as codesModule from '../src/joins/codes.js';
 import { MemoryDoorBudget } from '../src/joins/door-budget.js';
 import { createLogger } from '../src/logging/logger.js';
 import type { RedisLink } from '../src/storage/redis/connect.js';
 import { RedisDoorBudget } from '../src/storage/redis/door-budget.js';
 import { redisContext } from '../src/storage/redis/redis-storage.js';
+import { type JoinFields, codesOf } from './helpers/groups.js';
 import { describeRedis, inspector, randomPrefix, testLink } from './helpers/redis.js';
-import { TestClock } from './helpers/test-server.js';
+import type { TestClient } from './helpers/test-client.js';
+import {
+  KEY_A,
+  KEY_B,
+  type StartOptions,
+  TestClock,
+  type TestServer,
+  startTestServer,
+} from './helpers/test-server.js';
 
+vi.mock('../src/joins/codes.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof codesModule>();
+  return { ...actual, doorCodeMatches: vi.fn(actual.doorCodeMatches) };
+});
+
+const ALL: JoinMethod[] = ['A', 'B', 'C', 'D'];
 const WINDOW = 1000;
 const MEMBER = /^[0-9a-f]{16}$/;
 
@@ -259,4 +276,131 @@ describeRedis('RedisDoorBudget (#99)', () => {
     expect(compare).not.toHaveBeenCalled();
     expect(await inspect.keys(prefix)).toEqual([]);
   });
+});
+
+/** A door code that is not `join`'s (and not its group code). */
+function wrongDoor(join: JoinFields): string {
+  for (const candidate of ['000000', '000001', '000002']) {
+    if (candidate !== join.doorCode && candidate !== join.joinCode) return candidate;
+  }
+  throw new Error('unreachable');
+}
+
+/** Sends one join attempt and returns the reply. */
+async function attempt(client: TestClient, fields: object) {
+  client.send({ type: 'group.joinByCode', reqId: 'a', ...fields });
+  return client.next();
+}
+
+/** A method A group created on `ts`. */
+async function createDoorGroup(ts: TestServer, apiKey = KEY_A) {
+  const leader = await ts.connectReady(apiKey);
+  leader.send({ type: 'group.create', metadata: {}, joinMethods: ['A'] });
+  const created = await leader.next('group.created');
+  return { leader, created, join: codesOf(created.codes) };
+}
+
+/**
+ * Two servers on one prefix (#99 AC1, security D1, DB3, DB8): the 60 wrong
+ * door codes per app per minute are spent once over both, whichever
+ * instance gets them. Fails if Redis mode still used a per-instance budget.
+ */
+describeRedis('the per-app wrong-door budget across instances (#99)', () => {
+  let inspect: Awaited<ReturnType<typeof inspector>>;
+  let prefix: string;
+  const servers: TestServer[] = [];
+
+  beforeAll(async () => {
+    inspect = await inspector();
+  });
+  afterAll(() => {
+    inspect.close();
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    for (const ts of servers.splice(0)) await ts.close();
+    await inspect.flush(prefix);
+  });
+
+  async function start(options: StartOptions = {}): Promise<TestServer> {
+    const ts = await startTestServer({
+      redisPrefix: prefix,
+      apps: [
+        { namespace: 'app-a', apiKey: KEY_A, joinMethods: ALL, maxGroupSize: 100 },
+        { namespace: 'app-b', apiKey: KEY_B, joinMethods: ALL },
+      ],
+      ...options,
+    });
+    servers.push(ts);
+    return ts;
+  }
+
+  const doorKey = () => `${prefix}:v1:ld:app-a`;
+
+  it('60 wrong door codes over two instances, then both refuse without comparing (AC1)', async () => {
+    prefix = randomPrefix();
+    const [a, b] = [await start(), await start()];
+    const groups = [];
+    for (let i = 0; i < 13; i++) groups.push(await createDoorGroup(i % 2 === 0 ? a : b));
+    const last = groups[12]!;
+    const matches = vi.mocked(codesModule.doorCodeMatches);
+
+    // A correct door code is admitted and charges nothing.
+    const joiner = await b.connectReady();
+    expect((await attempt(joiner, last.join)).type).toBe('group.joined');
+    expect(await inspect.client.exists(doorKey())).toBe(0);
+
+    matches.mockClear();
+    for (const [index, group] of groups.slice(0, 12).entries()) {
+      // Groups 1-6 on A, 7-12 on B; a fresh connection per group (10 per connection).
+      const client = await (index < 6 ? a : b).connectReady();
+      for (let i = 0; i < 5; i++) {
+        const reply = await attempt(client, { ...group.join, doorCode: wrongDoor(group.join) });
+        expect(reply).toMatchObject({ type: 'error', code: 'DOOR_CODE_WRONG' });
+      }
+    }
+    expect(matches).toHaveBeenCalledTimes(60);
+    expect(await inspect.client.zCard(doorKey())).toBe(60);
+
+    for (const ts of [a, b]) {
+      const client = await ts.connectReady();
+      const refused = await attempt(client, { ...last.join, doorCode: wrongDoor(last.join) });
+      expect(refused).toMatchObject({
+        type: 'error',
+        reqId: 'a',
+        code: 'RATE_LIMITED',
+        message: 'Too many join attempts',
+      });
+      const wait = Number(
+        (refused as { details?: { retryAfterMs?: unknown } }).details?.retryAfterMs,
+      );
+      expect(wait).toBeGreaterThan(0);
+      expect(wait).toBeLessThanOrEqual(60_000);
+    }
+    // Over budget even the correct door code is refused, and not compared.
+    const late = await b.connectReady();
+    expect(await attempt(late, last.join)).toMatchObject({ code: 'RATE_LIMITED' });
+    expect(matches).toHaveBeenCalledTimes(60);
+    expect(await inspect.client.zCard(doorKey())).toBe(60);
+
+    for (const ts of [a, b]) {
+      const warnings = ts.logs
+        .records()
+        .filter((record) => record.event === 'door_failures_app_budget_exhausted');
+      expect(warnings).toEqual([expect.objectContaining({ namespace: 'app-a' })]);
+      expect(Object.keys(warnings[0]!).sort()).toEqual(
+        ['event', 'hostname', 'level', 'msg', 'namespace', 'pid', 'time'].sort(),
+      );
+      for (const record of ts.logs.records()) {
+        expect(Object.values(record)).not.toContain(last.join.doorCode);
+      }
+    }
+
+    // Another app keeps its own budget.
+    const other = await createDoorGroup(a, KEY_B);
+    const otherClient = await b.connectReady(KEY_B);
+    expect(
+      await attempt(otherClient, { ...other.join, doorCode: wrongDoor(other.join) }),
+    ).toMatchObject({ code: 'DOOR_CODE_WRONG' });
+  }, 60_000);
 });
