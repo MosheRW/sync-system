@@ -1,17 +1,18 @@
 # State: #116 test: stabilize redis-timers backlog tests under concurrent load
 - Path: fast
-- Phase: implementation
+- Phase: validation
 - Branch: test/116-redis-timers-backlog-timeout
 - PR: #118
 - Plan approved by user: yes
 - Security-sensitive: no
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
 ## Model log
 - pm groom: sonnet (default) → DONE
 - architect plan: opus (NEXT_MODEL) → DONE
 - engineer implement: sonnet (architect Implementer model; resumed after rate limit) → BLOCKED (verification incomplete: Redis container died during round 4)
 - engineer continue: opus (rule: continuation) → DONE
+- qa review: sonnet (NEXT_MODEL) → PASS
 ## Open questions
 - none
 ## Deviations from plan
