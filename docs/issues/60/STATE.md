@@ -5,14 +5,16 @@
 - PR: #111
 - Plan approved by user: yes (Gate 2, 2026-11-29)
 - Security-sensitive: yes (Swarm secret mode/owner, plaintext overlay traffic, allow-list and per-IP limits)
-- Review rounds: 1
-- Last updated by: qa
+- Review rounds: 2
+- Last updated by: engineer
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: opus (default) → DONE (dind 2-node Swarm spike on Docker 29.2.0 confirmed both claims; cleaned up)
 - security plan: opus (rule) → PASS (0 critical, 0 high, 3 medium, 7 low; required controls in security.md)
 - engineer implement: opus (rule/Implementer model) → DONE (verification re-run on Docker 29.2.0, see swarm-verification.md; 5 chunks; lint and test results in the PR comment)
 - qa validate: sonnet (NEXT_MODEL) → PASS (lint, 149/149 tests; 6/6 criteria met; 1 low advisory: same-node "no packet" wording)
+- security code: opus (rule) → PASS (same low advisory: same-node "no packet" wording)
+- engineer fix: opus (rule) → DONE (user asked to fix the low advisory: guide and swarm-verification.md now say no ESP or VXLAN packet and state the capture filter; pnpm lint and repo-hygiene test pass)
 ## Open questions
 - none
 ## Deviations from plan
