@@ -300,14 +300,15 @@ function wrongDoor(join: JoinFields): string {
 /** Sends one join attempt and returns the reply. */
 async function attempt(client: TestClient, fields: object) {
   client.send({ type: 'group.joinByCode', reqId: 'a', ...fields });
-  return client.next();
+  // A generous wait: this suite runs many round trips next to other Redis suites.
+  return client.next(undefined, 10_000);
 }
 
 /** A method A group created on `ts`. */
 async function createDoorGroup(ts: TestServer, apiKey = KEY_A) {
   const leader = await ts.connectReady(apiKey);
   leader.send({ type: 'group.create', metadata: {}, joinMethods: ['A'] });
-  const created = await leader.next('group.created');
+  const created = await leader.next('group.created', 10_000);
   return { leader, created, join: codesOf(created.codes) };
 }
 
@@ -457,7 +458,8 @@ describeRedis('a door attempt while the door budget fails (#99 ADR 0014, 0025)',
         REDIS_URL: url.toString(),
         REDIS_KEY_PREFIX: prefix,
         REDIS_COMMAND_TIMEOUT_MS: '300',
-        REDIS_CONNECT_TIMEOUT_SECONDS: '1',
+        // The connect itself is not under test (the stall comes later): room for a loaded host.
+        REDIS_CONNECT_TIMEOUT_SECONDS: '5',
       })!,
       { logger: createLogger({ level: 'silent' }), nodeEnv: 'test' },
     );
@@ -538,7 +540,10 @@ describeRedis('a door attempt while the door budget fails (#99 ADR 0014, 0025)',
     });
     const client = await server.connectReady();
     client.send({ type: 'group.joinByCode', reqId: 'j', ...group.join });
-    expect(await client.next('error')).toMatchObject({ reqId: 'j', code: 'INTERNAL_ERROR' });
+    expect(await client.next('error', 10_000)).toMatchObject({
+      reqId: 'j',
+      code: 'INTERNAL_ERROR',
+    });
     expect(client.isClosed).toBe(false);
     expect(matches).not.toHaveBeenCalled();
     expect(link.state).toBe('connected');
@@ -570,7 +575,10 @@ describeRedis('a door attempt while the door budget fails (#99 ADR 0014, 0025)',
     failRefund(() => new StorageReplyError('ERR'));
     const client = await server.connectReady();
     client.send({ type: 'group.joinByCode', reqId: 'j', ...group.join });
-    expect(await client.next('error')).toMatchObject({ reqId: 'j', code: 'INTERNAL_ERROR' });
+    expect(await client.next('error', 10_000)).toMatchObject({
+      reqId: 'j',
+      code: 'INTERNAL_ERROR',
+    });
     expect(client.isClosed).toBe(false);
     await group.leader.expectNoMessage(200);
     expect(group.leader.rosterFrames.length).toBe(rosterBefore);
