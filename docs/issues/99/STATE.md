@@ -1,18 +1,19 @@
 # State: #99 fix(server): share the per-app wrong-door budget and tokens.check limit across instances
 - Path: fast
-- Phase: implementation
+- Phase: validation
 - Branch: fix/99-shared-door-limits
 - PR: #120
 - Plan approved by user: yes
 - Security-sensitive: yes
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect architecture: Claude Opus 5.5 → DONE (no new ADR; Redis-error behaviour settled by ADR 0014 + 0025)
 - security plan: Claude Opus 5.5 (rule: security always opus) → PASS (0 critical, 0 high, 0 medium, 6 low D1-D6; controls DB1-DB10 in security.md)
 - engineer implement: opus (rule: security-sensitive, Implementer model: opus) → BLOCKED (one existing doc-pin test needed an update)
 - engineer fix: opus (rule: fix round) → DONE (pin updated with user approval; PR marked ready)
+- qa review: opus (NEXT_MODEL) → PASS
 ## Gate 2 (2026-11-30)
 - Plan approved by the user.
 - tokens.check: the user confirmed it stays per instance and is documented (no `lt:<ns>` store).
@@ -69,3 +70,15 @@
   `test/repo-hygiene.test.ts` (from #41, "The per-app wrong-door budget and
   `tokens.check` stay per instance") with the new operator-guide statements.
   No other existing test was edited.
+## QA (round 1, 2026-11-30): PASS
+- Review comment on PR #120. Head ccf8f92. No CI on PR branches; all checks run locally.
+- `pnpm lint`, `pnpm typecheck`, `pnpm build`: pass.
+- Memory `npx vitest run`: 2092 passed, 0 failed, 283 skipped.
+- `door-budget.redis` + `door-budget` with Redis URL: 41 passed.
+- All `redis.test` files (`--maxWorkers=2`): 279 passed, 3 failed in
+  `multi-approvals`, `multi-cluster`, `multi-delivery` (not touched by the
+  PR); rerun alone 29 passed: load flakes.
+- `SYNC_TEST_STORE=redis` door paths + `redis-privacy` + `join-budget*`:
+  115 passed.
+- Acceptance criteria 6/6 met. All 14 commits signed. Local merge preview
+  with main: clean, operator-guide pins hold.
