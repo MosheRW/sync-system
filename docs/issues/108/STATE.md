@@ -1,17 +1,18 @@
 # State: #108 fix(release): check that sync-release runs the pinned buildkit before the ghcr push
 - Path: fast
-- Phase: implementation
+- Phase: validation
 - Branch: fix/108-pinned-buildkit-check
 - PR: #133
 - Plan approved by user: yes
 - Security-sensitive: yes
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
 ## Model log
 - pm groom: opus (rule: sonnet out of quota until Dec 2) → DONE
 - architect plan: opus (rule: security-sensitive; NEXT_MODEL) → DONE
 - security plan: opus (rule: always opus) → PASS
 - engineer implement: opus (rule: security-sensitive; Implementer model) → DONE (resumed once after an API rate-limit cut-off; no work lost)
+- qa review r1: opus (rule: sonnet out of quota) → PASS (QA verdict: PASS; checks 4/4 local, CI n/a per ADR 0018; criteria 3/3 met; 9/9 test mutations caught)
 ## Gate 2 decisions (user)
 - Plan approved as written in architecture.md, plus all required security controls C1-C7 from security.md.
 - L-2 (re-check before the build): not requested. L-3: advisory only.
