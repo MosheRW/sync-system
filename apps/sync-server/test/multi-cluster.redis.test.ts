@@ -596,8 +596,14 @@ describeRedis(
     it('an instance paused past its self-fence takes no lease and writes nothing as its old ID (C11)', async () => {
       let clock = 0;
       cluster = await startCluster({
-        perNode: (index) => (index === 0 ? { monotonic: () => clock } : {}),
-        redisTimings: { ...FAST_TIMINGS, heartbeatMs: 60_000 },
+        ...STALL_TOLERANT,
+        perNode: (index) =>
+          index === 0
+            ? {
+                monotonic: () => clock,
+                redisTimings: { ...STALL_TOLERANT.redisTimings, heartbeatMs: 60_000 },
+              }
+            : {},
       });
       const [a, b] = cluster.nodes;
       const group = await groupAcross(b!.ts, []);
