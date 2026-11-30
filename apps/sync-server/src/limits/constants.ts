@@ -133,7 +133,8 @@ export const TOKENS_CHECK_WINDOW_MS = 60_000;
 /**
  * tokens.check requests per app per window, shared by every connection of
  * the app, on top of the per-connection limit (#7 L2, D1). Fixed, not
- * configurable; there is no global budget.
+ * configurable; there is no global budget: counted per instance (#99), as
+ * it bounds the HMAC work of the instance that verifies the tokens.
  */
 export const TOKENS_CHECK_PER_APP_PER_MINUTE = 600;
 
@@ -239,7 +240,8 @@ export function appCreateRefillPerMinute(
 /**
  * Wrong door codes per app per window, over all of the app's groups (#10
  * R1b, Gate 2 Q-E). Checked before the door code is compared and charged
- * only when it is wrong. Fixed, not an app setting.
+ * only when it is wrong. Fixed, not an app setting. Shared by every
+ * instance with Redis (#99).
  */
 export const DOOR_FAILURES_PER_APP_PER_MINUTE = 60;
 

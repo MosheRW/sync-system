@@ -423,7 +423,9 @@ describe('operator guide documents the lifecycle (#13 AC4, AC38, RC14)', () => {
       'The per-app join budget is shared by every instance.',
       'closes its connection with `1001` like any other request that needs storage',
       'keep instance clocks within well under a second of each other (NTP)',
-      'The per-app wrong-door budget and `tokens.check` stay per instance',
+      // #99: the wrong-door budget is global too; tokens.check stays per instance.
+      'The per-app wrong-door budget is shared by every instance too.',
+      '**`tokens.check` stays per instance.**',
       'stop every instance before starting the new ones',
       'An outage longer than 10 seconds closes every group session of the instance with `1001`',
       'including leader-only frames with display names',

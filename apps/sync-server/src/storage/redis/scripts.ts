@@ -560,7 +560,11 @@ return {'ok', 1}
  * `[1, windowMs]` (clock skew between instances). `now` is the caller's
  * clock (server ms, an integer).
  *
- * KEYS: lj:<ns>
+ * Also the wrong-door budget's reservation (#99): one slot per door-code
+ * attempt on `ld:<ns>`, taken before the compare and removed with `ZREM`
+ * when the code is right.
+ *
+ * KEYS: lj:<ns> | ld:<ns>
  * ARGV: now, limit, windowMs, member (16 hex chars)
  * Reply: {'ok'} | {'rate', retryAfterMs}
  */

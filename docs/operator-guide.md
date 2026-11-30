@@ -371,8 +371,9 @@ Fixed limits: hello within 5 s, at most 32 queued messages per connection, JSON
 nesting at most 64 levels, heartbeat ping every 30 s, HTTP header timeout 10 s
 and request timeout 15 s. Tokens: 365 days `exp`, at most 2048 characters, 20
 per `tokens.check`, 10 checks per connection per minute and 600 per app per
-minute (shared by all of the app's connections), block lists of at most 256
-IDs, ended groups remembered for at most 100 000 groups.
+minute (shared by all of the app's connections, counted per instance),
+block lists of at most 256 IDs, ended groups remembered for at most 100 000
+groups.
 
 The per-app token check budget caps the HMAC work one app's clients can cause.
 The accepted cost: the app key is public, so one client with many sockets can
@@ -572,17 +573,18 @@ above). Frames in transit are not stored by Redis.
 
 Limits with several instances:
 
-| Limit                                                                | Counted                                           |
-| -------------------------------------------------------------------- | ------------------------------------------------- |
-| `MAX_CONNECTIONS`, the per-app connection cap, inbound message rates | Per instance                                      |
-| Join attempts per connection (`group.joinByCode`, `group.joinByQr`)  | Per instance (a connection lives on one instance) |
-| Join attempts **per app** (`group.joinByCode`, `group.joinByQr`)     | Global                                            |
-| Wrong door codes per app (60 a minute)                               | Per instance                                      |
-| `tokens.check`, QR tickets, recreations, code rotations              | Per instance                                      |
-| `group.create` attempts per connection                               | Per instance                                      |
-| The per-app create budget and the live groups per app                | Global                                            |
-| Leader update rate                                                   | On the leader's own instance                      |
-| Wrong door codes per group (rotation after 5) and the method A pause | Global (stored with the group)                    |
+| Limit                                                                | Counted                                                         |
+| -------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `MAX_CONNECTIONS`, the per-app connection cap, inbound message rates | Per instance                                                    |
+| Join attempts per connection (`group.joinByCode`, `group.joinByQr`)  | Per instance (a connection lives on one instance)               |
+| Join attempts **per app** (`group.joinByCode`, `group.joinByQr`)     | Global                                                          |
+| Wrong door codes per app (60 a minute)                               | Global                                                          |
+| `tokens.check` (10 per connection, 600 per app a minute)             | Per instance (per connection: exact; per app: 600 per instance) |
+| QR tickets, recreations, code rotations                              | Per instance                                                    |
+| `group.create` attempts per connection                               | Per instance                                                    |
+| The per-app create budget and the live groups per app                | Global                                                          |
+| Leader update rate                                                   | On the leader's own instance                                    |
+| Wrong door codes per group (rotation after 5) and the method A pause | Global (stored with the group)                                  |
 
 **The per-app join budget is shared by every instance.** The 600 join
 attempts per app per minute, and with them the code-guessing budget for
@@ -594,9 +596,28 @@ storage, and nothing is looked up
 ([ADR 0025](decisions/0025-join-budget-while-redis-is-unreachable.md)).
 Each instance times attempts with its own clock: keep instance clocks within
 well under a second of each other (NTP), since a clock that runs ahead
-loosens the shared budget. The per-app wrong-door budget and `tokens.check`
-stay per instance (see the table); door codes stay bounded by the global
-door-failure rotation and pause.
+loosens the shared budget.
+
+**The per-app wrong-door budget is shared by every instance too.** The 60
+wrong door codes per app per minute are counted once in Redis
+(`ld:<namespace>`), whichever instance gets them: each method A attempt
+takes a slot before its door code is compared, and a correct code gives its
+slot back before the joiner is admitted, so correct codes are not charged.
+Over budget, even a correct door code is refused with `RATE_LIMITED` without
+being compared. If the budget step cannot reach Redis, the door attempt
+closes its connection with `1001` and nobody is admitted
+([ADR 0014](decisions/0014-behaviour-while-redis-is-unreachable.md),
+[ADR 0025](decisions/0025-join-budget-while-redis-is-unreachable.md)). The
+clock note above covers this budget as well: an instance whose clock runs
+ahead loosens it, so keep every instance on NTP.
+
+**`tokens.check` stays per instance.** Its per-app budget (600 a minute)
+bounds the HMAC work one app's clients cause on the instance that verifies
+the tokens, not guessing (tokens are signed), so with N instances an app can
+make up to `600 x N` checks a minute. A shared count would let one client
+with the public app key refuse `checkTokens()` on every instance at once,
+and would send every check, junk ones included, to Redis. The 10 checks per
+connection are exact (a connection lives on one instance).
 
 ## Joining (methods A to D)
 
@@ -701,7 +722,7 @@ noise but are not a security bound.
   batch against a fresh 1-in-10^6 code: about 7 x 10^-4 per day per group,
   about 10^-4 per 180-minute session.
 - _Door code, spread over all groups of one app._ At most 60 wrong door codes
-  per app per minute: 60 x 1440 x 10^-6 = about **0.086 expected break-ins
+  per app per minute (on all instances together): 60 x 1440 x 10^-6 = about **0.086 expected break-ins
   per app per day** under a nonstop attack (about 1 in 12 days). Such an
   attack is loud: thousands of door rotations reach leaders, and the server
   logs `door_failures_app_budget_exhausted` every minute.
@@ -723,7 +744,8 @@ Known limits and trade-offs:
   attacker can keep about 120 groups per app paused.
 - _Wrong-door budget as a lever._ One client can use up an app's 60 wrong
   door codes per minute; method A joins with a door code in that app then get
-  `RATE_LIMITED` until the minute passes (correct codes are never charged).
+  `RATE_LIMITED` on every instance until the minute passes (correct codes are
+  never charged). Join attempts with methods B, C and D are not affected.
 - _Group-code squatting._ Creates can hold at most half of an app's
   live-group limit, so at most 0.5 % of its 6-digit group codes at the
   defaults (`MAX_LIVE_GROUPS_PER_APP / 2 / 10^6` in general; up to twice that
