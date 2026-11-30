@@ -5,13 +5,14 @@
 - PR: #107
 - Plan approved by user: yes
 - Security-sensitive: yes
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: opus (rule: when in doubt go higher; possible dependency decision) → DONE
 - security plan: opus (rule) → PASS
 - engineer implement: opus (Implementer model: opus; security-sensitive) → DONE
+- qa review r1: sonnet (NEXT_MODEL) → PASS
 ## Gate 2 decisions (user, 2026-11-29)
 - ADR 0026 (proposed as 0025): option 2, `yaml` 2.9.1, exact pin `"yaml": "2.9.1"` in `apps/sync-server` devDependencies.
 - Security advisory A1: fix in this PR; the policy also rejects job-level `uses:` and `secrets:` keys (reusable-workflow jobs, e.g. `secrets: inherit`), with fixtures.
