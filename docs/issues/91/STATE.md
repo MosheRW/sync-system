@@ -1,17 +1,20 @@
 # State: #91 ci: ESLint needs >1.5 GB heap, release step 2 fails on a 2 GB Docker engine
 - Path: fast
-- Phase: implementation
+- Phase: validation
 - Branch: fix/91-eslint-heap
 - PR: #119
 - Plan approved by user: yes
 - Security-sensitive: no
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
 ## Model log
 - pm groom: sonnet (default) → DONE
 - architect plan: opus (NEXT_MODEL) → DONE
 - engineer implement: sonnet (architect Implementer model) → cut off by usage limit after chunk 1
 - engineer continue: opus (rule: continuations) → DONE
+- qa review r1: opus (sonnet unavailable: weekly usage limit) → PASS
+## QA verdict
+- Round 1: PASS. Lint, typecheck and all tests green; AC 3/3 met; RELEASING.md step 2 Docker dry run at 2 GB not run (Docker engine unavailable), left to the next release dry run.
 ## Decisions (Gate 2, 2026-11-29)
 - D1: option A + C (per-directory lint via scripts/release/lint.ts, plus a 2 GB minimum stated in RELEASING.md step 2 with the measured peak). No ADR file; recorded on the Lint row of docs/conventions.md.
 ## Open questions
