@@ -2,12 +2,23 @@ import type { JoinMethod } from '@mosherw/sync-system-protocol';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import * as codesModule from '../src/joins/codes.js';
 import { MemoryDoorBudget } from '../src/joins/door-budget.js';
+import { parseRedisSettings } from '../src/config/redis.js';
 import { createLogger } from '../src/logging/logger.js';
-import type { RedisLink } from '../src/storage/redis/connect.js';
+import { StorageReplyError, StorageUnavailableError } from '../src/storage/errors.js';
+import { type RedisLink, connectRedis } from '../src/storage/redis/connect.js';
 import { RedisDoorBudget } from '../src/storage/redis/door-budget.js';
+import { RedisDoorStates } from '../src/storage/redis/doors.js';
 import { redisContext } from '../src/storage/redis/redis-storage.js';
+import { JOIN_BUDGET } from '../src/storage/redis/scripts.js';
 import { type JoinFields, codesOf } from './helpers/groups.js';
-import { describeRedis, inspector, randomPrefix, testLink } from './helpers/redis.js';
+import {
+  TEST_REDIS_URL,
+  describeRedis,
+  inspector,
+  randomPrefix,
+  testLink,
+} from './helpers/redis.js';
+import { TcpProxy } from './helpers/tcp-proxy.js';
 import type { TestClient } from './helpers/test-client.js';
 import {
   KEY_A,
@@ -403,4 +414,180 @@ describeRedis('the per-app wrong-door budget across instances (#99)', () => {
       await attempt(otherClient, { ...other.join, doorCode: wrongDoor(other.join) }),
     ).toMatchObject({ code: 'DOOR_CODE_WRONG' });
   }, 60_000);
+});
+
+/**
+ * ADR 0014 and ADR 0025 by extension (#99 AC4, security DB2, DB4): a door
+ * attempt whose budget step (the reservation or the refund) cannot reach
+ * Redis closes with `1001` like any storage failure. Nothing is compared
+ * without a reservation, nobody is admitted without a refund, and a reply
+ * error stays INTERNAL_ERROR.
+ */
+describeRedis('a door attempt while the door budget fails (#99 ADR 0014, 0025)', () => {
+  let inspect: Awaited<ReturnType<typeof inspector>>;
+  let proxy: TcpProxy;
+  let prefix: string;
+  let link: RedisLink;
+  let ts: TestServer | undefined;
+
+  beforeAll(async () => {
+    inspect = await inspector();
+  });
+  afterAll(() => {
+    inspect.close();
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    proxy.restore();
+    await ts?.close();
+    ts = undefined;
+    await proxy.close();
+    await inspect.flush(prefix);
+  });
+
+  async function start(): Promise<TestServer> {
+    const target = new URL(TEST_REDIS_URL!);
+    proxy = await TcpProxy.start(target.hostname, Number(target.port || 6379));
+    const url = new URL(TEST_REDIS_URL!);
+    url.hostname = '127.0.0.1';
+    url.port = String(proxy.port);
+    prefix = randomPrefix();
+    const connected = await connectRedis(
+      parseRedisSettings({
+        REDIS_URL: url.toString(),
+        REDIS_KEY_PREFIX: prefix,
+        REDIS_COMMAND_TIMEOUT_MS: '300',
+        REDIS_CONNECT_TIMEOUT_SECONDS: '1',
+      })!,
+      { logger: createLogger({ level: 'silent' }), nodeEnv: 'test' },
+    );
+    if (!connected.ok) throw new Error(connected.message);
+    link = connected.link;
+    ts = await startTestServer({
+      redisPrefix: prefix,
+      redisLink: link,
+      apps: [
+        { namespace: 'app-a', apiKey: KEY_A, joinMethods: ALL },
+        { namespace: 'app-b', apiKey: KEY_B, joinMethods: ALL },
+      ],
+    });
+    return ts;
+  }
+
+  const doorKey = () => `${prefix}:v1:ld:app-a`;
+
+  /** Runs `before` ahead of the door reservation (JOIN_BUDGET on `ld:`); every other script runs as is. */
+  function onReserve(before: () => void): void {
+    const script = link.script.bind(link);
+    vi.spyOn(link, 'script').mockImplementation(async (lua, keys, args) => {
+      if (lua === JOIN_BUDGET && keys[0] === doorKey()) before();
+      return script(lua, keys, args);
+    });
+  }
+
+  /** Makes the door refund (`ZREM` on `ld:`) fail with `error`; every other command runs. */
+  function failRefund(error: () => Error): void {
+    const send = link.send.bind(link);
+    vi.spyOn(link, 'send').mockImplementation((args) =>
+      args[0] === 'ZREM' && args[1] === doorKey() ? Promise.reject(error()) : send(args),
+    );
+  }
+
+  function expectNoDoorCode(server: TestServer, doorCode: string): void {
+    for (const record of server.logs.records()) {
+      expect(Object.values(record)).not.toContain(doorCode);
+    }
+  }
+
+  function expectClosedLog(server: TestServer, doorCode: string): void {
+    const closed = server.logs
+      .records()
+      .filter((record) => record.event === 'storage_unavailable_closed');
+    expect(closed).toEqual([expect.objectContaining({ type: 'group.joinByCode' })]);
+    expect(Object.keys(closed[0]!).sort()).toEqual(
+      ['event', 'hostname', 'level', 'msg', 'pid', 'time', 'type'].sort(),
+    );
+    expectNoDoorCode(server, doorCode);
+  }
+
+  it('closes with 1001 when the reservation fails, and compares nothing', async () => {
+    const server = await start();
+    const group = await createDoorGroup(server);
+    const matches = vi.mocked(codesModule.doorCodeMatches);
+    matches.mockClear();
+    const failure = vi.spyOn(RedisDoorStates.prototype, 'recordFailure');
+    onReserve(() => {
+      throw new StorageUnavailableError();
+    });
+    const client = await server.connectReady();
+    client.send({ type: 'group.joinByCode', reqId: 'j', ...group.join });
+    expect(await client.closed()).toMatchObject({ code: 1001 });
+    expect(matches).not.toHaveBeenCalled();
+    expect(failure).not.toHaveBeenCalled();
+    expect(await inspect.client.exists(doorKey())).toBe(0);
+    expectClosedLog(server, group.join.doorCode!);
+  });
+
+  it('answers INTERNAL_ERROR on a reservation reply error and compares nothing (security C8)', async () => {
+    const server = await start();
+    const group = await createDoorGroup(server);
+    const matches = vi.mocked(codesModule.doorCodeMatches);
+    matches.mockClear();
+    onReserve(() => {
+      throw new StorageReplyError('ERR');
+    });
+    const client = await server.connectReady();
+    client.send({ type: 'group.joinByCode', reqId: 'j', ...group.join });
+    expect(await client.next('error')).toMatchObject({ reqId: 'j', code: 'INTERNAL_ERROR' });
+    expect(client.isClosed).toBe(false);
+    expect(matches).not.toHaveBeenCalled();
+    expect(link.state).toBe('connected');
+  });
+
+  it('closes with 1001 and admits nobody when the refund of a correct code fails (DB4)', async () => {
+    const server = await start();
+    const group = await createDoorGroup(server);
+    const rosterBefore = group.leader.rosterFrames.length;
+    failRefund(() => new StorageUnavailableError());
+    const client = await server.connectReady();
+    client.send({ type: 'group.joinByCode', reqId: 'j', ...group.join });
+    expect(await client.closed()).toMatchObject({ code: 1001 });
+    expect(client.pending).toBe(0);
+    await group.leader.expectNoMessage(200);
+    expect(group.leader.rosterFrames.length).toBe(rosterBefore);
+    // The slot stays charged (fails conservative) and still expires.
+    expect(await inspect.client.zCard(doorKey())).toBe(1);
+    const ttl = await inspect.client.pTTL(doorKey());
+    expect(ttl).toBeGreaterThan(0);
+    expect(ttl).toBeLessThanOrEqual(60_000);
+    expectClosedLog(server, group.join.doorCode!);
+  });
+
+  it('answers INTERNAL_ERROR and admits nobody on a refund reply error (DB4)', async () => {
+    const server = await start();
+    const group = await createDoorGroup(server);
+    const rosterBefore = group.leader.rosterFrames.length;
+    failRefund(() => new StorageReplyError('ERR'));
+    const client = await server.connectReady();
+    client.send({ type: 'group.joinByCode', reqId: 'j', ...group.join });
+    expect(await client.next('error')).toMatchObject({ reqId: 'j', code: 'INTERNAL_ERROR' });
+    expect(client.isClosed).toBe(false);
+    await group.leader.expectNoMessage(200);
+    expect(group.leader.rosterFrames.length).toBe(rosterBefore);
+  });
+
+  it('closes with 1001 when Redis stops answering at the reservation (a real timeout)', async () => {
+    const server = await start();
+    const group = await createDoorGroup(server);
+    const matches = vi.mocked(codesModule.doorCodeMatches);
+    matches.mockClear();
+    onReserve(() => {
+      proxy.stall();
+    });
+    const client = await server.connectReady();
+    client.send({ type: 'group.joinByCode', reqId: 'j', ...group.join });
+    expect(await client.closed()).toMatchObject({ code: 1001 });
+    expect(matches).not.toHaveBeenCalled();
+    expectNoDoorCode(server, group.join.doorCode!);
+  }, 20_000);
 });
