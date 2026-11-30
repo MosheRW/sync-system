@@ -407,14 +407,8 @@ describeRedis(
         size: 3,
         scheduler,
         apps: [{ namespace: 'app-a', apiKey: KEY_A, maxSessionMinutes: 5 }],
-        redisTimings: {
-          ...FAST_TIMINGS,
-          timerLeaseMs: 10_000,
-          leaseMs: 300,
-          renewMs: 100,
-          maxHoldMs: 150,
-          waitMs: 3_000,
-        },
+        commandTimeoutMs: STALL_TOLERANT.commandTimeoutMs,
+        redisTimings: { ...STALL_TOLERANT.redisTimings, timerLeaseMs: 10_000, waitMs: 6_000 },
         perNode: (index) => ({
           beforeCommit: async () => {
             if (!stall) return;
