@@ -123,17 +123,25 @@ release.
 Set these in your shell first (none of them is a secret):
 
 ```sh
-unset REF MODE SRC_URL M                # left over from a dry run in this terminal
+unset REF MODE SRC_URL M REL IMG        # left over from a dry run, an older V or a bad V
 export V=1.0.0                          # the version on main
 export PR=0                             # the merged PR to release, see "Which PR" below
-export REL="$HOME/sync-release-$V"      # outside the repo; the same in every terminal
-export IMG="$REL/image"                 # the step 6 clone
+if [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  export REL="$HOME/sync-release-$V"    # outside the repo; the same in every terminal
+  export IMG="$REL/image"               # the step 6 clone
+else
+  echo 'set V=X.Y.Z, then paste these lines again'
+fi
 ( set -euo pipefail
   [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'set V=X.Y.Z'; exit 1; }
+  [ "${REL:-}" = "$HOME/sync-release-$V" ] || { echo 'REL is not set (Phase B setup)'; exit 1; }
   [ ! -L "$REL" ] || { echo "$REL is a symlink"; exit 1; }
   mkdir -p "$REL" && chmod 700 "$REL"
 )
 ```
+
+A bad `V` leaves `REL` and `IMG` unset, so every later block stops instead
+of using an older folder.
 
 `$REL` holds the bundle, the checked tarballs and the step 6 clone. It is
 fixed per version, so a new terminal finds the same folder. It is outside
@@ -499,7 +507,7 @@ always be run again:
   export MSYS_NO_PATHCONV=1
   [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'set V=X.Y.Z'; exit 1; }
   [[ "$M" =~ ^[0-9a-f]{40}$ ]] || { echo 'set M (step 1)'; exit 1; }
-  [ -n "${IMG:-}" ] && [ "$IMG" = "${REL:-}/image" ] || { echo 'set REL and IMG (Phase B setup)'; exit 1; }
+  [ -n "${REL:-}" ] && [ "${IMG:-}" = "$REL/image" ] || { echo 'set REL and IMG (Phase B setup)'; exit 1; }
   SRC_URL="${SRC_URL:-https://github.com/MosheRW/sync-system.git}"; REF="${REF:-v$V}"
   D="$IMG"; if command -v cygpath >/dev/null; then D="$(cygpath -m "$IMG")"; fi
   rm -rf "$D/src"
@@ -582,7 +590,7 @@ logouts and the removal of the config run on every exit:
   [[ "$M" =~ ^[0-9a-f]{40}$ ]] || { echo 'set M (step 1)'; exit 1; }
   [[ "$V" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+$ ]] || { echo 'set V=X.Y.Z'; exit 1; }
   MAJOR="${BASH_REMATCH[1]}"; MINOR="${BASH_REMATCH[2]}"
-  [ -n "${IMG:-}" ] && [ "$IMG" = "${REL:-}/image" ] || { echo 'set REL and IMG (Phase B setup)'; exit 1; }
+  [ -n "${REL:-}" ] && [ "${IMG:-}" = "$REL/image" ] || { echo 'set REL and IMG (Phase B setup)'; exit 1; }
   D="$IMG"; if command -v cygpath >/dev/null; then D="$(cygpath -m "$IMG")"; fi
   [ "$(git -C "$D/src" rev-parse HEAD)" = "$M" ] || { echo 'the clone is not the release commit: run the check block again'; exit 1; }
   [ -z "$(git -C "$D/src" status --porcelain --ignored)" ] || { echo 'the clone is not clean: run the check block again'; exit 1; }
@@ -695,7 +703,8 @@ gh release create "v$V" --title "v$V" --notes-file notes.md
 
   ```sh
   ( set -euo pipefail
-    [[ "${REL:-}" == "$HOME"/sync-release-[0-9]* ]] || { echo 'REL is not a release folder (Phase B setup)'; exit 1; }
+    [[ "${V:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'set V=X.Y.Z (Phase B setup)'; exit 1; }
+    [ "${REL:-}" = "$HOME/sync-release-$V" ] || { echo 'REL is not the release folder of V (Phase B setup)'; exit 1; }
     rm -rf "$REL"
   )
   ```
