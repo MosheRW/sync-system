@@ -202,7 +202,10 @@ $ tcpdump -r /tmp/same.pcap -nn | wc -l
 So: on the encrypted network, cross-node traffic is IP protocol 50 (ESP)
 and the HTTP payload is not visible; without the option it is VXLAN on UDP
 4789 with the payload in clear; between two tasks on the same node no
-packet leaves the node's interface at all (the requests succeeded).
+ESP or VXLAN packet leaves the node's interface (the requests succeeded).
+The capture filter was `esp or udp port 4789`, so this check shows only
+that no overlay traffic (encrypted or not) left node1; other traffic on
+the interface was not captured.
 
 ### M2: adding `encrypted` to an existing stack
 

@@ -1069,9 +1069,9 @@ secrets:
     overlays are not supported on Windows nodes. Neither was tested here.
   - Alternative: keep the proxy, `sync-server` and Redis on **one** node with
     the same `node.labels` placement constraint; their traffic then never
-    leaves that node (checked with Docker 29.2.0: no packet on the node's
-    network interface for a same-node request). A single-node Swarm needs
-    neither.
+    leaves that node (checked with Docker 29.2.0: no ESP or VXLAN packet
+    on the node's network interface for a same-node request). A single-node
+    Swarm needs neither.
 
 - For a rotation, add a second secret (`sync_token_secret_previous`) under
   the service and the top-level `secrets:` (in Swarm, with the same `uid`,
