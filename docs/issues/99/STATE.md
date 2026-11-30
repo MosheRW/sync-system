@@ -11,21 +11,14 @@
 - pm grooming: sonnet (default) → DONE
 - architect architecture: Claude Opus 5.5 → DONE (no new ADR; Redis-error behaviour settled by ADR 0014 + 0025)
 - security plan: Claude Opus 5.5 (rule: security always opus) → PASS (0 critical, 0 high, 0 medium, 6 low D1-D6; controls DB1-DB10 in security.md)
-- engineer implement: opus (rule: security-sensitive, Implementer model: opus) → BLOCKED (all 5 chunks pushed; one existing doc-pin test needs a one-line update, see Open questions)
+- engineer implement: opus (rule: security-sensitive, Implementer model: opus) → BLOCKED (one existing doc-pin test needed an update)
+- engineer fix: opus (rule: fix round) → DONE (pin updated with user approval; PR marked ready)
 ## Gate 2 (2026-11-30)
 - Plan approved by the user.
 - tokens.check: the user confirmed it stays per instance and is documented (no `lt:<ns>` store).
 - Redis-error behaviour: fail closed per ADR 0014 / ADR 0025 (no new ADR).
 ## Open questions
-- `apps/sync-server/test/repo-hygiene.test.ts` line 463 (added in #41) pins the
-  sentence "The per-app wrong-door budget and `tokens.check` stay per instance"
-  in `docs/operator-guide.md`. #99 makes that sentence false, and AC6/DB10
-  require the guide to change it, so this test now fails in every run. The
-  fix is to replace that one string with the new statements, e.g.
-  'The per-app wrong-door budget is shared by every instance too.' and
-  '**`tokens.check` stays per instance.**'. That edits an existing test, which
-  the brief forbids and the permission check denied, so it needs a decision.
-  PR #120 is left as a draft until then.
+- none
 ## Check runs (2026-11-30, engineer)
 - Redis: local Docker `redis-issue-99`, redis:7.2.17-alpine (`redis-server
   --version`: v=7.2.17), 127.0.0.1:56399, CI-only password as in ci.yml.
@@ -59,6 +52,8 @@
   (only the new file; the stall still uses the 300 ms command timeout).
 - The two-instance test fails with the `server.ts` wiring removed (ZCARD 0,
   not 60), so it proves DB8/D1.
+- After 41a13de (the pin update): `npx vitest run test/repo-hygiene.test.ts`
+  48 passed; non-Redis `npx vitest run` 2092 passed, 0 failed, 283 skipped.
 ## Deviations from plan
 - Issue cites "ADR 0024" for fail-closed; the correct references are ADR 0014 and ADR 0025.
 - `test/keys.test.ts` was not modified (no edits to existing tests). The
@@ -69,3 +64,8 @@
 - The conventions row links ADR 0025 only (it names ADR 0014 in the text), so
   the table keeps its column widths and the diff stays one line.
 - Extra commit 7a96516: longer waits in the new Redis test file (load flake).
+- Existing-test edit, approved by the user after the engineer's BLOCKED
+  result: 41a13de replaces the one string pinned in
+  `test/repo-hygiene.test.ts` (from #41, "The per-app wrong-door budget and
+  `tokens.check` stay per instance") with the new operator-guide statements.
+  No other existing test was edited.
