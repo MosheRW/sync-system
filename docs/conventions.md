@@ -25,7 +25,13 @@ GitHub CI (`.github/workflows/ci.yml`) runs the CI row's checks on `push` and
 `# CI paused (#54):` marker above `on:`. The repo-hygiene test accepts
 exactly these two states; while paused, the `RELEASING.md` step 2 build
 container is the CI of record
-([0018](decisions/0018-ci-workflow-while-actions-is-blocked.md)).
+([0018](decisions/0018-ci-workflow-while-actions-is-blocked.md)). The test
+parses `ci.yml` with `yaml` 2.9.1 (an exact-pinned dev dependency of
+`apps/sync-server`, test-only) and fails closed: one YAML 1.2 document, no
+directives, anchors, aliases, merge keys or tags, triggers and the
+`contents: read` token checked on the parsed values, and no job-level
+`permissions`, `uses` or `secrets`
+([0026](decisions/0026-workflow-yaml-parser.md)).
 
 Commit scopes in use: `protocol`, `server`, `client`, `react`, `reader`,
 `adr`, `spec`, `design`, `architecture`, `security`, `state`, `docs`,
