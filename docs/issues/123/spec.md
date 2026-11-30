@@ -25,24 +25,24 @@ Schema and compatibility
 - [ ] AC5: v2 limits (counts and lengths) are fixed per version and documented in the reader README, like v1.
 
 Display (each item is visible in a bundled sample and covered by a test)
-- [ ] AC6: Verse label. A verse may have an optional label (for example Hebrew letters or numbers). It is shown before the verse text in the accent colour. A verse without a label shows none.
-- [ ] AC7: First-word emphasis. For a verse without a label, the first word can be shown in the accent colour. It is opt-in (levels chosen by the architect), off by default, and never applied when the verse has a label.
-- [ ] AC8: Quote marks. Verses can be shown with opening and closing quote marks. It is opt-in at book, page or verse level (the most specific wins) and off by default. The marks are display only; they are not part of the verse text.
-- [ ] AC9: Two-part line. A verse can be given as two halves, shown as `A - B` on one line, with a visible separator between them. Both halves are plain text. The separator is not part of either half's text. On a narrow screen the line wraps without losing the separator.
-- [ ] AC10: Justified text. Verse blocks can be shown justified, in RTL and LTR. It is opt-in and off by default, at the same levels as AC7.
+- [ ] AC6: Verse label. A verse may have an optional label, free text chosen by the author (for example Hebrew letters or numbers). It is shown before the verse text in the accent colour. A verse without a label shows none. There is no automatic numbering.
+- [ ] AC7: First-word emphasis. For a verse without a label, the first word can be shown in the accent colour. It is opt-in at book, page or block level (the closest level wins, the same inheritance rule as `dir` and `lang` in v1), off by default, and never applied when the verse has a label.
+- [ ] AC8: Quote marks. Verses can be shown with opening and closing quote marks. It is opt-in at book, page or block level (the closest level wins, same rule as AC7) and off by default. The marks are display only; they are not part of the verse text.
+- [ ] AC9: Two-part line. A verse can be given as two halves, shown as `A - B` on one line, with a visible dash between them. The separator is always a dash and is not configurable. Both halves are plain text. The separator is not part of either half's text. On a narrow screen the line wraps without losing the separator.
+- [ ] AC10: Justified text. Verse blocks can be shown justified, in RTL and LTR. It is opt-in and off by default, at book, page or block level with the same closest-wins rule as AC7.
 - [ ] AC11: Instruction line. A short instruction (for example "before lighting say:") is shown in a style visibly different from verse text (distinct tokens; no label, emphasis, quote marks or justification). Screen readers can tell it apart from verse text.
 - [ ] AC12: Direction and language. All v2 elements respect `dir` and `lang` set at book, page or block level, including mixed RTL and LTR on one page. Labels and separators are placed correctly in both directions.
 - [ ] AC13: All colours, spacing and fonts come from design tokens (ADR 0002). Text from content is rendered only as React text children, never as HTML (the existing rule). Light and dark themes both pass the existing contrast checks.
 
-Conditional content (proposed scope, see open questions Q1 to Q3)
+Conditional content (scope decided at Gate 1, see Gate 1 decisions)
 - [ ] AC14: A block can carry a condition, a named flag (for example `first-night`). A conditional block is shown only when its flag is on. A file declares which flags it uses, with a label for each.
-- [ ] AC15: The reader can turn a flag on or off with a visible, keyboard-accessible control, remembered on this device. A flag is off until the reader turns it on. A flag is never evaluated from the current date.
-- [ ] AC16: Conditions apply to blocks inside a page only. The page count and page order never depend on a flag, so page indexes are identical for every member and the sync protocol is unchanged.
+- [ ] AC15: The reader can turn a flag on or off with a visible, keyboard-accessible control, remembered on this device only. A flag is off until the reader turns it on. Flags are toggled by hand: the reader has no Hebrew-calendar or date logic, and a flag is never evaluated from the current date.
+- [ ] AC16: Conditions apply to blocks only, never to pages. The page count and page order never depend on a flag, so page indexes are identical for every member and the sync protocol is unchanged.
 - [ ] AC17: A page whose blocks are all hidden by flags still exists and shows a clear, localised (en and he) message instead of an empty page. (Wording and placement are the designer's.)
 - [ ] AC18: The fingerprint covers conditional blocks whether or not they are shown.
 
 Sync, content and quality
-- [ ] AC19: Verse books sync by page index like any book. No change to `packages/protocol`, the server or the position payload `{v:1,pageIndex}`.
+- [ ] AC19: Verse books sync by page index like any book. Flags are not shared with the group: each member's flags are local, and no flag travels in the position payload. No change to `packages/protocol`, the server or the position payload `{v:1,pageIndex}`.
 - [ ] AC20: At least one new bundled sample is added under `apps/reader/content/samples/`, using only public-domain or self-written text. It covers every feature in AC6 to AC11 and AC14 (extending the style of `psalms-he.json`). It appears in the library and loads.
 - [ ] AC21: Interface strings added by this feature exist in en and he (ADR 0003).
 - [ ] AC22: Unit tests (validation, fingerprint, v1 regression), component tests and at least one e2e test (a verse sample loads and shows a label, a two-part line and an instruction line; a flag toggles a block) pass in CI. Existing checks stay green.
@@ -56,17 +56,26 @@ Sync, content and quality
 - Downloading texts from any external text source, and any related licence tooling. Not part of this repo, now or later.
 - Any change to the sync protocol, server, position payload or the core client packages.
 - Evaluating conditions from the calendar or date, location, or user profile.
-- Pages that appear or disappear by condition (see Q1).
+- Page-level conditions: pages that appear or disappear by condition (decided at Gate 1).
+- Sharing flags with the group (leader decides, members follow).
+- Automatic verse numbering, and a configurable separator between the two halves of a verse.
+- Suggesting or setting flags from the Hebrew calendar or any date logic (already listed above as date-based evaluation).
 - New fonts, user-adjustable font size or per-user theme settings.
 - Converting v1 files to v2 or a migration tool.
 - A release or version bump of the reader (the release process owns that).
 
-## Open questions (for Gate 1)
+## Gate 1 decisions
 
-- Q1: Conditional pages. The request asks for conditional pages or blocks. If a page can be hidden by a flag that only some members set, members see different page counts and the shared page index points to different content. This spec proposes blocks only (AC16), which keeps the sync protocol untouched and fits the date. Is that enough? If whole conditional pages are required, the group must agree on the flags (for example the leader's flags travel with the position, which changes the protocol and adds work).
-- Q2: Which conditions? This spec proposes manual named flags set on the reader's device (AC14, AC15), because no calendar logic is needed. Is a manual toggle acceptable for "first night of a holiday", or must the reader suggest it from the date (Hebrew calendar)? A date-based condition adds a calendar dependency and likely misses the 2 December target.
-- Q3: Should a flag be shared across the group (the leader decides, members follow)? Without it, two members can see different text on the same page, though page indexes still match. This spec says no (device-local); confirm.
-- Q4: Opt-in levels (first-word emphasis, quote marks, justify): book, page and verse as stated, or book and verse only? The architect proposes in the ADR; say now if you have a preference.
-- Q5: Two-part separator. Is it always a dash (`A - B`), or should authors choose it per book?
-- Q6: Verse labels: free text chosen by the author (Hebrew letters, numbers, anything), or also automatic numbering from the verse position? This spec assumes free text with no automatic numbering.
-- Q7: Timing. Target merge is about 2 December 2026. If the date is firm, the proposed cut is: conditional content as proposed (Q1, Q2), and verse-level opt-in dropped if the ADR cannot be decided at Gate 2.
+Approved by the user on 2026-11-30. Numbering of ACs is unchanged.
+
+- Q1 (conditional pages): conditions on **blocks only**, never pages. Page-level conditions are out of scope. (AC16)
+- Q2 (which conditions): flags are **toggled by hand, per device**. No Hebrew-calendar or date logic in the reader. (AC14, AC15)
+- Q3 (shared flags): flags are **not** shared with the group. (AC15, AC19)
+- Q4 (opt-in levels): first-word emphasis, quote marks and justify can be set at **book, page and block** level; the closest level wins, the same inheritance rule as v1's `dir` and `lang`. "Block" is the lowest level: a verse is a block type alongside paragraph and heading. (AC7, AC8, AC10)
+- Q5 (separator): the two-part separator is **always a dash**, not configurable. (AC9)
+- Q6 (labels): verse labels are **free text only**, no automatic numbering. (AC6)
+- Q7 (timing): 2 December is **not** a firm date; no scope cuts for timing.
+
+## Open questions
+
+None (all resolved at Gate 1).

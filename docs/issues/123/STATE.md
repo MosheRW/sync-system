@@ -1,6 +1,6 @@
 # State: #123 feat(reader): display verses (content schema v2)
 - Path: full
-- Phase: grooming
+- Phase: design
 - Branch: feat/123-verse-display
 - PR: none
 - Plan approved by user: no
@@ -9,7 +9,8 @@
 - Last updated by: pm
 ## Model log
 - pm groom: sonnet (default) → DONE
+- pm gate1-update: sonnet (default) → DONE
 ## Open questions
-- Q1 to Q7 in spec.md (conditional pages and conditions scope, group-shared flags, opt-in levels, separator, labels, timing)
+- none (resolved at Gate 1)
 ## Deviations from plan
 - none
