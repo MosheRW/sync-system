@@ -871,6 +871,83 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
       },
     );
 
+    const pushCode = (heading: string): string => {
+      const block = step(heading);
+      const start = block.indexOf('```sh', block.indexOf('Then push.'));
+      return block.slice(start, block.indexOf('\n```\n', start + 5));
+    };
+
+    it.each([['6. The server image'], ['R4. Push the image']])(
+      'stops before the first token prompt unless sync-release runs the pinned BuildKit in %s (#108, C1-C4, C6)',
+      (heading) => {
+        const code = pushCode(heading);
+        const lines = code.split(/\r?\n/).map((line) => line.trim());
+        const at = (text: string): number => lines.findIndex((line) => line.startsWith(text));
+        const exportCfg = at('export DOCKER_CONFIG="$CFG"');
+        const inspect = at('docker buildx inspect sync-release ||');
+        const bk = at("BK='moby/buildkit:");
+        const nodes = at(
+          `NODES="$(DOCKER_CONFIG="$HOST_CFG" docker buildx inspect sync-release | tr -d '\\r')" || NODES=''`,
+        );
+        const single = at(`[ "$(grep -c '^Endpoint:' <<<"$NODES")" = 1 ] &&`);
+        const bootstrap = at(
+          'DOCKER_CONFIG="$HOST_CFG" docker buildx inspect --bootstrap sync-release >/dev/null ||',
+        );
+        const run = at(
+          `RUN="$(DOCKER_CONFIG="$HOST_CFG" docker inspect --type container -f '{{.Config.Image}}' buildx_buildkit_sync-release0 | tr -d '\\r')" || RUN=''`,
+        );
+        const compare = at('[ "$RUN" = "$BK" ] ||');
+        const prompt = at("read -rs -p 'GHCR");
+        const login = at('printf \'%s\' "$T" | docker login ghcr.io');
+        for (const [name, i] of Object.entries({ bk, nodes, single, bootstrap, run, compare })) {
+          expect(i, name).toBeGreaterThan(-1);
+        }
+        // the pinned reference, the same as every buildx create line
+        expect(lines[bk]).toBe(`BK='${pinned}'`);
+        // exactly one docker-container node named sync-release0 (C3)
+        expect(lines[single]).toContain(`grep -Eq '^Driver: +docker-container$' <<<"$NODES"`);
+        expect(lines[single]).toContain(`grep -Eq '^Name: +sync-release0$' <<<"$NODES"`);
+        // every stop fails closed and says how to recover
+        for (const i of [single, bootstrap, compare]) {
+          expect(lines[i]).toContain('docker buildx rm sync-release');
+          expect(lines[i]).toContain('create the pinned builder again');
+          expect(lines[i]).toMatch(/exit 1; \}$/);
+        }
+        // order: the existing inspect, then the checks, then the first token prompt and login
+        expect(exportCfg).toBeLessThan(inspect);
+        expect(inspect).toBeLessThan(bk);
+        expect(bk).toBeLessThan(nodes);
+        expect(nodes).toBeLessThan(single);
+        expect(single).toBeLessThan(bootstrap);
+        expect(bootstrap).toBeLessThan(run);
+        expect(run).toBeLessThan(compare);
+        expect(compare).toBeLessThan(prompt);
+        expect(prompt).toBeLessThan(login);
+        // the host config only as a per-command prefix, never exported or reassigned (C4)
+        expect(code.split('export DOCKER_CONFIG=').length - 1).toBe(1);
+        expect(lines.filter((line) => line.startsWith('DOCKER_CONFIG='))).toEqual([
+          lines[bootstrap],
+        ]);
+      },
+    );
+
+    it('has exactly two BK lines, identical checks in both push blocks (#108, C1, C6)', () => {
+      const bkLines = doc.split(/\r?\n/).filter((line) => line.includes("BK='moby/buildkit:"));
+      expect(bkLines).toHaveLength(2);
+      for (const line of bkLines) expect(line.trim()).toBe(`BK='${pinned}'`);
+      const checks = (code: string): string[] =>
+        code
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter((line) =>
+            /^(BK=|NODES=|\[ "\$\(grep -c|DOCKER_CONFIG="\$HOST_CFG"|RUN=|\[ "\$RUN")/.test(line),
+          );
+      expect(checks(pushCode('6. The server image'))).toHaveLength(6);
+      expect(checks(pushCode('R4. Push the image'))).toEqual(
+        checks(pushCode('6. The server image')),
+      );
+    });
+
     it('never pushes on another builder, and says so (C5, M-1)', () => {
       const pushes = shell
         .split(/\r?\n/)
@@ -909,6 +986,7 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
         "--format '{{json .Provenance}}'",
         'https://github.com/moby/buildkit.git#refs/tags/<vX.Y.Z>',
         'every `docker buildx create` line',
+        'the `BK=` line of both push blocks',
         'old and new index digests',
         '`docker buildx rm sync-release`',
       ]) {
