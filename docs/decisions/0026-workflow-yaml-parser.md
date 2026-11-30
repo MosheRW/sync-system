@@ -1,6 +1,6 @@
-# 0025. Parsing ci.yml in the repo-hygiene test
+# 0026. Parsing ci.yml in the repo-hygiene test
 
-- Status: Proposed
+- Status: Accepted (Gate 2, 2026-11-29: user chose the recommended option 2)
 - Date: 2026-11-29
 - Issue: #56
 
@@ -24,7 +24,7 @@ Each of these is valid YAML that GitHub accepts. The root cause is that a
 line scan has to know every way YAML can spell a key; each missed spelling is
 a bypass. Further spellings exist beyond the three reported: flow style
 (`on: [workflow_dispatch, workflow_run]`), escapes in double-quoted keys
-(`"workflow_run":`, `"permissions":`), anchors and aliases, a
+(`"workflow\x5frun":`, `"permi\x73sions":`), anchors and aliases, a
 second YAML document.
 
 Constraints: `ci.yml` itself does not change; the two ADR 0018 states must
@@ -101,12 +101,33 @@ Same approach as option 2 with `js-yaml`.
 
 ## Decision
 
-Recommended: **option 2** (`yaml` 2.9.1, exact pin, `devDependencies` of
+Accepted: **option 2** (`yaml` 2.9.1, exact pin, `devDependencies` of
 `apps/sync-server`), because it removes the class of bug behind L1 and L2
 (guessing how YAML spells a key) instead of adding more guesses, at the cost
-of one test-only dependency that is already installed. Option 1 is the
-choice if the user wants no new dependency at all; the #56 plan lists its
-differences.
+of one test-only dependency that is already installed.
+
+Numbered 0025 when proposed; renumbered to 0026 at acceptance because #41
+took 0025 on `main` first.
+
+The policy, from the #56 security review (`docs/issues/56/security.md`):
+
+- Parse with `{ version: '1.2', uniqueKeys: true, strict: true }`: exactly
+  one document whose contents are a mapping, zero errors, zero warnings.
+- No `%YAML` or `%TAG` directive (a `%YAML 1.1` directive would silently
+  switch `on` to boolean `true` and turn `<<` into a merge).
+- On every node, keys and collections included: no tag, no anchor, no
+  alias. Every mapping key is a string scalar.
+- Top-level keys from `name`, `run-name`, `on`, `permissions`, `env`,
+  `defaults`, `concurrency`, `jobs`; `on`, `permissions` and `jobs`
+  required; `jobs` a non-empty mapping of mappings.
+- Triggers from the parsed `on` only (string, sequence of strings or mapping
+  keys), from `push`, `pull_request`, `workflow_dispatch`, in one of the
+  two ADR 0018 states. The `# push:` / `# pull_request:` comment scan can
+  only add failures.
+- Top-level `permissions` is a mapping with exactly one pair,
+  `contents: read`. No job has a `permissions`, `uses` or `secrets` key
+  (job-level token scopes and reusable-workflow calls such as
+  `secrets: inherit`; added at Gate 2, security advisory A1).
 
 ## Consequences
 
@@ -115,6 +136,7 @@ differences.
 - The ci.yml policy lives in one pure function
   (`apps/sync-server/test/helpers/workflow-policy.ts`), tested against
   fixture strings for every bypass form; `repo-hygiene.test.ts` calls it.
-- Editing `ci.yml` to use anchors, aliases, merge keys or tags fails the
-  test until this ADR is revisited.
+- Editing `ci.yml` to use anchors, aliases, merge keys, tags, a reusable
+  workflow job or a job-level `permissions` block fails the test until this
+  ADR is superseded.
 - `docs/conventions.md` records the choice next to the ADR 0018 CI note.
