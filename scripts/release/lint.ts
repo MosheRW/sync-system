@@ -48,6 +48,10 @@ export function lintTargets(fs: FsLike): string[] {
     if (parent === undefined) {
       throw new Error(`lint: unsupported workspace glob "${glob}" (only "dir/*" is handled)`);
     }
+    // `.` and `..` segments would point outside the workspace directory (or the repo).
+    if (parent.split('/').some((segment) => segment === '.' || segment === '..')) {
+      throw new Error(`lint: workspace glob "${glob}" must stay inside the repo`);
+    }
     for (const name of fs.list(parent)) {
       const dir = `${parent}/${name}`;
       if (fs.kind(dir) === 'dir' && fs.kind(`${dir}/package.json`) === 'file') targets.add(dir);
@@ -56,11 +60,16 @@ export function lintTargets(fs: FsLike): string[] {
   return [...targets].sort();
 }
 
-/** ESLint arguments: one run per target, then the rest of the root. */
+/**
+ * ESLint arguments: one run per target, then the rest of the root. The target
+ * is always the last argument, after `--`, and ignore patterns use the
+ * `--ignore-pattern=` form, so a directory name starting with `-` is never
+ * read as an option.
+ */
 export function lintCommands(targets: readonly string[]): string[][] {
   return [
-    ...targets.map((dir) => [dir]),
-    ['.', ...targets.flatMap((dir) => ['--ignore-pattern', `${dir}/**`])],
+    ...targets.map((dir) => ['--', dir]),
+    [...targets.map((dir) => `--ignore-pattern=${dir}/**`), '--', '.'],
   ];
 }
 
@@ -90,7 +99,8 @@ function main(): void {
       cwd: repoRoot,
     });
     // status is null when the child was killed (e.g. out of memory): a failure too.
-    if (result.status !== 0) failed.push(args[0] === '.' ? 'root files' : (args[0] ?? '?'));
+    const target = args.at(-1);
+    if (result.status !== 0) failed.push(target === '.' ? 'root files' : (target ?? '?'));
   }
   for (const name of failed) console.error(`lint: ${name} failed`);
   if (failed.length > 0) process.exitCode = 1;

@@ -65,6 +65,25 @@ describe('lintTargets', () => {
       /unsupported workspace glob/,
     );
   });
+
+  it('throws on a glob that leaves the repo', () => {
+    for (const glob of ['../x/*', 'apps/../../x/*', './apps/*']) {
+      assert.throws(
+        () =>
+          lintTargets(
+            memoryFs(
+              `packages:
+  - ${glob}
+`,
+              FILES,
+              DIRS,
+            ),
+          ),
+        /must stay inside the repo/,
+        glob,
+      );
+    }
+  });
 });
 
 describe('lintCommands', () => {
@@ -72,17 +91,35 @@ describe('lintCommands', () => {
   const commands = lintCommands(targets);
 
   it('runs each target alone, then the rest of the root', () => {
-    assert.deepEqual(commands.slice(0, -1), [['apps/reader'], ['packages/client'], ['scripts']]);
-    assert.equal(commands.at(-1)?.[0], '.');
+    assert.deepEqual(commands.slice(0, -1), [
+      ['--', 'apps/reader'],
+      ['--', 'packages/client'],
+      ['--', 'scripts'],
+    ]);
+    assert.deepEqual(commands.at(-1)?.slice(-2), ['--', '.']);
   });
 
   it('ignores exactly the targets in the root run', () => {
     const root = commands.at(-1) ?? [];
-    const ignored = root.filter((_, i) => root[i - 1] === '--ignore-pattern');
+    const ignored = root
+      .filter((arg) => arg.startsWith('--ignore-pattern='))
+      .map((arg) => arg.slice('--ignore-pattern='.length));
     assert.deepEqual(
       ignored,
       targets.map((dir) => `${dir}/**`),
     );
+  });
+
+  it('never lets a dash-leading directory name be read as an option', () => {
+    const dashed = lintCommands(['apps/reader', '--fix']);
+    assert.deepEqual(dashed[1], ['--', '--fix']);
+    const root = dashed.at(-1) ?? [];
+    assert.deepEqual(root, [
+      '--ignore-pattern=apps/reader/**',
+      '--ignore-pattern=--fix/**',
+      '--',
+      '.',
+    ]);
   });
 });
 
