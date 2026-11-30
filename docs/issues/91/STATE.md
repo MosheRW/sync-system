@@ -10,10 +10,11 @@
 ## Model log
 - pm groom: sonnet (default) → DONE
 - architect plan: opus (NEXT_MODEL) → DONE
-- engineer implement: sonnet (architect Implementer model) → DONE
+- engineer implement: sonnet (architect Implementer model) → cut off by usage limit after chunk 1
+- engineer continue: opus (rule: continuations) → DONE
 ## Decisions (Gate 2, 2026-11-29)
 - D1: option A + C (per-directory lint via scripts/release/lint.ts, plus a 2 GB minimum stated in RELEASING.md step 2 with the measured peak). No ADR file; recorded on the Lint row of docs/conventions.md.
 ## Open questions
 - none
 ## Deviations from plan
-- none
+- `scripts/release/lint.ts` also exports `diskFs(root)` (the real-disk `FsLike`), reused by the real-repo guard test instead of a second copy.
