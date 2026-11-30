@@ -493,6 +493,7 @@ describeRedis(
             approvalTimeoutSeconds: 60,
           },
         ],
+        commandTimeoutMs: STALL_TOLERANT.commandTimeoutMs,
       });
       const [a, b] = cluster.nodes;
       const leader = await a!.ts.connectReady();
