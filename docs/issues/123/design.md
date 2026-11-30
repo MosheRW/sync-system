@@ -535,6 +535,13 @@ The instruction bar (`--color-border`) is decorative and needs no contrast.
 - **D6. Two new tokens** `--size-switch-w`, `--size-switch-h` (10).
 - No design-system foundation decision: ADR 0002 already covers it.
 
+Resolved by the architect (2026-11-30, see
+[`architecture.md`](architecture.md) section 2): D1 by ADR 0027
+(`localStorage`, proposed); D2 `Dialog` moves to `components/Dialog.tsx`;
+D3 CSS `quotes` (class asserted in jsdom, glyphs in e2e); D4 labels use the
+document's `dir`/`lang` (no per-flag fields in v2); D5 manual scroll
+anchoring in every browser; D6 both tokens added.
+
 ## 13. Open questions (for the user; defaults applied if unanswered)
 
 - **U1. Partly hidden pages show no marker.** A page with some blocks
@@ -544,3 +551,6 @@ The instruction bar (`--color-border`) is decorative and needs no contrast.
 - **U2. Justify on phones.** Justified verses apply at every width when the
   author opts in, which can leave wide gaps on narrow phones. Alternative:
   justify only from 640 px. Default: every width (the author chose it).
+
+Resolved by the user on 2026-11-30: **U1** no marker on partly hidden
+pages; **U2** justified verses at every width (both design defaults).
