@@ -6,12 +6,13 @@
 - Plan approved by user: no
 - Security-sensitive: yes
 - Review rounds: 0
-- Last updated by: architect
+- Last updated by: security
 ## Model log
 - pm groom: sonnet (default) → DONE
 - pm gate1-update: sonnet (default) → DONE
 - designer design: opus (rule: no existing pattern for flag control) → DONE
 - architect plan: opus (default) → DONE
+- security plan: opus (rule) → PASS
 ## Open questions
 - Gate 1: none (resolved)
 - Design U1: resolved 2026-11-30 by the user: no marker on partly hidden pages
