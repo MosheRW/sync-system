@@ -964,28 +964,129 @@ secrets:
   to get around it: every host user could then read it. A host account with
   uid 1000 can read it too.
 - A Swarm secret (`openssl rand -base64 32 | docker secret create sync_token_secret -`,
-  then `external: true` in place of `file:`) is mounted root-owned with mode
-  0444 on a tmpfs, which the `node` user can read as is. It needs Swarm mode:
+  then `external: true` in place of `file:`) is mounted on a tmpfs. By
+  default it is root-owned with mode 0444, so every user in the container can
+  read it. Use the long syntax so only uid 1000 (the `node` user) can:
+
+  ```yaml
+  services:
+    sync-server:
+      environment:
+        TOKEN_SECRET_FILE: /run/secrets/sync_token_secret
+      secrets:
+        - source: sync_token_secret
+          target: sync_token_secret
+          uid: '1000'
+          gid: '1000'
+          mode: 0400 # octal: keep the leading 0
+  secrets:
+    sync_token_secret:
+      external: true
+  ```
+
+  Check it in the running task with `ls -ln /run/secrets/`: expect
+  `-r-------- 1000 1000` (checked with Docker 29.2.0). It needs Swarm mode:
   deploy with `docker stack deploy -c compose.yaml sync`, not
   `docker compose up`. If the external secret is not found, fix the
   deployment; never fall back to `environment:`.
-- In Swarm mode, drop the `ports:` entry. `docker stack deploy` ignores the
-  `127.0.0.1:` part and publishes the port on every interface, so clients
-  could reach the server over plain HTTP, bypassing TLS. Long syntax with
-  `mode: host` also listens on every interface, and `host_ip` is rejected
-  (checked with Docker 29.10). Instead, run the reverse proxy as a service on
-  the same overlay network (the stack's default network is enough), publish
-  only the proxy's port, and point it at `http://sync-server:8080` instead of
+
+- In Swarm mode, drop the `ports:` entry of `sync-server` (and of Redis, if
+  it runs in the stack). `docker stack deploy` ignores the `127.0.0.1:` part
+  and publishes the port on every interface, so clients could reach the
+  server over plain HTTP, bypassing TLS. Long syntax with `mode: host` also
+  listens on every interface, and `host_ip` is rejected (checked with Docker
+  29.2.0). Instead, run the reverse proxy as a service on the same overlay
+  network (the stack's default network is enough), publish only the proxy's
+  port, and point it at `http://sync-server:8080` instead of
   `127.0.0.1:8080`.
+- Publish the proxy's port with the long syntax and `mode: host`, not
+  through the default routing mesh. Through the mesh, nginx sees the
+  `ingress` network's address (`10.0.0.x`) for every client, so an
+  allow-list of `10.0.0.0/8` admits everyone and `limit_conn perip` counts
+  all clients as one; with `mode: host` it sees each client's own address
+  (checked with Docker 29.2.0). A `mode: host` port opens only on the nodes
+  that run a proxy task, and only one such task fits on a node per port: pin
+  the proxy with a placement constraint on `node.labels` (set by a manager
+  with `docker node update --label-add`, not `engine.labels`, which a node
+  sets itself) or use `deploy.mode: global`, and point DNS or the load
+  balancer at those nodes. An unprivileged proxy listens on a high port
+  inside the container:
+
+  ```yaml
+  services:
+    proxy:
+      image: nginxinc/nginx-unprivileged:1.30.6-alpine # pin a version and digest
+      ports:
+        - target: 8443 # nginx: listen 8443 ssl;
+          published: 443
+          protocol: tcp
+          mode: host
+      deploy:
+        placement:
+          constraints: [node.labels.sync-proxy == true]
+  ```
+
+  Docker inserts its published-port rules ahead of the host firewall's own
+  rules, so ufw or firewalld INPUT rules do not limit this port; to restrict
+  who can reach it, use the cloud provider's security group or the
+  `DOCKER-USER` chain.
+
+- On a multi-node Swarm, encrypt the stack network. Overlay data traffic
+  between nodes is not encrypted by default: proxy-to-server traffic
+  (tokens, messages) and server-to-Redis traffic (the Redis password, group
+  state) cross the network between the nodes as plain HTTP, WebSocket and
+  RESP. (Swarm's own management traffic is already encrypted, per Docker's
+  documentation.) Set the option on the stack's network:
+
+  ```yaml
+  networks:
+    default:
+      driver: overlay
+      driver_opts:
+        encrypted: 'true'
+  ```
+
+  - It encrypts only that network's traffic between nodes, as IPsec ESP
+    (checked with Docker 29.2.0: the payload is no longer visible on the
+    wire). It does not cover the routing mesh's `ingress` network, other
+    networks without the option, or a Redis that is not a service on this
+    network (a managed Redis, another network): for those, keep `rediss://`
+    (see [Storage (Redis)](#storage-redis)).
+  - The option is read only when the network is created. Adding it to a
+    running stack and deploying again succeeds but leaves the existing
+    network unencrypted (checked with Docker 29.2.0). After each deploy,
+    confirm it with
+    `docker network inspect sync_default --format '{{json .Options}}'`
+    (expect `"encrypted":"true"`; `sync` is the stack name). If it is
+    missing, remove the stack (`docker stack rm sync`), wait until the
+    network is gone, and deploy again.
+  - Open Swarm's ports only between the Swarm nodes, never to the internet
+    or another untrusted network: TCP 2377 (managers), TCP and UDP 7946,
+    UDP 4789 (VXLAN; anyone who can send to it can inject traffic into an
+    unencrypted overlay), and IP protocol 50 (ESP) for the encrypted
+    network.
+  - Encryption costs some CPU. Docker's documentation says encrypted
+    overlays are not supported on Windows nodes. Neither was tested here.
+  - Alternative: keep the proxy, `sync-server` and Redis on **one** node with
+    the same `node.labels` placement constraint; their traffic then never
+    leaves that node (checked with Docker 29.2.0: no ESP or VXLAN packet
+    on the node's network interface for a same-node request). A single-node
+    Swarm needs neither.
+
 - For a rotation, add a second secret (`sync_token_secret_previous`) under
-  the service and the top-level `secrets:`, and set
+  the service and the top-level `secrets:` (in Swarm, with the same `uid`,
+  `gid` and `mode`), and set
   `TOKEN_SECRET_PREVIOUS_FILE: /run/secrets/sync_token_secret_previous`.
   Remove both when the rotation window ends (see Routine rotation above).
 - `REDIS_URL_FILE` works the same way, with a file holding the whole URL
   (`redis://[user]:password@host:6379/0`) on one line, owned by uid 1000 with
   mode 400. Never type the password on a command line (it lands in shell
   history and the process list): create the empty file as above, then write
-  the URL with an editor (`sudoedit /etc/sync-server/redis_url`).
+  the URL with an editor (`sudoedit /etc/sync-server/redis_url`). In Swarm,
+  create the secret from that file
+  (`docker secret create sync_redis_url /etc/sync-server/redis_url`), never
+  from `echo` or a command-line argument, and mount it with the same `uid`,
+  `gid` and `mode` as the token secret.
 - Keep secret files out of the image, the build context and any git working
   tree.
 - The secret is still readable inside the container, in the mounted file, by
@@ -1185,6 +1286,7 @@ server {
 
   # Health and readiness for the load balancer and monitoring only: they
   # show the server version (see "Health and readiness").
+  # Allow only your load balancer's or monitoring's addresses (Swarm: see below).
   location = /health {
     allow 10.0.0.0/8;
     deny all;
@@ -1198,6 +1300,20 @@ server {
   }
 }
 ```
+
+Under Swarm, use `proxy_pass http://sync-server:8080;` (and `listen 8443 ssl;`
+with the unprivileged image) and publish the proxy's port with `mode: host`
+(see [Passing secrets to the container](#passing-secrets-to-the-container)).
+Then `$remote_addr` is the client's address and `limit_conn perip` works.
+Replace `10.0.0.0/8` with the exact addresses of your monitoring or load
+balancer, and never allow the `ingress` subnet (`10.0.0.0/24` by default) or
+Swarm's default address pool `10.0.0.0/8`, which also holds every overlay
+network. If an outer load balancer sits in front of the proxy, nginx sees
+the balancer's address instead: use the PROXY protocol or `real_ip`, and
+trust it only from that balancer (`set_real_ip_from` its exact address). If
+you must keep the routing mesh, the allow-list and per-IP limits do not work
+at this proxy: enforce them at an outer load balancer that sees client
+addresses.
 
 ## Known limits of 1.0.0
 
