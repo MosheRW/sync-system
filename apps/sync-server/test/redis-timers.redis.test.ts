@@ -10,6 +10,7 @@ import { RedisTimerBackend } from '../src/storage/redis/timers.js';
 import { RedisWorkSource } from '../src/storage/redis/unit-of-work.js';
 import { record } from './contracts/group-store.js';
 import { timerBackendContract } from './contracts/timers.js';
+import { LogCapture } from './helpers/log-capture.js';
 import { ManualScheduler } from './helpers/manual-scheduler.js';
 import { describeRedis, inspector, randomPrefix, testLink } from './helpers/redis.js';
 
@@ -34,14 +35,14 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
     vi.restoreAllMocks();
   });
 
-  async function setup() {
+  async function setup(logger = createLogger({ level: 'silent' })) {
     const prefix = randomPrefix();
     const scheduler = new ManualScheduler(NOW);
     const ctx = redisContext({
       link,
       keyPrefix: prefix,
       scheduler,
-      logger: createLogger({ level: 'silent' }),
+      logger,
       appOf: () => ({ maxSessionMinutes: 60 }) as never,
     });
     const work = new RedisWorkSource(ctx);
@@ -232,7 +233,12 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
     [64, 2],
   ] as const) {
     it(`frees a backlog of ${count} expired live members in one runDue (#47 AC2)`, async () => {
-      const { prefix, backend } = await setup();
+      // A command timeout is swallowed as `timer_poll_failed` (degraded mode, ADR 0014);
+      // capture warnings so such a failure is named instead of showing a wrong call count.
+      const capture = new LogCapture();
+      const { prefix, backend } = await setup(
+        createLogger({ level: 'warn', destination: capture }),
+      );
       const live = `${prefix}:v1:live`;
       const lg = `${prefix}:v1:lg:app-a`;
       const liveBefore = await inspect.client.zRange(live, 0, -1);
@@ -241,6 +247,7 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
       const script = vi.spyOn(link, 'script');
       try {
         await backend.runDue();
+        expect(capture.events()).toEqual([]);
         // One call per full batch, then one that frees less than a batch.
         expect(script.mock.calls.filter(([s]) => s === CLAIM_DUE)).toHaveLength(calls);
       } finally {
