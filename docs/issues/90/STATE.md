@@ -5,13 +5,14 @@
 - PR: #115
 - Plan approved by user: yes
 - Security-sensitive: yes
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: opus (default) → DONE
 - security plan: opus (rule) → PASS
 - engineer implement: opus (Implementer model line + rule) → DONE
+- qa review: sonnet (NEXT_MODEL) → PASS
 ## Open questions
 - none
 ## Deviations from plan
