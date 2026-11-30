@@ -16,9 +16,11 @@ const ROUNDS = 20;
 const KEEP = [':inst:', ':insts', ':ig:', ':seq', ':lock:'];
 
 /**
- * Timings for the 20-round take-back race (#103): a load stall of up to ~2 s
- * must not close the sessions. Production command timeout (2 s); real-time
- * windows 3x FAST_TIMINGS, same ratios. The race runs on the manual clock.
+ * Timings that survive a load stall of up to ~2 s without closing the
+ * sessions (#103, #112). Production command timeout (2 s); real-time windows
+ * 3x FAST_TIMINGS, same ratios. Used by the tests that do not assert on the
+ * short windows themselves (AC6, AC16, AC18 take-back and last slot, AC19,
+ * C11; AC24 takes only the command timeout).
  */
 const STALL_TOLERANT = {
   commandTimeoutMs: 2_000,
@@ -116,7 +118,7 @@ describeRedis(
     }
 
     it('three instances start at once and serve one group together (AC6)', async () => {
-      cluster = await startCluster({ size: 0 });
+      cluster = await startCluster({ size: 0, ...STALL_TOLERANT });
       await Promise.all([cluster.add(), cluster.add(), cluster.add()]);
       const [a, b, c] = cluster.nodes;
       for (const node of cluster.nodes) {
@@ -138,6 +140,7 @@ describeRedis(
       cluster = await startCluster({
         apps: [{ namespace: 'app-a', apiKey: KEY_A, joinMethods: ['A', 'C', 'D'] }],
         codeRandom,
+        ...STALL_TOLERANT,
       });
       const [a, b] = cluster.nodes;
       const leader = await a!.ts.connectReady();
@@ -164,7 +167,7 @@ describeRedis(
       );
       for (const l of leaders)
         l.send({ type: 'group.create', metadata: {}, joinMethods: ['A', 'C'] });
-      const replies = await Promise.all(leaders.map((l) => l.next()));
+      const replies = await Promise.all(leaders.map((l) => l.next(undefined, 8_000)));
       const groups = replies.filter((r) => r.type === 'group.created');
       expect(groups.length).toBeGreaterThan(0);
       const holders = new Map<string, string>();
@@ -189,6 +192,7 @@ describeRedis(
     it('exactly one wins the last slot and the same leader token on two instances (AC18)', async () => {
       cluster = await startCluster({
         apps: [{ namespace: 'app-a', apiKey: KEY_A, maxGroupSize: 2 }],
+        ...STALL_TOLERANT,
       });
       const [a, b] = cluster.nodes;
       for (let round = 0; round < ROUNDS; round++) {
@@ -204,7 +208,7 @@ describeRedis(
         group.leader.terminate();
         const resumers = await Promise.all([a!.ts.connectReady(), b!.ts.connectReady()]);
         for (const r of resumers) r.send({ type: 'group.resume', token: group.leaderToken });
-        await Promise.all(resumers.map((r) => r.next('group.resumed')));
+        await Promise.all(resumers.map((r) => r.next('group.resumed', 8_000)));
         await sleep(200);
         const replaced = resumers.filter((r) =>
           r.received.some((f) => f.type === 'group.ended' && f.reason === 'replaced'),
@@ -217,7 +221,7 @@ describeRedis(
         ) as Registry;
         expect(Object.keys(reg.a)).toContain(group.leaderId);
       }
-    });
+    }, 120_000);
 
     it('a take-back on A racing a grace handoff fired on B leaves exactly one leader (AC18)', async () => {
       const scheduler = new ManualScheduler();
