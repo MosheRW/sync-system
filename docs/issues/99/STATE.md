@@ -1,12 +1,12 @@
 # State: #99 fix(server): share the per-app wrong-door budget and tokens.check limit across instances
 - Path: fast
-- Phase: validation
+- Phase: ready-to-merge
 - Branch: fix/99-shared-door-limits
 - PR: #120
 - Plan approved by user: yes
 - Security-sensitive: yes
 - Review rounds: 1
-- Last updated by: qa
+- Last updated by: orchestrator
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect architecture: Claude Opus 5.5 → DONE (no new ADR; Redis-error behaviour settled by ADR 0014 + 0025)
@@ -14,6 +14,7 @@
 - engineer implement: opus (rule: security-sensitive, Implementer model: opus) → BLOCKED (one existing doc-pin test needed an update)
 - engineer fix: opus (rule: fix round) → DONE (pin updated with user approval; PR marked ready)
 - qa review: opus (NEXT_MODEL) → PASS
+- security code: opus (rule: security always opus) → PASS (0 critical/high/medium; low D2, D3, D4 accepted; DB1-DB10 verified)
 ## Gate 2 (2026-11-30)
 - Plan approved by the user.
 - tokens.check: the user confirmed it stays per instance and is documented (no `lt:<ns>` store).
