@@ -12,6 +12,7 @@
 - architect plan: opus (default; NEXT_MODEL) → DONE (resumed twice after usage-limit stops)
 - engineer implement: sonnet (architect Implementer model) → ESCALATE (AC18 last-slot load waits outside plan)
 - engineer continue: opus (escalation; rule) → BLOCKED (10-run bar not met under ambient load; see below)
+- engineer continue: opus (rule: continuation) → DONE (user option (a): verification re-run on a quiet machine; all bars met)
 ## Implementation status
 All 4 chunks committed and pushed (9ca4754, d16dcd6, 2b768a0, 8a8cf28). Diff is limited to
 `apps/sync-server/test/multi-cluster.redis.test.ts`; no scratch file committed.
@@ -58,8 +59,35 @@ The remaining AC18 last-slot failures are 1001 closes (an instance self-fenced, 
 Not run, because the no-load bar already fails and the ambient load would make the results meaningless:
 the 5 parallel-load iterations, full `pnpm lint/typecheck/test/build`. PR #121 stays draft.
 
+## Verification re-run (opus, 2026-11-30, user option (a))
+No code changes. Started when another session's `pnpm -r test` finished (CPU was ~100% at 22:58, waited
+until 4 samples < 35%). CPU = Win32_Processor LoadPercentage, sampled before each run and every 5 s during it.
+
+1. 10 consecutive runs, from `apps/sync-server`:
+   `SYNC_TEST_REDIS_URL=redis://127.0.0.1:56391 npx vitest run test/multi-cluster.redis.test.ts`
+   (23:01-23:05). **10/10 fully green**, `12 passed (12)` every run, none skipped.
+   CPU before 1-37 %, peak during 18-56 % (runs 6 and 7 peaked at 55/56 %, both green);
+   vitest import 1.59-1.95 s.
+2. 5 parallel-load iterations (23:05-23:12): each runs `npx vitest run` (full package) plus 2 copies of
+   `npx vitest run test/multi-cluster.redis.test.ts` at once. CPU before 6-21 %, 100 % during (the H load itself).
+   Import: copies 3.3-5.2 s, full run 241-254 s (summed across workers).
+   **AC6, AC16, AC18 last-slot, AC19, AC24, C11 passed in 15/15 executions.** The multi-cluster file ran
+   12 tests in every execution. No AC24 self-fence residual occurred.
+   Non-named failures (not blocking): AC22 in all 3 executions of iteration 1 (`Redis connection failed
+   (REDIS_URL)` in `startCluster`, #110 scope); main-redis AC4 in all 5 full runs (see 3).
+   Copies in iterations 2-5: 12/12 each.
+3. `pnpm lint` pass, `pnpm typecheck` pass, `pnpm build` pass. `pnpm test` with
+   `SYNC_TEST_REDIS_URL=redis://127.0.0.1:56391`: 1 failure, main-redis AC4 (`Redis connection failed` instead
+   of `Redis authentication failed`). It fails the same way alone on a quiet machine: the local container has no
+   `requirepass`, while CI runs Redis with `--requirepass` (`.github/workflows/ci.yml`). Not related to this
+   branch (diff touches only `multi-cluster.redis.test.ts`). Re-run against a temporary password-protected
+   `redis:7-alpine` on port 56392 (removed afterwards): `pnpm test` **pass** (sync-server 2315 passed,
+   3 skipped, as before; all other packages green).
+
 ## Open questions
-- BLOCKED: the 10-run bar fails under the current ambient machine load (3/10). Options: (a) re-run the
+- Resolved by the re-run above: the BLOCKED 10-run bar (option (a) chosen), the AC18 last-slot run 8 question
+  (did not recur), and the Gate 2 8 s waits question (accepted with 2f5f177).
+- (resolved) BLOCKED: the 10-run bar fails under the current ambient machine load (3/10). Options: (a) re-run the
   verification when the machine is quiet (runs with import ~5 s were green); (b) architect widens
   `STALL_TOLERANT` (e.g. `selfFenceMs`/`livenessMs`) for AC18 last-slot, a Gate 2 change; (c) accept AC18
   last-slot 1001/start-up residuals like AC24's and track them in #110.
