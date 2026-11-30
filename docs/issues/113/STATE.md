@@ -5,13 +5,15 @@
 - PR: #117
 - Plan approved by user: yes
 - Security-sensitive: no
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: opus (rule: one tier up, ACL category subtlety) → DONE
 - engineer implement: sonnet (architect Implementer model) → stopped (usage limit, after 2 commits)
 - engineer continue: opus (rule: continuations opus) → DONE
+- qa round 1: opus (Sonnet unavailable, rate limit; one tier up) → PASS
+- security code: opus (rule) → PASS (3 low advisories)
 ## Open questions
 - none
 ## Deviations from plan
@@ -31,3 +33,11 @@
   `multi-delivery`, `multi-cluster` and `redis-timers` Redis suites (known
   load-flaky: #110, #112, #116); the reader's ESLint boundary test also timed
   out once under the same load. None of these files is touched by this branch.
+## QA verdict (round 1): PASS
+- `main-redis.redis.test.ts` 4/4 on throwaway `redis:7.2.17-alpine
+  --requirepass` and passwordless `redis:7` (7.4.12); only `default` left in
+  `ACL USERS`. Root lint, typecheck, build pass; root `pnpm test` (Redis
+  suites skipped) passes. CI: `ci.yml` is `workflow_dispatch` only, no checks.
+- All 3 acceptance criteria met; no findings; all 6 commits signed.
+- A first run hit a local Docker Desktop outage (timeouts); re-run after
+  recovery was green. Not attributable to this PR.
