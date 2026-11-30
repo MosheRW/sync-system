@@ -167,15 +167,23 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
   const ids = (n: number, from = 0) =>
     Array.from({ length: n }, (_, i) => String(from + i).padStart(43, '0'));
 
-  /** Seeds expired members of app-a in `live` and `lg:app-a` (end bound before NOW). */
+  /**
+   * Seeds expired members of app-a in `live` and `lg:app-a` (end bound before NOW),
+   * in one round trip whatever the size.
+   */
   async function seedExpired(prefix: string, groupIds: string[]): Promise<void> {
-    for (const [i, id] of groupIds.entries()) {
-      await inspect.client.zAdd(`${prefix}:v1:live`, {
-        score: NOW - 1000 - i,
-        value: `app-a:${id}`,
-      });
-      await inspect.client.zAdd(`${prefix}:v1:lg:app-a`, { score: NOW - 1000 - i, value: id });
-    }
+    const replies = await inspect.client
+      .multi()
+      .zAdd(
+        `${prefix}:v1:live`,
+        groupIds.map((id, i) => ({ score: NOW - 1000 - i, value: `app-a:${id}` })),
+      )
+      .zAdd(
+        `${prefix}:v1:lg:app-a`,
+        groupIds.map((id, i) => ({ score: NOW - 1000 - i, value: id })),
+      )
+      .exec();
+    expect(replies).toEqual([groupIds.length, groupIds.length]);
   }
 
   it('frees expired live members in bounded batches, whatever their shape (#47 AC2)', async () => {
@@ -185,10 +193,17 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
     const expired = ids(5);
     await seedExpired(prefix, expired);
     // A member without ':' (removed from live only) and one still live.
-    await inspect.client.zAdd(live, { score: NOW - 10, value: 'malformed' });
     const [kept] = ids(1, 100);
-    await inspect.client.zAdd(live, { score: NOW + 60_000, value: `app-a:${kept}` });
-    await inspect.client.zAdd(lg, { score: NOW + 60_000, value: kept! });
+    expect(
+      await inspect.client
+        .multi()
+        .zAdd(live, [
+          { score: NOW - 10, value: 'malformed' },
+          { score: NOW + 60_000, value: `app-a:${kept}` },
+        ])
+        .zAdd(lg, { score: NOW + 60_000, value: kept! })
+        .exec(),
+    ).toEqual([2, 1]);
     const claim = () =>
       link.script(
         CLAIM_DUE,
