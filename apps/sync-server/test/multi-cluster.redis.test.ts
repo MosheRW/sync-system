@@ -199,7 +199,7 @@ describeRedis(
         const group = await groupAcross(a!.ts, []);
         const joiners = await Promise.all([a!.ts.connectReady(), b!.ts.connectReady()]);
         for (const j of joiners) j.send({ type: 'group.joinByCode', ...group.join });
-        const replies = await Promise.all(joiners.map((j) => j.next()));
+        const replies = await Promise.all(joiners.map((j) => j.next(undefined, 8_000)));
         expect(replies.filter((r) => r.type === 'group.joined')).toHaveLength(1);
         expect(replies.filter((r) => r.type === 'error' && r.code === 'GROUP_FULL')).toHaveLength(
           1,
@@ -209,10 +209,10 @@ describeRedis(
         const resumers = await Promise.all([a!.ts.connectReady(), b!.ts.connectReady()]);
         for (const r of resumers) r.send({ type: 'group.resume', token: group.leaderToken });
         await Promise.all(resumers.map((r) => r.next('group.resumed', 8_000)));
-        await sleep(200);
-        const replaced = resumers.filter((r) =>
-          r.received.some((f) => f.type === 'group.ended' && f.reason === 'replaced'),
-        );
+        const isReplaced = (r: (typeof resumers)[number]): boolean =>
+          r.received.some((f) => f.type === 'group.ended' && f.reason === 'replaced');
+        await waitUntil(() => resumers.some(isReplaced), 8_000, 'the replaced leader');
+        const replaced = resumers.filter(isReplaced);
         expect(replaced).toHaveLength(1);
         const stored = await doc(group.groupId);
         expect(stored?.record.leaderOnline).toBe(true);
