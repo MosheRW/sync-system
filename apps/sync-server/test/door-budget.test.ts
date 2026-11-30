@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MemoryDoorBudget } from '../src/joins/door-budget.js';
 import { MAX_JOIN_BUDGET_LIMIT, MAX_JOIN_BUDGET_WINDOW_MS } from '../src/joins/join-budget.js';
+import { parseRefundReply } from '../src/storage/redis/door-budget.js';
+import { KeyPartError, RedisKeys } from '../src/storage/redis/keys.js';
 import { TestClock } from './helpers/test-server.js';
 
 const WINDOW = 60_000;
@@ -121,5 +123,44 @@ describe('MemoryDoorBudget (#99)', () => {
       ).rejects.toThrow(RangeError);
     }
     expect(matches).not.toHaveBeenCalled();
+  });
+});
+
+/** The wrong-door budget's key (#99 security DB1): the namespace is checked like every key part. */
+describe('RedisKeys.appDoorBudget (#99 security DB1)', () => {
+  const keys = new RedisKeys('sync');
+
+  it('builds `ld:<namespace>`', () => {
+    expect(keys.appDoorBudget('app-a')).toBe('sync:v1:ld:app-a');
+  });
+
+  it.each([
+    '',
+    ':',
+    '*',
+    '?',
+    '[',
+    ' ',
+    'a:b',
+    'a*',
+    'a b',
+    'a\n',
+    '{a}',
+    'é',
+    'App',
+    '-a',
+    'a'.repeat(64),
+  ])('rejects the namespace %j', (ns) => {
+    expect(() => keys.appDoorBudget(ns)).toThrow(KeyPartError);
+  });
+});
+
+describe('parseRefundReply (#99 security D5)', () => {
+  it('accepts only the integers 0 and 1', () => {
+    expect(() => parseRefundReply(1)).not.toThrow();
+    expect(() => parseRefundReply(0)).not.toThrow();
+    for (const reply of [2, -1, '1', '0', null, undefined, [], ['ok'], {}, true, 1n]) {
+      expect(() => parseRefundReply(reply)).toThrow('door budget: unexpected refund reply');
+    }
   });
 });
