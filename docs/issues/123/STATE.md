@@ -2,7 +2,7 @@
 - Path: full
 - Phase: architecture
 - Branch: feat/123-verse-display
-- PR: none
+- PR: #130
 - Plan approved by user: no
 - Security-sensitive: yes
 - Review rounds: 0
