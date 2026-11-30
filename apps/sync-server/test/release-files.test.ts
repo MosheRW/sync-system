@@ -487,9 +487,9 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
   });
 
   it('keeps bundles and outputs outside the repo in a fixed per-version folder (L11, #81)', () => {
-    const setup = shell.slice(shell.indexOf('unset REF MODE SRC_URL M'));
+    const setup = shell.slice(shell.indexOf('unset REF MODE SRC_URL M REL IMG'));
     for (const line of [
-      'unset REF MODE SRC_URL M',
+      'unset REF MODE SRC_URL M REL IMG',
       'export REL="$HOME/sync-release-$V"',
       'export IMG="$REL/image"',
       '[ ! -L "$REL" ] || { echo "$REL is a symlink"; exit 1; }',
@@ -510,8 +510,138 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
     expect(dryRun).toContain('export IMG="$REL/image"');
     // step 8 removes the folder, guarded
     const after = step('8. After the release');
-    expect(after).toContain('[[ "${REL:-}" == "$HOME"/sync-release-[0-9]* ]]');
+    expect(after).toContain('[ "${REL:-}" = "$HOME/sync-release-$V" ]');
     expect(after).toContain('rm -rf "$REL"');
+  });
+
+  describe('REL and IMG guards before rm -rf (#90, security.md controls 1-5)', () => {
+    const VERSION_RE = '^[0-9]+\\.[0-9]+\\.[0-9]+$';
+    /** The sh code blocks of a section, as lists of lines. */
+    const blocks = (section: string): string[][] =>
+      [...section.matchAll(/```sh\r?\n([\s\S]*?)```/g)].map((m) => (m[1] ?? '').split(/\r?\n/));
+    /** Index of the first line whose trimmed text starts with `text` (-1 if none). */
+    const at = (lines: string[], text: string): number =>
+      lines.findIndex((line) => line.trim().startsWith(text));
+    /** The regex source on the right of `=~` in `line`, as bash sees it (T1, control 2). */
+    const versionRegex = (line: string | undefined): RegExp => {
+      const src = /=~ (\S+) \]\]/.exec(line ?? '')?.[1] ?? '';
+      // unquoted, or bash matches it as a literal string
+      expect(src, line).toBe(VERSION_RE);
+      return new RegExp(src);
+    };
+    const expectStrictVersion = (re: RegExp): void => {
+      for (const ok of ['1.0.0', '10.2.33']) {
+        expect(re.test(ok), ok).toBe(true);
+      }
+      for (const bad of [
+        '1/../..',
+        '1.0.0/..',
+        '../1.0.0',
+        '1.0',
+        'v1.0.0',
+        '1.0.0-rc.1',
+        '',
+        '1.0.0 ',
+        ' 1.0.0',
+        '1.0.0\n',
+        '1.0.0\n/../..',
+      ]) {
+        expect(re.test(bad), JSON.stringify(bad)).toBe(false);
+      }
+    };
+    /** The lines from the subshell opening up to `until`, with no `)` closing it between (T3). */
+    const expectInSubshell = (lines: string[], guards: string[], until: string): void => {
+      const open = at(lines, '( set -euo pipefail');
+      const end = at(lines, until);
+      expect(open, '( set -euo pipefail').toBeGreaterThan(-1);
+      expect(end, until).toBeGreaterThan(open);
+      const body = lines.slice(open + 1, end);
+      expect(
+        body.some((line) => line.trim() === ')'),
+        `no ) between the subshell and ${until}`,
+      ).toBe(false);
+      for (const guard of guards) {
+        expect(
+          body.some((line) => line.trim() === guard),
+          guard,
+        ).toBe(true);
+      }
+    };
+
+    it('exports REL and IMG only after V matches the strict version regex (control 1)', () => {
+      const phaseB = doc.slice(doc.indexOf('## Phase B'));
+      const setup = blocks(phaseB)[0] ?? [];
+      const unset = at(setup, 'unset ');
+      expect(setup[unset]?.trim(), 'unset line').toMatch(/^unset REF MODE SRC_URL M REL IMG\b/);
+      const ifLine = 'if [[ "$V" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then';
+      const check = at(setup, ifLine);
+      const rel = at(setup, 'export REL="$HOME/sync-release-$V"');
+      const img = at(setup, 'export IMG="$REL/image"');
+      const otherwise = setup.findIndex((line) => line.trim() === 'else');
+      const fi = setup.findIndex((line) => line.trim() === 'fi');
+      expect(check, ifLine).toBeGreaterThan(unset);
+      expect(rel, 'export REL inside the if').toBeGreaterThan(check);
+      expect(img, 'export IMG inside the if').toBeGreaterThan(check);
+      expect(otherwise, 'else after both exports').toBeGreaterThan(Math.max(rel, img));
+      expect(fi, 'fi after else').toBeGreaterThan(otherwise);
+      // no other export of REL or IMG anywhere in the setup block
+      expect(setup.filter((line) => /\bexport (REL|IMG)=/.test(line))).toHaveLength(2);
+      // the else branch tells the maintainer and keeps the terminal open
+      const elseBranch = setup.slice(otherwise + 1, fi);
+      expect(elseBranch.some((line) => line.trim().startsWith('echo '))).toBe(true);
+      expect(elseBranch.join('\n')).not.toMatch(/\bexit\b/);
+      expectStrictVersion(versionRegex(setup[check]));
+      expectInSubshell(
+        setup,
+        [
+          '[ "${REL:-}" = "$HOME/sync-release-$V" ] || { echo \'REL is not set (Phase B setup)\'; exit 1; }',
+          '[ ! -L "$REL" ] || { echo "$REL is a symlink"; exit 1; }',
+        ],
+        'mkdir -p "$REL"',
+      );
+      expect(phaseB.replace(/\s+/g, ' ')).toContain('A bad `V` leaves `REL` and `IMG` unset');
+    });
+
+    it('refuses an empty REL in both step 6 blocks, before the clone is touched (control 4)', () => {
+      const guard =
+        '[ -n "${REL:-}" ] && [ "${IMG:-}" = "$REL/image" ] || { echo \'set REL and IMG (Phase B setup)\'; exit 1; }';
+      const sixth = step('6. The server image');
+      expect(sixth.split(guard).length - 1, guard).toBe(2);
+      expect(doc).not.toContain('[ -n "${IMG:-}" ] && [ "$IMG" = "${REL:-}/image" ]');
+      const all = blocks(sixth);
+      const check = all.find((lines) => at(lines, 'rm -rf "$D/src"') > -1) ?? [];
+      const push = all.find((lines) => at(lines, 'docker buildx build ') > -1) ?? [];
+      // T2: the guard runs before D is set and before anything under it is removed or read
+      expect(at(check, guard), guard).toBeGreaterThan(-1);
+      expect(at(check, guard), 'before D="$IMG"').toBeLessThan(at(check, 'D="$IMG"'));
+      expect(at(check, guard), 'before rm -rf "$D/src"').toBeLessThan(at(check, 'rm -rf "$D/src"'));
+      const firstGit = push.findIndex((line) => line.includes('git -C "$D/src"'));
+      expect(at(push, guard), guard).toBeGreaterThan(-1);
+      expect(firstGit, 'git -C "$D/src"').toBeGreaterThan(-1);
+      expect(at(push, guard), 'before D="$IMG"').toBeLessThan(at(push, 'D="$IMG"'));
+      expect(at(push, guard), 'before the first git -C "$D/src"').toBeLessThan(firstGit);
+      expectInSubshell(check, [guard], 'rm -rf "$D/src"');
+    });
+
+    it('removes only the release folder of a valid V in step 8, no glob (control 3)', () => {
+      const versionGuard =
+        '[[ "${V:-}" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]] || { echo \'set V=X.Y.Z (Phase B setup)\'; exit 1; }';
+      const folderGuard =
+        '[ "${REL:-}" = "$HOME/sync-release-$V" ] || { echo \'REL is not the release folder of V (Phase B setup)\'; exit 1; }';
+      const cleanup =
+        blocks(step('8. After the release')).find((lines) => at(lines, 'rm -rf "$REL"') > -1) ?? [];
+      const version = at(cleanup, versionGuard);
+      const folder = at(cleanup, folderGuard);
+      const remove = at(cleanup, 'rm -rf "$REL"');
+      expect(version, versionGuard).toBeGreaterThan(-1);
+      expect(folder, folderGuard).toBeGreaterThan(version);
+      expect(remove, 'rm -rf "$REL" after both guards').toBeGreaterThan(folder);
+      expectInSubshell(cleanup, [versionGuard, folderGuard], 'rm -rf "$REL"');
+      // V=1/../.. and friends never reach the equality check, let alone rm -rf
+      expectStrictVersion(versionRegex(cleanup[version]));
+      // T4: the old glob, where * also matched /, is gone from the whole doc
+      expect(doc).not.toContain('sync-release-[0-9]*');
+    });
   });
 
   it('keeps the registry DOCKER_CONFIG a mktemp folder, never under $REL (L9, #81)', () => {
@@ -525,7 +655,7 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
   it('re-clones in the check block and re-checks the clone before the push (#81, L2, L3)', () => {
     const push = step('6. The server image');
     const guard =
-      '[ -n "${IMG:-}" ] && [ "$IMG" = "${REL:-}/image" ] || { echo \'set REL and IMG (Phase B setup)\'; exit 1; }';
+      '[ -n "${REL:-}" ] && [ "${IMG:-}" = "$REL/image" ] || { echo \'set REL and IMG (Phase B setup)\'; exit 1; }';
     expect(push.split(guard).length - 1).toBe(2);
     const clone = push.indexOf('git clone');
     expect(push.indexOf('rm -rf "$D/src"')).toBeLessThan(clone);
