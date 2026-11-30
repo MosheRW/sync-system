@@ -1,6 +1,6 @@
 # 0026. Content schema v2: verses, instructions, display options and flags
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-30
 - Issue: #123
 
@@ -90,7 +90,7 @@ night" }]`) and an optional `when: "<flag id>"` on any block
 
 ## Decision
 
-Recommended: A1, B1, C1, D1. Schema v2 (TypeScript notation, `?` = optional;
+Accepted at Gate 2 (2026-11-30): A1, B1, C1, D1 as recommended. Schema v2 (TypeScript notation, `?` = optional;
 limits fixed for version 2):
 
 ```ts
@@ -143,7 +143,12 @@ interface InstructionBlock extends Common {
 }
 ```
 
-Every string is refused if it holds a lone surrogate (as v1). Fields not
+Every string is refused if it holds a lone surrogate (as v1). The short
+single-line fields, verse `label` and flag `label`, also refuse bidi
+control characters (U+061C, U+200E, U+200F, U+202A-U+202E,
+U+2066-U+2069) as `invalid-text` (Gate 2, security L4); body text keeps
+them. `when` is a string of at most 32 characters, checked before the flag
+lookup. Fields not
 allowed for a block's `type` are refused as unknown fields. `dir: "auto"` on
 a verse takes the first strong character of `text`, or of `parts[0]`.
 

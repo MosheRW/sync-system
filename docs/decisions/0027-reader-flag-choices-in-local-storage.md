@@ -1,6 +1,6 @@
 # 0027. Where the reader keeps a reader's flag choices
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-30
 - Issue: #123
 
@@ -41,11 +41,14 @@ a holiday book), so it should stay minimal and on the device.
 
 ## Decision
 
-Recommended: **option 1**. A `safeLocalStorage()` guard (same pattern as
+Accepted at Gate 2 (2026-11-30): **option 1**, as recommended. A `safeLocalStorage()` guard (same pattern as
 `safeSessionStorage()`), a `FlagStore` in `src/flags/flag-store.ts` that is
 the only module touching `localStorage` (tested by the boundaries test), and
 a visible "can't be saved on this device" line in the sheet when storage is
-missing or a write fails (design 7.2 `flagsNotSaved`).
+missing or a write fails (design 7.2 `flagsNotSaved`). The sheet also shows
+an always-visible line "Remembered on this device. Hide all clears it."
+(en/he), so the persistence is visible where it happens (Gate 2, security
+L6).
 
 ## Consequences
 
@@ -55,7 +58,11 @@ missing or a write fails (design 7.2 `flagsNotSaved`).
 - Nothing else moves to `localStorage`: tokens, pointer and position stay in
   `sessionStorage` (ADR 0009 unchanged).
 - Two books with the same content ID from different sources share choices;
-  harmless, as unknown IDs are ignored.
+  harmless, as unknown IDs are ignored. A fetched (`?src`) file that claims a
+  bundled book's content ID opens with that book's remembered flags on; it
+  could show the content unconditionally anyway and nothing is read back or
+  sent, so this is accepted (Gate 2, security L5). The key is built from the
+  validated content ID only, never from the raw `?src` or `?book` value.
 - Other open tabs pick a change up on their next load (no `storage` event
   listener in this issue).
 - One key per book read; no key is written until a flag is turned on, so a
