@@ -262,6 +262,57 @@ describe('changesets (ADR 0016, AC49, C9)', () => {
   });
 });
 
+/**
+ * The GHCR scope check (#82, L-1): the token goes to curl as a header on stdin
+ * (`-H @-`), never as an argument, and a failed request stops the block.
+ */
+const SCOPE_LINE =
+  /^\s*S="\$\(printf 'Authorization: token %s\\n' "\$T" \| curl -fsS -D - -H @- https:\/\/api\.github\.com\/user \|[^"]*\)" \|\| \{ echo '[^'$]*'; exit 1; \}$/;
+
+/**
+ * The refusal: a `case` whose only accepting branch lists literal scope sets
+ * (no glob characters), and whose catch-all branch exits.
+ */
+const SCOPE_CASE =
+  /^\s*case "\$S" in ((?:'[^'*?[\]]*')(?:\|'[^'*?[\]]*')*)\) ;; \*\) echo "[^"]*"; exit 1 ;; esac$/;
+
+/** The push block's scope check and refusal, in order before the GHCR login. */
+function expectScopeCheck(block: string, tokenPrompt: string): void {
+  const code = block.slice(block.indexOf('```sh'));
+  const lines = code.split(/\r?\n/);
+  const scope = lines.findIndex((line) => SCOPE_LINE.test(line));
+  const refuse = lines.findIndex((line) => line.trim().startsWith('case "$S" in '));
+  const read = lines.findIndex((line) => line.includes(tokenPrompt));
+  const login = lines.findIndex((line) => line.includes('docker login ghcr.io'));
+  expect(read, tokenPrompt).toBeGreaterThan(-1);
+  expect(scope).toBeGreaterThan(read);
+  expect(refuse).toBe(scope + 1);
+  expect(login).toBeGreaterThan(refuse);
+  // one accepting branch of literal sets, everything else refused (fails closed)
+  const check = SCOPE_CASE.exec(lines[refuse] ?? '');
+  expect(check, lines[refuse]).not.toBeNull();
+  const accepted = (check?.[1] ?? '').split('|').map((p) => p.slice(1, -1));
+  const accepts = (scopes: string): boolean => accepted.includes(scopes);
+  expect(accepted).toEqual(['write:packages ', 'read:packages write:packages ']);
+  // GitHub may list write:packages alone (read:packages implied) or both
+  expect(accepts('write:packages ')).toBe(true);
+  expect(accepts('read:packages write:packages ')).toBe(true);
+  for (const other of [
+    '',
+    'repo ',
+    'read:packages ',
+    'repo write:packages ',
+    'read:packages repo write:packages ',
+    'delete:packages read:packages write:packages ',
+  ]) {
+    expect(accepts(other), other).toBe(false);
+  }
+  expect(lines[scope]).toContain("sed -n 's/^x-oauth-scopes://p'");
+  // the token is never a command argument: no header on the command line
+  expect(code).not.toMatch(/-H\s+["']?Authorization/i);
+  expect(code).not.toMatch(/curl[^|\n]*\$\{?T\b/);
+}
+
 describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)', () => {
   const doc = read('RELEASING.md');
   /** The shell code blocks only (what the maintainer pastes). */
@@ -436,9 +487,9 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
   });
 
   it('keeps bundles and outputs outside the repo in a fixed per-version folder (L11, #81)', () => {
-    const setup = shell.slice(shell.indexOf('unset REF MODE SRC_URL M'));
+    const setup = shell.slice(shell.indexOf('unset REF MODE SRC_URL M REL IMG'));
     for (const line of [
-      'unset REF MODE SRC_URL M',
+      'unset REF MODE SRC_URL M REL IMG',
       'export REL="$HOME/sync-release-$V"',
       'export IMG="$REL/image"',
       '[ ! -L "$REL" ] || { echo "$REL is a symlink"; exit 1; }',
@@ -446,7 +497,12 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
     ]) {
       expect(setup, line).toContain(line);
     }
-    expect(doc).not.toContain('export IMG="$(mktemp -d)"');
+    // the reader section (#77) deliberately uses mktemp folders; see its own test
+    const readerAt = doc.indexOf('\n## Reader image release\n');
+    expect(readerAt, 'reader section heading').toBeGreaterThanOrEqual(0);
+    const readerEnd = doc.indexOf('\n## ', readerAt + 4);
+    const packageDoc = doc.slice(0, readerAt) + (readerEnd === -1 ? '' : doc.slice(readerEnd));
+    expect(packageDoc).not.toContain('export IMG="$(mktemp -d)"');
     expect(doc.replace(/\s+/g, ' ')).toContain('not checked out at `$HOME` itself');
     // the dry run must not collide with a real release folder of the same V
     const dryRun = doc.slice(doc.indexOf('## Dry run (QA)'));
@@ -454,8 +510,138 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
     expect(dryRun).toContain('export IMG="$REL/image"');
     // step 8 removes the folder, guarded
     const after = step('8. After the release');
-    expect(after).toContain('[[ "${REL:-}" == "$HOME"/sync-release-[0-9]* ]]');
+    expect(after).toContain('[ "${REL:-}" = "$HOME/sync-release-$V" ]');
     expect(after).toContain('rm -rf "$REL"');
+  });
+
+  describe('REL and IMG guards before rm -rf (#90, security.md controls 1-5)', () => {
+    const VERSION_RE = '^[0-9]+\\.[0-9]+\\.[0-9]+$';
+    /** The sh code blocks of a section, as lists of lines. */
+    const blocks = (section: string): string[][] =>
+      [...section.matchAll(/```sh\r?\n([\s\S]*?)```/g)].map((m) => (m[1] ?? '').split(/\r?\n/));
+    /** Index of the first line whose trimmed text starts with `text` (-1 if none). */
+    const at = (lines: string[], text: string): number =>
+      lines.findIndex((line) => line.trim().startsWith(text));
+    /** The regex source on the right of `=~` in `line`, as bash sees it (T1, control 2). */
+    const versionRegex = (line: string | undefined): RegExp => {
+      const src = /=~ (\S+) \]\]/.exec(line ?? '')?.[1] ?? '';
+      // unquoted, or bash matches it as a literal string
+      expect(src, line).toBe(VERSION_RE);
+      return new RegExp(src);
+    };
+    const expectStrictVersion = (re: RegExp): void => {
+      for (const ok of ['1.0.0', '10.2.33']) {
+        expect(re.test(ok), ok).toBe(true);
+      }
+      for (const bad of [
+        '1/../..',
+        '1.0.0/..',
+        '../1.0.0',
+        '1.0',
+        'v1.0.0',
+        '1.0.0-rc.1',
+        '',
+        '1.0.0 ',
+        ' 1.0.0',
+        '1.0.0\n',
+        '1.0.0\n/../..',
+      ]) {
+        expect(re.test(bad), JSON.stringify(bad)).toBe(false);
+      }
+    };
+    /** The lines from the subshell opening up to `until`, with no `)` closing it between (T3). */
+    const expectInSubshell = (lines: string[], guards: string[], until: string): void => {
+      const open = at(lines, '( set -euo pipefail');
+      const end = at(lines, until);
+      expect(open, '( set -euo pipefail').toBeGreaterThan(-1);
+      expect(end, until).toBeGreaterThan(open);
+      const body = lines.slice(open + 1, end);
+      expect(
+        body.some((line) => line.trim() === ')'),
+        `no ) between the subshell and ${until}`,
+      ).toBe(false);
+      for (const guard of guards) {
+        expect(
+          body.some((line) => line.trim() === guard),
+          guard,
+        ).toBe(true);
+      }
+    };
+
+    it('exports REL and IMG only after V matches the strict version regex (control 1)', () => {
+      const phaseB = doc.slice(doc.indexOf('## Phase B'));
+      const setup = blocks(phaseB)[0] ?? [];
+      const unset = at(setup, 'unset ');
+      expect(setup[unset]?.trim(), 'unset line').toMatch(/^unset REF MODE SRC_URL M REL IMG\b/);
+      const ifLine = 'if [[ "$V" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then';
+      const check = at(setup, ifLine);
+      const rel = at(setup, 'export REL="$HOME/sync-release-$V"');
+      const img = at(setup, 'export IMG="$REL/image"');
+      const otherwise = setup.findIndex((line) => line.trim() === 'else');
+      const fi = setup.findIndex((line) => line.trim() === 'fi');
+      expect(check, ifLine).toBeGreaterThan(unset);
+      expect(rel, 'export REL inside the if').toBeGreaterThan(check);
+      expect(img, 'export IMG inside the if').toBeGreaterThan(check);
+      expect(otherwise, 'else after both exports').toBeGreaterThan(Math.max(rel, img));
+      expect(fi, 'fi after else').toBeGreaterThan(otherwise);
+      // no other export of REL or IMG anywhere in the setup block
+      expect(setup.filter((line) => /\bexport (REL|IMG)=/.test(line))).toHaveLength(2);
+      // the else branch tells the maintainer and keeps the terminal open
+      const elseBranch = setup.slice(otherwise + 1, fi);
+      expect(elseBranch.some((line) => line.trim().startsWith('echo '))).toBe(true);
+      expect(elseBranch.join('\n')).not.toMatch(/\bexit\b/);
+      expectStrictVersion(versionRegex(setup[check]));
+      expectInSubshell(
+        setup,
+        [
+          '[ "${REL:-}" = "$HOME/sync-release-$V" ] || { echo \'REL is not set (Phase B setup)\'; exit 1; }',
+          '[ ! -L "$REL" ] || { echo "$REL is a symlink"; exit 1; }',
+        ],
+        'mkdir -p "$REL"',
+      );
+      expect(phaseB.replace(/\s+/g, ' ')).toContain('A bad `V` leaves `REL` and `IMG` unset');
+    });
+
+    it('refuses an empty REL in both step 6 blocks, before the clone is touched (control 4)', () => {
+      const guard =
+        '[ -n "${REL:-}" ] && [ "${IMG:-}" = "$REL/image" ] || { echo \'set REL and IMG (Phase B setup)\'; exit 1; }';
+      const sixth = step('6. The server image');
+      expect(sixth.split(guard).length - 1, guard).toBe(2);
+      expect(doc).not.toContain('[ -n "${IMG:-}" ] && [ "$IMG" = "${REL:-}/image" ]');
+      const all = blocks(sixth);
+      const check = all.find((lines) => at(lines, 'rm -rf "$D/src"') > -1) ?? [];
+      const push = all.find((lines) => at(lines, 'docker buildx build ') > -1) ?? [];
+      // T2: the guard runs before D is set and before anything under it is removed or read
+      expect(at(check, guard), guard).toBeGreaterThan(-1);
+      expect(at(check, guard), 'before D="$IMG"').toBeLessThan(at(check, 'D="$IMG"'));
+      expect(at(check, guard), 'before rm -rf "$D/src"').toBeLessThan(at(check, 'rm -rf "$D/src"'));
+      const firstGit = push.findIndex((line) => line.includes('git -C "$D/src"'));
+      expect(at(push, guard), guard).toBeGreaterThan(-1);
+      expect(firstGit, 'git -C "$D/src"').toBeGreaterThan(-1);
+      expect(at(push, guard), 'before D="$IMG"').toBeLessThan(at(push, 'D="$IMG"'));
+      expect(at(push, guard), 'before the first git -C "$D/src"').toBeLessThan(firstGit);
+      expectInSubshell(check, [guard], 'rm -rf "$D/src"');
+    });
+
+    it('removes only the release folder of a valid V in step 8, no glob (control 3)', () => {
+      const versionGuard =
+        '[[ "${V:-}" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]] || { echo \'set V=X.Y.Z (Phase B setup)\'; exit 1; }';
+      const folderGuard =
+        '[ "${REL:-}" = "$HOME/sync-release-$V" ] || { echo \'REL is not the release folder of V (Phase B setup)\'; exit 1; }';
+      const cleanup =
+        blocks(step('8. After the release')).find((lines) => at(lines, 'rm -rf "$REL"') > -1) ?? [];
+      const version = at(cleanup, versionGuard);
+      const folder = at(cleanup, folderGuard);
+      const remove = at(cleanup, 'rm -rf "$REL"');
+      expect(version, versionGuard).toBeGreaterThan(-1);
+      expect(folder, folderGuard).toBeGreaterThan(version);
+      expect(remove, 'rm -rf "$REL" after both guards').toBeGreaterThan(folder);
+      expectInSubshell(cleanup, [versionGuard, folderGuard], 'rm -rf "$REL"');
+      // V=1/../.. and friends never reach the equality check, let alone rm -rf
+      expectStrictVersion(versionRegex(cleanup[version]));
+      // T4: the old glob, where * also matched /, is gone from the whole doc
+      expect(doc).not.toContain('sync-release-[0-9]*');
+    });
   });
 
   it('keeps the registry DOCKER_CONFIG a mktemp folder, never under $REL (L9, #81)', () => {
@@ -469,7 +655,7 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
   it('re-clones in the check block and re-checks the clone before the push (#81, L2, L3)', () => {
     const push = step('6. The server image');
     const guard =
-      '[ -n "${IMG:-}" ] && [ "$IMG" = "${REL:-}/image" ] || { echo \'set REL and IMG (Phase B setup)\'; exit 1; }';
+      '[ -n "${REL:-}" ] && [ "${IMG:-}" = "$REL/image" ] || { echo \'set REL and IMG (Phase B setup)\'; exit 1; }';
     expect(push.split(guard).length - 1).toBe(2);
     const clone = push.indexOf('git clone');
     expect(push.indexOf('rm -rf "$D/src"')).toBeLessThan(clone);
@@ -565,16 +751,170 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
     );
     expect(check).toBeLessThan(push.indexOf('docker login ghcr.io'));
     expect(push.indexOf('trap ')).toBeLessThan(check);
-    // $T is only matched by `case` or piped by printf into docker login, never printed
+    // $T is only matched by `case`, or piped by printf into docker login or into
+    // the scope check's curl header on stdin (#82), never printed
     const usesT = shell.split(/\r?\n/).filter((line) => /\$\{?T\b/.test(line));
-    expect(usesT.length).toBeGreaterThanOrEqual(3);
+    expect(usesT.length).toBeGreaterThanOrEqual(5);
     for (const line of usesT) {
       const piped = /^\s*printf '%s' "\$T" \| docker login \S+ -u \S+ --password-stdin$/.test(line);
       const matched = /^\s*case "\$T" in ghp_\*\) ;; \*\) echo '[^'$]*'; exit 1 ;; esac$/.test(
         line,
       );
-      expect(piped || matched, line).toBe(true);
+      expect(piped || matched || SCOPE_LINE.test(line), line).toBe(true);
     }
+  });
+
+  it('checks the GHCR token scopes with GitHub before the login, token on stdin (#82, L-1)', () => {
+    const push = step('6. The server image');
+    expectScopeCheck(push, "read -rs -p 'GHCR classic token (write:packages): ' T");
+    // after the prefix check, so a non-classic token never reaches GitHub's API
+    expect(push.indexOf('S="$(printf')).toBeGreaterThan(push.indexOf('case "$T" in ghp_*)'));
+    expect(push.replace(/\s+/g, ' ')).toContain('`X-OAuth-Scopes`');
+  });
+
+  it('creates the step 6 GHCR token from the scoped URL and checks its scopes (#82, M2)', () => {
+    const push = step('6. The server image');
+    const flat = push.replace(/\s+/g, ' ');
+    expect(flat).toMatch(/if `repo` is ticked, \*\*untick `repo`\*\*/);
+    expect(flat).toContain('Before you generate it, check the scope list');
+    expect(flat).toContain('only `write:packages` and `read:packages`');
+    const pushCode = flat.indexOf('export DOCKER_CONFIG="$CFG"');
+    expect(pushCode).toBeGreaterThan(-1);
+    for (const text of [
+      'https://github.com/settings/tokens/new?scopes=write:packages',
+      'Before you generate it',
+      'if `repo` is ticked,',
+    ]) {
+      expect(flat.indexOf(text), text).toBeGreaterThan(-1);
+      expect(flat.indexOf(text), text).toBeLessThan(pushCode);
+    }
+  });
+
+  describe('the pinned BuildKit builder (#82, M3, C2-C5, M-1, L-2, L-3)', () => {
+    const CREATE =
+      /docker buildx create --use --name sync-release --driver docker-container --driver-opt image=(moby\/buildkit:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64})`/;
+    const createLines = doc
+      .split(/\r?\n/)
+      .filter((line) => line.includes('docker buildx create --'));
+    const refs = createLines.map((line) => CREATE.exec(line)?.[1]);
+    const pinned = refs[0] ?? '';
+
+    it('pins BuildKit by tag and digest in every buildx create, identical copies', () => {
+      expect(createLines.length).toBeGreaterThanOrEqual(2);
+      expect(doc.split('docker buildx create --').length - 1).toBe(createLines.length);
+      for (const [i, line] of createLines.entries()) {
+        expect(refs[i], line).toBeDefined();
+        expect(refs[i], line).toBe(pinned);
+      }
+      expect(step('6. The server image')).toContain(`image=${pinned}\``);
+      expect(step('R3. Check the image')).toContain(`image=${pinned}\``);
+      // every moby/buildkit reference is pinned, except the bump note's placeholder
+      for (const match of doc.matchAll(/moby\/buildkit:([^\s`'"]*)/g)) {
+        if (match[1] === '<vX.Y.Z>') continue;
+        expect(match[1], match[0]).toMatch(/^v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$/);
+      }
+    });
+
+    it('replaces a stale builder and checks the running image (C3)', () => {
+      const push = step('6. The server image');
+      expect(push).toContain('`docker buildx rm sync-release`');
+      expect(push).toContain('`docker buildx inspect --bootstrap sync-release`');
+      expect(push).toContain(
+        "`docker inspect -f '{{.Config.Image}}' buildx_buildkit_sync-release0`",
+      );
+      expect(push.replace(/\s+/g, ' ')).toContain('must print the pinned reference');
+    });
+
+    it.each([
+      ['6. The server image', 'sync-system-server'],
+      ['R4. Push the image', 'sync-system-reader'],
+    ])(
+      'pushes on the pinned builder in %s, logins only in the temp config (C5)',
+      (heading, image) => {
+        const block = step(heading);
+        const start = block.indexOf('```sh', block.indexOf('Then push.'));
+        const code = block.slice(start, block.indexOf('\n```\n', start + 5));
+        const lines = code.split(/\r?\n/).map((line) => line.trim());
+        const at = (text: string): number => lines.findIndex((line) => line.startsWith(text));
+        const hostCfg = at('HOST_CFG="${DOCKER_CONFIG:-$HOME/.docker}";');
+        const bx = at('BX="${BUILDX_CONFIG:-$HOST_CFG/buildx}";');
+        const exportBx = at('export BUILDX_CONFIG="$BX"');
+        const cfg = at('CFG="$(mktemp -d)";');
+        const exportCfg = at('export DOCKER_CONFIG="$CFG"');
+        const trap = at("trap 'docker logout ghcr.io");
+        const inspect = at('docker buildx inspect sync-release ||');
+        const login = at('printf \'%s\' "$T" | docker login ghcr.io');
+        const build = at(
+          'docker buildx build --builder sync-release --platform linux/amd64,linux/arm64 --push',
+        );
+        // BUILDX_CONFIG comes from the host config, exported before the temp DOCKER_CONFIG
+        expect(hostCfg).toBeGreaterThan(-1);
+        expect(lines[hostCfg]).toContain('cygpath -m "$HOST_CFG"');
+        expect(lines[bx]).toContain('cygpath -m "$BX"');
+        expect(hostCfg).toBeLessThan(bx);
+        expect(bx).toBeLessThan(exportBx);
+        expect(exportBx).toBeLessThan(cfg);
+        expect(cfg).toBeLessThan(exportCfg);
+        // never inside the temporary config
+        expect(code).not.toMatch(/BUILDX_CONFIG=[^\n]*\$\{?(CFG|DOCKER_CONFIG)\b/);
+        expect(lines[bx]).not.toMatch(/\$\{?(CFG|DOCKER_CONFIG)\b/);
+        // the builder is printed before the first login, and the push names it
+        expect(exportCfg).toBeLessThan(trap);
+        expect(trap).toBeLessThan(inspect);
+        expect(inspect).toBeLessThan(login);
+        expect(lines[inspect]).toMatch(/exit 1; \}$/);
+        expect(build).toBeGreaterThan(login);
+        expect(code).toContain(`ghcr.io/mosherw/${image}:latest`);
+        // only the context metadata (no credentials, no TLS keys) goes to the temp config
+        expect(code).toContain('cp -R "$HOST_CFG/contexts/meta" "$CFG/contexts/"');
+        expect(code).not.toMatch(/contexts\/tls|config\.json/);
+      },
+    );
+
+    it('never pushes on another builder, and says so (C5, M-1)', () => {
+      const pushes = shell
+        .split(/\r?\n/)
+        .filter((line) => /docker buildx build\b.*--push/.test(line));
+      expect(pushes).toHaveLength(2);
+      for (const line of pushes) expect(line).toContain('--builder sync-release');
+      const push = step('6. The server image');
+      const flat = push.replace(/\s+/g, ' ');
+      expect(flat).toContain('The push runs on the `sync-release` builder');
+      expect(flat).toContain('the push never uses it');
+      expect(push).not.toMatch(/repeat the block/);
+      // the builder is created before the push block
+      expect(push.indexOf('docker buildx create')).toBeLessThan(
+        push.indexOf('export BUILDX_CONFIG="$BX"'),
+      );
+    });
+
+    it('switches the host back from the release builder after the release (L-2)', () => {
+      expect(step('6. The server image')).toContain('`docker buildx use default`');
+      expect(step('R6. After the reader release')).toContain('`docker buildx use default`');
+    });
+
+    it('has a bump note with the advisory check in Before you start (C4, L-3)', () => {
+      const before = doc
+        .slice(doc.indexOf('## Before you start'), doc.indexOf('## Phase A'))
+        .replace(/\s+/g, ' ');
+      for (const text of [
+        pinned,
+        'https://github.com/moby/buildkit/security/advisories',
+        'When you start each release, check the',
+        'if the pinned version is affected, bump it first, in its own PR',
+        'own reviewed PR',
+        'docker buildx imagetools inspect moby/buildkit:<vX.Y.Z>',
+        'never `latest`, `buildx-stable-1`, `master`, `nightly` or an rc',
+        '`attestation-manifest`',
+        "--format '{{json .Provenance}}'",
+        'https://github.com/moby/buildkit.git#refs/tags/<vX.Y.Z>',
+        'every `docker buildx create` line',
+        'old and new index digests',
+        '`docker buildx rm sync-release`',
+      ]) {
+        expect(before, text).toContain(text);
+      }
+    });
   });
 
   it('says which PR to release when there is no separate release PR (#81 AC5)', () => {
@@ -707,6 +1047,16 @@ describe('RELEASING.md reader image release (#77, ADR 0023, security.md controls
   // Built at run time so this file doesn't match itself.
   const placeholderMirror = ['docker.io/', 'mosherw/'].join('');
 
+  it('keeps the reader REL and IMG in mktemp folders outside the repo and removes only those (#101)', () => {
+    const setup = reader.slice(reader.indexOf('export REL="$(mktemp -d)"'));
+    expect(setup).toContain('export REL="$(mktemp -d)"');
+    expect(setup).toContain('export IMG="$(mktemp -d)"');
+    expect(sub('R6. After the reader release')).toContain('rm -rf "$IMG" "$REL"');
+    const dryRun = sub('Reader dry run (QA)');
+    expect(dryRun).toContain('IMG="$(mktemp -d)"');
+    expect(dryRun).toContain('rm -rf "$IMG"');
+  });
+
   it('is one section between step 8 and the dry run, linked from the intro', () => {
     expect(start).toBeGreaterThan(doc.indexOf('### 8. After the release'));
     expect(start).toBeLessThan(doc.indexOf('\n## Dry run (QA)'));
@@ -806,6 +1156,8 @@ describe('RELEASING.md reader image release (#77, ADR 0023, security.md controls
     expect(pushBlock).toContain('https://github.com/settings/tokens/new?scopes=write:packages');
     expect(pushBlock).toMatch(/if `repo` is ticked,\s+untick it/);
     expect(pushBlock).toContain('"Read & Write"');
+    // #82, L-1: the push block checks the scopes with GitHub too
+    expectScopeCheck(pushBlock, "read -rs -p 'GHCR token (write:packages only): ' T");
   });
 
   it('creates the GitHub release from the existing tag, never as Latest (control 8, L2)', () => {

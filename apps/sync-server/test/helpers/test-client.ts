@@ -46,6 +46,7 @@ export class TestClient {
   readonly received: ServerMessage[] = [];
   private waiters: Array<() => void> = [];
   private readonly closePromise: Promise<{ code: number; reason: string }>;
+  private closeInfo = '';
   isClosed = false;
 
   private constructor(readonly ws: WebSocket) {
@@ -66,9 +67,11 @@ export class TestClient {
     });
     this.closePromise = new Promise((resolve) => {
       ws.on('close', (code, reason) => {
+        const text = reason.toString('utf8');
+        this.closeInfo = ` (${code}${text === '' ? '' : ` ${text}`})`;
         this.isClosed = true;
         this.notify();
-        resolve({ code, reason: reason.toString('utf8') });
+        resolve({ code, reason: text });
       });
     });
   }
@@ -107,7 +110,9 @@ export class TestClient {
             ? this.keepAliveQueue
             : this.queue;
     while (queue.length === 0) {
-      if (this.isClosed) throw new Error(`socket closed while waiting for ${type ?? 'a message'}`);
+      if (this.isClosed) {
+        throw new Error(`socket closed${this.closeInfo} while waiting for ${type ?? 'a message'}`);
+      }
       const remaining = deadline - Date.now();
       if (remaining <= 0) throw new Error(`timed out waiting for ${type ?? 'a message'}`);
       await new Promise<void>((resolve) => {

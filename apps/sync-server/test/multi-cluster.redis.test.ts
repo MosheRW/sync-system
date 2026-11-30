@@ -15,6 +15,25 @@ const ROUNDS = 20;
 /** Instance metadata that survives a loss of the group data (as in multi-parking). */
 const KEEP = [':inst:', ':insts', ':ig:', ':seq', ':lock:'];
 
+/**
+ * Timings for the 20-round take-back race (#103): a load stall of up to ~2 s
+ * must not close the sessions. Production command timeout (2 s); real-time
+ * windows 3x FAST_TIMINGS, same ratios. The race runs on the manual clock.
+ */
+const STALL_TOLERANT = {
+  commandTimeoutMs: 2_000,
+  redisTimings: {
+    ...FAST_TIMINGS,
+    livenessMs: 4_500,
+    heartbeatMs: 500,
+    selfFenceMs: 3_000,
+    leaseMs: 3_000,
+    renewMs: 900,
+    maxHoldMs: 9_000,
+    waitMs: 3_000,
+  },
+};
+
 /** Grace timers this instance claimed (the `timer_claimed` debug log). */
 function graceClaims(ts: TestServer): number {
   return ts.logs.records().filter((r) => r.event === 'timer_claimed' && r.kind === 'grace').length;
@@ -202,7 +221,7 @@ describeRedis(
 
     it('a take-back on A racing a grace handoff fired on B leaves exactly one leader (AC18)', async () => {
       const scheduler = new ManualScheduler();
-      cluster = await startCluster({ scheduler });
+      cluster = await startCluster({ scheduler, ...STALL_TOLERANT });
       // A handoff only picks a member whose instance its peers know is live.
       await cluster.converged();
       const [a, b] = cluster.nodes;

@@ -11,7 +11,7 @@ import type { SyncServer } from '../src/server.js';
 import { LogCapture } from './helpers/log-capture.js';
 import { waitUntil } from './helpers/wait.js';
 import { TEST_REDIS_URL, describeRedis, inspector, randomPrefix } from './helpers/redis.js';
-import { childEnv } from './helpers/child-env.js';
+import { CHILD_START_MS, childEnv } from './helpers/child-env.js';
 
 const TOKEN_SECRET = 'SENTINEL-tok-8f3Kq2Lp9Zx7Vb4Nm1Rt6Yw0Ue5Io3Aa';
 let started: SyncServer | undefined;
@@ -78,22 +78,38 @@ describeRedis('run() with REDIS_URL (#35 AC2, AC4, AC27)', () => {
     inspect.close();
   });
 
+  // A dedicated ACL user, not the default user: a passwordless default user
+  // answers a wrong AUTH with a generic `ERR`, not `WRONGPASS` (#102).
   it('prints an authentication Startup error for a wrong password (AC4)', async () => {
-    const url = new URL(TEST_REDIS_URL!);
-    url.password = 'SENTINEL-wrong';
-    let stderr = '';
-    const result = await run(
-      {
-        PORT: String(await freePort()),
-        HOST: '127.0.0.1',
-        TOKEN_SECRET,
-        SYNC_CONFIG_PATH: config(),
-        REDIS_URL: url.toString(),
-      },
-      { stderr: (text) => (stderr += text), destination: new LogCapture() },
-    );
-    expect(result).toEqual({ ok: false, exitCode: 1 });
-    expect(stderr).toBe('Startup error: Redis authentication failed (REDIS_URL)\n');
+    const prefix = randomPrefix();
+    const user = await userWithoutGet(prefix);
+    try {
+      const wrong = `SENTINEL-wrong-${randomBytes(8).toString('hex')}`;
+      const url = new URL(user.url);
+      url.password = wrong;
+      let stderr = '';
+      const logs = new LogCapture();
+      const result = await run(
+        {
+          PORT: String(await freePort()),
+          HOST: '127.0.0.1',
+          TOKEN_SECRET,
+          SYNC_CONFIG_PATH: config(),
+          REDIS_URL: url.toString(),
+          REDIS_KEY_PREFIX: prefix,
+          NODE_ENV: 'test',
+        },
+        { stderr: (text) => (stderr += text), destination: logs },
+      );
+      expect(result).toEqual({ ok: false, exitCode: 1 });
+      expect(stderr).toBe('Startup error: Redis authentication failed (REDIS_URL)\n');
+      for (const secret of [wrong, user.password, user.name]) {
+        expect(stderr).not.toContain(secret);
+        expect(logs.text).not.toContain(secret);
+      }
+    } finally {
+      await user.remove();
+    }
   });
 
   /**
@@ -174,32 +190,38 @@ describeRedis('run() with REDIS_URL (#35 AC2, AC4, AC27)', () => {
     }
   });
 
-  it('the process exits 1 after a Redis failure while starting (AC4)', async () => {
-    const prefix = randomPrefix();
-    const user = await userWithoutGet(prefix);
-    try {
-      const child = spawnSync(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
-        cwd: fileURLToPath(new URL('..', import.meta.url)),
-        env: childEnv({
-          PORT: String(await freePort()),
-          HOST: '127.0.0.1',
-          TOKEN_SECRET,
-          SYNC_CONFIG_PATH: config(),
-          REDIS_URL: user.url,
-          REDIS_KEY_PREFIX: prefix,
-          NODE_ENV: 'test',
-          NODE_OPTIONS: '--conditions=@mosherw/sync-system-source',
-        }),
-        encoding: 'utf8',
-        timeout: 30_000,
-      });
-      expect(child.signal).toBeNull();
-      expect(child.status).toBe(1);
-      expect(child.stderr).toContain('Startup error: Redis authentication failed (REDIS_URL)');
-      expect(child.stderr).not.toContain(user.password);
-      expect(child.stdout).not.toContain(user.password);
-    } finally {
-      await user.remove();
-    }
-  }, 60_000);
+  it(
+    'the process exits 1 after a Redis failure while starting (AC4)',
+    async () => {
+      const prefix = randomPrefix();
+      const user = await userWithoutGet(prefix);
+      try {
+        const child = spawnSync(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
+          cwd: fileURLToPath(new URL('..', import.meta.url)),
+          env: childEnv({
+            PORT: String(await freePort()),
+            HOST: '127.0.0.1',
+            TOKEN_SECRET,
+            SYNC_CONFIG_PATH: config(),
+            REDIS_URL: user.url,
+            REDIS_KEY_PREFIX: prefix,
+            NODE_ENV: 'test',
+            NODE_OPTIONS: '--conditions=@mosherw/sync-system-source',
+          }),
+          encoding: 'utf8',
+          // #87: see CHILD_START_MS.
+          timeout: CHILD_START_MS,
+        });
+        expect(child.signal).toBeNull();
+        expect(child.status).toBe(1);
+        expect(child.stderr).toContain('Startup error: Redis authentication failed (REDIS_URL)');
+        expect(child.stderr).not.toContain(user.password);
+        expect(child.stdout).not.toContain(user.password);
+      } finally {
+        await user.remove();
+      }
+      // #87: see CHILD_START_MS.
+    },
+    CHILD_START_MS + 30_000,
+  );
 });
