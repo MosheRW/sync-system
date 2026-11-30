@@ -2,7 +2,7 @@
 - Path: fast
 - Phase: architecture
 - Branch: fix/99-shared-door-limits
-- PR: none
+- PR: #120
 - Plan approved by user: no
 - Security-sensitive: yes
 - Review rounds: 0
