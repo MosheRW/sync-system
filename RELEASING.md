@@ -312,6 +312,12 @@ then keeps the three checked tarballs and prints their integrity lines.
 `package.json`. The tests run with `CI=true`, so the Redis suites cannot be
 skipped. Keep the three printed `sha512-...` lines.
 
+The build container needs a Docker engine with at least 2 GB of memory and
+nothing else heavy running in it. `pnpm lint` lints one workspace directory at
+a time and peaks at about 0.7 GB of heap (#91). Exit code 137 means the engine
+ran out of memory: stop the other containers or give Docker more memory, and
+run the block again.
+
 `pnpm test` includes the CI workflow check, which accepts the paused state
 of [ADR 0018](docs/decisions/0018-ci-workflow-while-actions-is-blocked.md)
 (the `# CI paused (#54):` marker in `.github/workflows/ci.yml`). While the
