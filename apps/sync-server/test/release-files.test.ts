@@ -1126,7 +1126,8 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
           .filter((line) =>
             /^(BK=|NODES=|\[ "\$\(grep -c|DOCKER_CONFIG="\$HOST_CFG"|RUN=|\[ "\$RUN")/.test(line),
           );
-      expect(checks(pushCode('6. The server image'))).toHaveLength(6);
+      // 6 pre-prompt checks plus the re-check before the build (#145)
+      expect(checks(pushCode('6. The server image'))).toHaveLength(10);
       expect(checks(pushCode('R4. Push the image'))).toEqual(
         checks(pushCode('6. The server image')),
       );
