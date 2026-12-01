@@ -1,17 +1,18 @@
 # State: #145 fix(release): re-check the builder image right before docker buildx build
 - Path: fast
-- Phase: implementation
+- Phase: validation
 - Branch: fix/145-builder-recheck (stacked on #154, base fix/146-148-release-test-tidy)
 - PR: #156 (ready for review, base fix/146-148-release-test-tidy). Stacked on #154, merge bottom-up (#154 first, then #156)
 - Plan approved by user: yes (Gate 2, 2026-12-01; Q1 = Option B)
 - Security-sensitive: yes (credentialed push blocks, #108 builder-pinning controls)
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1 (QA r1: PASS, https://github.com/MosheRW/sync-system/pull/156#issuecomment-7320997300)
+- Last updated by: qa
 ## Model log
 - pm groom: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00) → DONE
 - architect plan: opus (NEXT_MODEL opus) → DONE
 - security plan r1: opus (rule: security always opus) → PASS
 - engineer implement: opus (rule: security-sensitive; plan said opus) → DONE
+- qa review r1: opus (rule: Sonnet quota exhausted; NEXT_MODEL was sonnet) → PASS
 ## Open questions
 - none (Q1 decided at Gate 2: Option B, re-check repeats the NODES= read and single-node assertion plus RUN= read and compare; checks count 10)
 ## Deviations from plan
