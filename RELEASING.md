@@ -520,7 +520,9 @@ Build from a fresh clone of the tag, check it, then push one multi-platform
 build with the same tags to both registries.
 
 Check first (no credential). It deletes an old clone before cloning, so it can
-always be run again:
+always be run again. It runs only with the Phase B `REL` (the release folder
+of `V`) or, with `MODE=dry-run`, the dry run's `mktemp -d` folder; any other
+`REL` stops it before anything is removed:
 
 ```sh
 ( set -euo pipefail
@@ -528,6 +530,12 @@ always be run again:
   [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'set V=X.Y.Z'; exit 1; }
   [[ "$M" =~ ^[0-9a-f]{40}$ ]] || { echo 'set M (step 1)'; exit 1; }
   [ -n "${REL:-}" ] && [ "${IMG:-}" = "$REL/image" ] || { echo 'set REL and IMG (Phase B setup)'; exit 1; }
+  if [ "${MODE:-release}" = dry-run ]; then
+    TD="${TMPDIR:-/tmp}"
+    [ "$(dirname "$REL")" = "${TD%/}" ] && [[ "$(basename "$REL")" == tmp.* ]] || { echo 'MODE=dry-run: REL is not a mktemp -d folder (Dry run (QA))'; exit 1; }
+  else
+    [ "${REL:-}" = "$HOME/sync-release-$V" ] || { echo 'REL is not the release folder of V (Phase B setup)'; exit 1; }
+  fi
   SRC_URL="${SRC_URL:-https://github.com/MosheRW/sync-system.git}"; REF="${REF:-v$V}"
   D="$IMG"; if command -v cygpath >/dev/null; then D="$(cygpath -m "$IMG")"; fi
   rm -rf "$D/src"
@@ -1082,8 +1090,10 @@ export REF="$(git rev-parse --abbrev-ref HEAD)" M="$(git rev-parse HEAD)" MODE=d
    `export SRC_URL="file://$(if command -v cygpath >/dev/null; then cygpath -m "$(pwd)"; else pwd; fi)"`
    first. Git Bash needs the `cygpath -m` form because the block sets
    `MSYS_NO_PATHCONV=1`. The block then clones `$REF`, checks `M`, builds
-   `linux/amd64` with `--load` and checks that `/health` reports `V`. Do not
-   run the push block.
+   `linux/amd64` with `--load` and checks that `/health` reports `V`. It
+   accepts this `REL` only with `MODE=dry-run` and the `TMPDIR` that
+   `mktemp -d` used, so run it in the same terminal as the export lines
+   above. Do not run the push block.
 
 ## Residual risk
 
