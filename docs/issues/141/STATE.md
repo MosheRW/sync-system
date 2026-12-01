@@ -1,17 +1,19 @@
 # State: #141 test(server): apply the workflow policy to every workflow file, not just ci.yml
 - Path: fast
-- Phase: implementation
+- Phase: validation
 - Branch: test/141-workflow-policy-all-files
 - PR: #153
 - Plan approved by user: yes (Gate 2, 2026-12-01)
 - Security-sensitive: yes
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- QA verdict (round 1): PASS (lint, typecheck, server tests green; AC1-AC4 met; no blocking findings)
+- Last updated by: qa
 ## Model log
 - pm grooming: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00) → DONE
 - architect plan: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00) → DONE
 - security plan: opus (rule: always opus) → PASS
 - engineer implement: opus (rule: Sonnet quota exhausted; security-sensitive plan) → DONE
+- qa validate: opus (rule: Sonnet quota exhausted; security-sensitive) → PASS
 ## Open questions
 - none (architect chose enumerate-all, see architecture.md)
 ## Gate 2 decisions (user, 2026-12-01)
