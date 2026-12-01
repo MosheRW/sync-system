@@ -17,6 +17,12 @@ const COUNTDOWN = 60_000;
 /** Past the default disconnect grace (30 s). */
 const GRACE = 31_000;
 
+/**
+ * C15's reply waits: on `STALL_TOLERANT` one step may take the lease wait
+ * (3 s) plus a commit (up to the 2 s command timeout), with margin (#110).
+ */
+const REPLY_WAIT_MS = 8_000;
+
 /** Timers of `kind` this instance claimed (the `timer_claimed` debug log). */
 function claims(ts: TestServer, kind: string): number {
   return ts.logs.records().filter((r) => r.event === 'timer_claimed' && r.kind === kind).length;
@@ -42,10 +48,14 @@ describeRedis('effects across instances over pub/sub (#35 AC17, architecture 12.
   });
 
   /** A group led on `leaderOn` with one member joined on each of `membersOn`. */
-  async function groupAcross(leaderOn: TestServer, membersOn: TestServer[]): Promise<TestGroup> {
+  async function groupAcross(
+    leaderOn: TestServer,
+    membersOn: TestServer[],
+    waitMs = 2_000,
+  ): Promise<TestGroup> {
     const leader = await leaderOn.connectReady();
     leader.send({ type: 'group.create', metadata: { contentId: 'c' }, position: { page: 1 } });
-    const created = await leader.next('group.created');
+    const created = await leader.next('group.created', waitMs);
     const join = codesOf(created.codes);
     const members: TestClient[] = [];
     const memberTokens: string[] = [];
@@ -53,7 +63,7 @@ describeRedis('effects across instances over pub/sub (#35 AC17, architecture 12.
     for (const ts of membersOn) {
       const member = await ts.connectReady();
       member.send({ type: 'group.joinByCode', ...join });
-      const joined = await member.next('group.joined');
+      const joined = await member.next('group.joined', waitMs);
       members.push(member);
       memberTokens.push(joined.token);
       memberIds.push(joined.participantId);
@@ -380,22 +390,25 @@ describeRedis('effects across instances over pub/sub (#35 AC17, architecture 12.
     cluster = await startCluster(STALL_TOLERANT);
     await cluster.converged();
     const [a, b] = cluster.nodes;
-    const group = await groupAcross(a!.ts, [b!.ts]);
+    const group = await groupAcross(a!.ts, [b!.ts], REPLY_WAIT_MS);
     // B's second connection is its subscriber link: stall it only.
     expect(b!.proxy.connections).toBe(2);
     b!.proxy.stallConnection(1);
     expect(await group.members[0]!.closed()).toMatchObject({ code: 1001 });
     expect(b!.ts.logs.find('pubsub_link_lost')).toMatchObject({ cause: 'stalled' });
     // A new link serves again: a member joins on B and gets moves from A.
+    // The replacement link's connect deadline is 10 s (#110).
     await waitUntil(() => {
       const status = b!.ts.server.storage();
       return status.kind === 'redis' && status.state === 'connected';
-    }, 5_000);
+    }, 12_000);
     const again = await b!.ts.connectReady();
     again.send({ type: 'group.resume', token: group.memberTokens[0] });
-    await again.next('group.joined');
+    await again.next('group.joined', REPLY_WAIT_MS);
     group.leader.send({ type: 'position.update', position: { page: 4 } });
-    expect(await again.next('position.updated')).toMatchObject({ position: { page: 4 } });
+    expect(await again.next('position.updated', REPLY_WAIT_MS)).toMatchObject({
+      position: { page: 4 },
+    });
     // Found once and replaced once: the new link stays.
     expect(b!.ts.logs.records().filter((r) => r.event === 'pubsub_link_lost')).toHaveLength(1);
   });

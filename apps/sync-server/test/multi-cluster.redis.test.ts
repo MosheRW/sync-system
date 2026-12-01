@@ -15,8 +15,9 @@ const ROUNDS = 20;
 /** Instance metadata that survives a loss of the group data (as in multi-parking). */
 const KEEP = [':inst:', ':insts', ':ig:', ':seq', ':lock:'];
 /**
- * Every wait of an AC18 take-back round: one step can take the lease wait
- * (3 s) plus a commit (up to the 2 s command timeout), with margin (#110).
+ * Every wait of an AC18 take-back round, and create-if-absent's
+ * `group.created` reply: one step can take the lease wait (3 s) plus a
+ * commit (up to the 2 s command timeout), with margin (#110).
  */
 const RACE_WAIT_MS = 8_000;
 
@@ -363,7 +364,7 @@ describeRedis(
       for (let round = 0; round < ROUNDS; round++) {
         const leader = await a!.ts.connectReady();
         leader.send({ type: 'group.create', metadata: { contentId: 'c' } });
-        const created = await leader.next('group.created');
+        const created = await leader.next('group.created', RACE_WAIT_MS);
         groups.push({
           groupId: created.groupId,
           token: created.token,
