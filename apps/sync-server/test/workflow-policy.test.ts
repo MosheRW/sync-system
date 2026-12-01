@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { PAUSE_MARKER, workflowPolicyViolations } from './helpers/workflow-policy.js';
 
 // The ci.yml policy of ADR 0026 (#56): every bypass form of L1 (triggers)
-// and L2 (token scopes), and the fixtures of security.md C8.
+// and L2 (token scopes), and the fixtures of security.md C8. The secrets
+// context fixtures (C9) are from #134 and its security.md R1-R4.
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const real = readFileSync(join(repoRoot, '.github/workflows/ci.yml'), 'utf8');
@@ -48,10 +49,23 @@ permissions:
 
 ${JOBS}`;
 
+/** The only step of JOBS, replaced by the step fixtures. */
+const STEP = '      - run: echo ok\n';
+
 /** `base` with exactly one change; throws if `from` isn't in it. */
 function variant(base: string, from: string, to: string): string {
   if (!base.includes(from)) throw new Error(`fixture: '${from}' not found`);
   return base.replace(from, to);
+}
+
+/** `base` with its only step replaced by `      - <line>`. */
+function step(base: string, line: string): string {
+  return variant(base, STEP, `      - ${line}\n`);
+}
+
+/** `base` with `env: X: <value>` added to its only step. */
+function stepEnv(base: string, value: string): string {
+  return variant(base, STEP, `${STEP}        env:\n          X: ${value}\n`);
 }
 
 /** The real file with CI resumed: marker comment gone, both triggers back. */
@@ -97,6 +111,18 @@ describe('ci.yml policy: passing workflows', () => {
     ],
     ['CRLF line endings, paused (A3)', PAUSED.replace(/\n/g, '\r\n')],
     ['CRLF line endings, active (A3)', ACTIVE.replace(/\n/g, '\r\n')],
+    ['paused, secrets path outside an expression', step(PAUSED, 'run: cat /run/secrets/x')],
+    ['active, secrets path outside an expression', step(ACTIVE, 'run: cat /run/secrets/x')],
+    ['github.ref expression', step(PAUSED, 'run: echo ${{ github.ref }}')],
+    ['env.my_secrets_dir expression', step(PAUSED, 'run: ls ${{ env.my_secrets_dir }}')],
+    [
+      'steps.secrets-check expression',
+      step(PAUSED, 'run: echo ${{ steps.secrets-check.outputs.x }}'),
+    ],
+    [
+      'if without the secrets context',
+      variant(PAUSED, STEP, "      - if: github.ref == 'refs/heads/main'\n        run: echo ok\n"),
+    ],
   ])('passes the %s', (_name, workflow) => {
     expect(workflowPolicyViolations(workflow)).toEqual([]);
   });
@@ -347,6 +373,90 @@ const stateBypasses: Bypass[] = [
   ],
 ];
 
+/** C9 (#134): every form of the secrets context in an expression. */
+const secretsBypasses: Bypass[] = [
+  ['bracket form, single quotes', stepEnv(ACTIVE, "${{ secrets['TOKEN'] }}"), 'secrets'],
+  ['bracket form, double quotes', stepEnv(ACTIVE, '${{ secrets["TOKEN"] }}'), 'secrets'],
+  ['bracket form with spaces', stepEnv(PAUSED, '${{ secrets [ "TOKEN" ] }}'), 'secrets'],
+  ['whole context, toJSON', step(ACTIVE, "run: echo '${{ toJSON(secrets) }}'"), 'secrets'],
+  [
+    'fromJSON(toJSON(secrets))',
+    step(ACTIVE, 'run: echo ${{ fromJSON(toJSON(secrets)).TOKEN }}'),
+    'secrets',
+  ],
+  ['format argument', step(PAUSED, "run: echo ${{ format('{0}', secrets) }}"), 'secrets'],
+  ['upper case', step(ACTIVE, 'run: echo ${{ SECRETS.TOKEN }}'), 'secrets'],
+  ['title case', step(ACTIVE, 'run: echo ${{ Secrets.TOKEN }}'), 'secrets'],
+  ['dot form', step(ACTIVE, 'run: echo ${{ secrets.TOKEN }}'), 'secrets'],
+  [
+    'escaped secrets in a double-quoted scalar',
+    step(ACTIVE, `run: "echo \${{ ${BS}x73ecrets.TOKEN }}"`),
+    'secrets',
+  ],
+  [
+    'escaped long s (U+017F) in a double-quoted scalar (R3)',
+    step(ACTIVE, `run: "echo \${{ ${BS}u017Fecrets.X }}"`),
+    'secrets',
+  ],
+  [
+    'literal block, reference on its second line',
+    step(ACTIVE, 'run: |\n          echo ok\n          echo ${{ secrets.X }}'),
+    'secrets',
+  ],
+  [
+    'expression in a key',
+    variant(ACTIVE, STEP, `${STEP}        env:\n          "\${{ secrets.X }}": y\n`),
+    'secrets',
+  ],
+  [
+    'step-level if without ${{ }}',
+    variant(ACTIVE, STEP, "      - if: secrets.TOKEN != ''\n        run: echo ok\n"),
+    'secrets',
+  ],
+  [
+    'job-level if without ${{ }} (R2)',
+    variant(ACTIVE, '    runs-on:', "    if: secrets.X != ''\n    runs-on:"),
+    'secrets',
+  ],
+  [
+    'if key in another case (R2)',
+    variant(ACTIVE, STEP, "      - If: secrets.TOKEN != ''\n        run: echo ok\n"),
+    'secrets',
+  ],
+  [
+    'if with ${{ }}',
+    variant(ACTIVE, STEP, "      - if: ${{ toJSON(secrets) != '{}' }}\n        run: echo ok\n"),
+    'secrets',
+  ],
+  [
+    'if that is a collection (R2)',
+    variant(ACTIVE, '    runs-on:', '    if: [x]\n    runs-on:'),
+    'if',
+  ],
+  [
+    'early }} in a string literal',
+    step(ACTIVE, "run: echo ${{ format('}}', secrets) }}"),
+    'secrets',
+  ],
+  [
+    'secrets between an early }} and a quoted ${{ (R1)',
+    step(ACTIVE, "run: echo ${{ contains('}}', 'x') || toJSON(secrets) || '${{' }}"),
+    'secrets',
+  ],
+  [
+    'quoted ${{ before secrets (R1)',
+    step(ACTIVE, "run: echo ${{ format('${{', secrets) }}"),
+    'secrets',
+  ],
+  [
+    'second expression in a scalar (R1)',
+    step(ACTIVE, 'run: echo ${{ github.ref }} ${{ toJSON(secrets) }}'),
+    'secrets',
+  ],
+  ['unterminated, with secrets', step(ACTIVE, 'run: echo ${{ secrets.X'), 'secrets'],
+  ['unterminated, without secrets', step(ACTIVE, 'run: echo ${{ github.ref'), 'expression'],
+];
+
 describe('ci.yml policy: every bypass is a violation', () => {
   it('builds the escaped-key fixtures with a real backslash (M2)', () => {
     expect(BS.charCodeAt(0)).toBe(92);
@@ -355,6 +465,9 @@ describe('ci.yml policy: every bypass is a violation', () => {
     );
     expect(escaped).toHaveLength(2);
     for (const [, fixture] of escaped) expect(fixture).toContain(BS);
+    const escapedSecrets = secretsBypasses.filter(([name]) => name.startsWith('escaped'));
+    expect(escapedSecrets).toHaveLength(2);
+    for (const [, fixture] of escapedSecrets) expect(fixture).toContain(BS);
   });
 
   it.each([
@@ -362,6 +475,7 @@ describe('ci.yml policy: every bypass is a violation', () => {
     ...permissionBypasses.map(([n, f, w]): Bypass => [`L2 ${n}`, f, w]),
     ...ambiguityBypasses.map(([n, f, w]): Bypass => [`ambiguity ${n}`, f, w]),
     ...stateBypasses.map(([n, f, w]): Bypass => [`ADR 0018 ${n}`, f, w]),
+    ...secretsBypasses.map(([n, f, w]): Bypass => [`C9 ${n}`, f, w]),
   ])('%s', (_name, fixture, word) => {
     const violations = workflowPolicyViolations(fixture);
     expect(violations.length, 'at least one violation').toBeGreaterThan(0);
@@ -370,4 +484,21 @@ describe('ci.yml policy: every bypass is a violation', () => {
       `a message names '${word}': ${JSON.stringify(violations)}`,
     ).toBe(true);
   });
+});
+
+describe('ci.yml policy: the secrets scan stays linear (R4)', () => {
+  it.each([
+    ['repeated ${{ with secrets-like words', `run: echo ${'${{ secretz '.repeat(10_000)}`],
+    ['repeated ${{ and no }}', `run: echo ${'${{ '.repeat(25_000)}`],
+  ])(
+    'scans %s quickly',
+    (_name, line) => {
+      const fixture = step(ACTIVE, line);
+      expect(fixture.length).toBeGreaterThan(100_000);
+      const violations = workflowPolicyViolations(fixture);
+      expect(violations.some((message) => message.startsWith('expression:'))).toBe(true);
+      expect(violations.some((message) => message.startsWith('secrets:'))).toBe(false);
+    },
+    5_000,
+  );
 });
