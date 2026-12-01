@@ -646,11 +646,14 @@ Docker Hub login your host config already has; no new credential, since
 the logins have not happened yet), and stops unless
 `buildx_buildkit_sync-release0` runs exactly the pinned reference; each
 stop tells you to run `docker buildx rm sync-release` and create the
-pinned builder again. So the pinned BuildKit, and no other builder,
-receives the registry logins and pushes the image. The default builder
-(Docker Desktop's `docker` driver) uses the BuildKit built into Docker
-itself, which is updated with Docker, not by this pin; the push never uses
-it.
+pinned builder again. Right before `docker buildx build`, after the
+logins, it checks the builder again the same way, without bootstrapping
+it, because the logins reach BuildKit only with the build; if it stops
+there, the `trap` has logged out, and you revoke both tokens. So the
+pinned BuildKit, and no other builder, receives the registry logins and
+pushes the image. The default builder (Docker Desktop's `docker`
+driver) uses the BuildKit built into Docker itself, which is updated
+with Docker, not by this pin; the push never uses it.
 
 Create the builder and run the push block with the same current Docker
 context (`docker context show` prints it): the block's `docker inspect`
@@ -732,6 +735,11 @@ run on every exit:
   read -rs -p 'Docker Hub token: ' T; echo
   printf '%s' "$T" | docker login docker.io -u moshewin --password-stdin
   unset T
+  # the logins reach BuildKit only with the build: check the builder again right before it
+  NODES="$(DOCKER_CONFIG="$HOST_CFG" docker buildx inspect sync-release | tr -d '\r')" || NODES=''
+  [ "$(grep -c '^Endpoint:' <<<"$NODES")" = 1 ] && grep -Eq '^Driver: +docker-container$' <<<"$NODES" && grep -Eq '^Name: +sync-release0$' <<<"$NODES" || { echo 'sync-release is not one docker-container node sync-release0: run docker buildx rm sync-release and create the pinned builder again (step 6)'; exit 1; }
+  RUN="$(DOCKER_CONFIG="$HOST_CFG" docker inspect --type container -f '{{.Config.Image}}' buildx_buildkit_sync-release0 | tr -d '\r')" || RUN=''
+  [ "$RUN" = "$BK" ] || { echo "sync-release runs [$RUN], not the pinned BuildKit: run docker buildx rm sync-release and create the pinned builder again (step 6)"; exit 1; }
   docker buildx build --builder sync-release --platform linux/amd64,linux/arm64 --push \
     -f "$D/src/apps/sync-server/Dockerfile" \
     --label "org.opencontainers.image.version=$V" --label "org.opencontainers.image.revision=$M" \
@@ -1016,9 +1024,10 @@ Then push. The block refuses to run unless R3 passed for `RM` on this clone
 (`$IMG/checked`), and checks the clone's commit and clean tree again before
 the first login. Before the first token prompt it checks the
 `sync-release` builder as step 6 does (one `docker-container` node
-running the pinned BuildKit) and stops otherwise. The logins use a temporary `DOCKER_CONFIG`, and the `trap`
-is set before the first login so both logouts and the removal of the
-config run on every exit:
+running the pinned BuildKit) and stops otherwise, and checks it again
+right before `docker buildx build`. The logins use a temporary
+`DOCKER_CONFIG`, and the `trap` is set before the first login so both
+logouts and the removal of the config run on every exit:
 
 ```sh
 ( set -euo pipefail
@@ -1056,6 +1065,11 @@ config run on every exit:
   read -rs -p 'Docker Hub token: ' T; echo
   printf '%s' "$T" | docker login docker.io -u moshewin --password-stdin
   unset T
+  # the logins reach BuildKit only with the build: check the builder again right before it
+  NODES="$(DOCKER_CONFIG="$HOST_CFG" docker buildx inspect sync-release | tr -d '\r')" || NODES=''
+  [ "$(grep -c '^Endpoint:' <<<"$NODES")" = 1 ] && grep -Eq '^Driver: +docker-container$' <<<"$NODES" && grep -Eq '^Name: +sync-release0$' <<<"$NODES" || { echo 'sync-release is not one docker-container node sync-release0: run docker buildx rm sync-release and create the pinned builder again (step 6)'; exit 1; }
+  RUN="$(DOCKER_CONFIG="$HOST_CFG" docker inspect --type container -f '{{.Config.Image}}' buildx_buildkit_sync-release0 | tr -d '\r')" || RUN=''
+  [ "$RUN" = "$BK" ] || { echo "sync-release runs [$RUN], not the pinned BuildKit: run docker buildx rm sync-release and create the pinned builder again (step 6)"; exit 1; }
   docker buildx build --builder sync-release --platform linux/amd64,linux/arm64 --push \
     -f "$D/src/apps/reader/Dockerfile" \
     --label "org.opencontainers.image.version=$RV" --label "org.opencontainers.image.revision=$RM" \
