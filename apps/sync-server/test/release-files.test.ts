@@ -1410,6 +1410,15 @@ describe('RELEASING.md reader image release (#77, ADR 0023, security.md controls
     expect(pushBlock).toContain('(#6-the-server-image-on-the-host)');
   });
 
+  it('counts ignored files in the R3/R4 clone checks, like step 6 (#146)', () => {
+    for (const [name, block] of [
+      ['R3', checkBlock],
+      ['R4', pushBlock],
+    ] as const) {
+      expect(block, name).not.toMatch(/git -C "\$D\/src" status --porcelain\)/);
+    }
+  });
+
   it('creates the GHCR token with write:packages only and checks its scopes (control 7, M2)', () => {
     expect(pushBlock).toContain('https://github.com/settings/tokens/new?scopes=write:packages');
     expect(pushBlock).toMatch(/if `repo` is ticked,\s+untick it/);
