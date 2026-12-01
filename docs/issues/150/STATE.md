@@ -10,7 +10,7 @@
 ## Model log
 - pm grooming: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00) → DONE
 - architect plan: opus (default) → DONE
-- engineer implement: opus (architect Implementer model; Sonnet unavailable) → in progress
+- engineer implement: opus (architect Implementer model; Sonnet unavailable) → DONE
 ## Open questions
 - Q1. If a test only passes with windows beyond `STALL_TOLERANT`, is a per-test override acceptable, or should it go back to the user? (Default: ask at Gate 2.) Architect recommendation: no per-test override in this PR (none needed, 60/60 under load); a later stress failure on STALL_TOLERANT goes back to the user as BLOCKED. Answered at Gate 2 (2026-12-01): A, no per-test override.
 ## Architect evidence (2026-12-01)
@@ -18,5 +18,12 @@
 - Quiet N=5: 10/10 every run. Baseline stress N=3 (unchanged file): 8 of the listed tests failed, 15 failures in total (9 executions per test); lock/removal 0/9.
 - Lagging link: injections show the stall probe (~630 ms) or the self-fence (~1250 ms) closing with 1001 before the 1 s barrier on FAST timings; on STALL_TOLERANT the barrier always wins. No product bug.
 - Candidate (all tests on STALL_TOLERANT) N=3: 60/60 fg executions pass.
+## Engineer verification (2026-12-01)
+- Quiet gate (CPU < 35 % over 30 s, no other session's vitest/pnpm test/lint/typecheck by process command line and parent chain) before every run; marker file present while running; Redis `redis-load-150` at `SYNC_TEST_REDIS_URL=redis://127.0.0.1:6390`. A watcher sampled other sessions' processes every 10 s during each run.
+- Quiet, N = 10 (CPU before 12/14/9/7/11/5/13/15/34/13 %): `Tests 10 passed (10)` in 10/10.
+- Stress (L2 shape), N = 5 (CPU before 15/16/7/21/22 %): every multi-delivery test passed in 15/15 executions (fg-a, fg-b, bg x 5); reader 1101/1101 every time. Other files failed in bg (stall-episode markers, #152's scope): it. 1 and 4 redis-privacy AC25 (1001 while waiting for group.joined); it. 2 lease-lock "renews while held" and multi-sweep C12 (1001); it. 3 none; it. 5 multi-liveness AC4 (`Redis connection failed (REDIS_URL)`). multi-cluster AC22/AC25 did not fail. The fg/bg runs carried an uncommitted `afterEach` failure dump (reverted after); it never fired.
+- Discarded runs: before the watcher excluded this session's own `npx`/relative-path `vitest` processes, 5 completed quiet runs (all 10/10) were discarded as unverifiable and 2 were aborted; one of them overlapped a leftover runner of this session. Quiet run 7 overlapped another session's `pnpm lint` (eslint) and was discarded (10/10) and rerun. No stress iteration or full test run was discarded.
+- AC6/AC7: `git diff main... -- apps` changes only `startCluster` options and comments (0 changed lines with `expect`, `.skip`, `.todo`, `.only`). AC8: `STALL_TOLERANT` doc comment lists all of multi-delivery; no other file defines stall-tolerant timings.
+- AC9: `pnpm lint`, `pnpm typecheck`, `pnpm build` pass; `pnpm test` (quiet gate, CPU 7 %) passes: protocol 215, sync-server 2481 (+4 skipped), client 581, react 227, reader 1101.
 ## Deviations from plan
-- none
+- Verification only: the failure dump `afterEach` was applied uncommitted to the real multi-delivery file (all four slots) instead of a separate scratch copy in the foreground slots, so the background run also carried it; reverted after the stress bar. Runs used each package's own `node_modules/vitest/vitest.mjs` (what `npx vitest` resolves to) by absolute path, so the quiet watcher could tell this session's processes from others'.
