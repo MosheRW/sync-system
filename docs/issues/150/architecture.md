@@ -253,3 +253,146 @@ exactly (not the local Redis 3.0).
    evidence and the stress results).
 
 No project docs chunk: `Docs impact: none`.
+
+## Revision 1 (2026-12-01): after QA round 1 FAIL on the stress bar
+
+QA round 1 (head `83651f8`): the nine spec tests 15/15, but **C15** (`a
+stalled subscriber link is found by its probe and replaced (C15, F20)`, on
+`STALL_TOLERANT` since #110) failed 2/15. Both failures were in iteration 4,
+in fg-a and fg-b at the same time: `expected position.updated, got
+{"type":"leader.offline","cause":"disconnected",...}` at
+`multi-delivery.redis.test.ts:420`, after the member resumed on B. The failing
+runs took 11.1 s and 11.9 s; every passing C15 took 3.8-5.1 s. The same
+iteration's background run failed four other files (door-budget x2, outage
+Q-B5, outage AC26: 1001 and `StorageStartError`). In iteration 3,
+multi-liveness AC3/S4 failed in the background with the identical `expected
+position.updated, got leader.offline (disconnected)` message.
+
+### Runs (quiet gate, marker, foreign-process watcher every 10 s)
+
+All runs used the engineer's `lib.sh` gate (CPU below 35 % over 30 s, no
+other session's vitest/pnpm/eslint/tsc by command line and parent chain),
+vitest by absolute path, `SYNC_TEST_REDIS_URL=redis://127.0.0.1:6390`.
+**Discarded runs: none** (the watcher saw no foreign process in any run).
+Scratch files (`test/zz150-*`) were uncommitted and deleted.
+
+1. **Diagnostic stress, L2 shape, N = 5** (CPU before 11/8/7/7/6 %). The
+   foreground slots ran a copy of the file with an `afterEach` failure dump
+   (both nodes' events, the leader's close code, the clients' last frames,
+   and whether B's command link had been replaced before the stall) and
+   **C15 repeated 5 times**. Results:
+   - C15: **50/50 passed** (not reproduced).
+   - Latency assertions failed (an `expect`, no close): in-order moves
+     `expected 1038 to be less than 1000` (it. 2 fg-a) and `1365` (it. 4,
+     the background run of the real file); 12.18 join `1078` and `1215`
+     (it. 5, fg-a and fg-b). The dump for 12.18 shows no close, fence,
+     resync or storage event on either node: one join took about 1 050 ms
+     (handshake to `group_joined`). That is a pure scheduling stall.
+   - Other files in the background: multi-liveness AC4
+     (`StorageStartError`), instance liveness TTL, multi-approvals AC24,
+     multi-cluster AC18 create-if-absent, multi-sweep C13 (stall-episode
+     markers, #152).
+2. **Injection: process-wide 1.5 s / 2.5 s busy-wait after the leader's
+   move**, 3 runs: 6/6 pass. The commit had already completed (local Redis),
+   and 2.5 s is under the 3 s self-fence.
+3. **Injection: Redis stops answering for A only** (`a.proxy.stall()` for
+   1.5 s or 2.5 s, then `restore()`), right after the leader's move, 4 runs.
+   The proxy's stall drops bytes, so a command in flight is never answered
+   and always hits the 2 s command timeout. When the move's commit was in
+   flight (the 1.5 s case, 4/4 runs), the result was the **exact QA
+   signature**:
+
+   | t (ms, from the subscriber stall) | Node | Event                                                                    |
+   | --------------------------------- | ---- | ------------------------------------------------------------------------ |
+   | +2 476                            | B    | `pubsub_link_lost:stalled`, `pubsub_resync:1` (C15's own step)           |
+   | +2 499                            | B    | `group_resumed` (the member is back)                                     |
+   | +2 502                            | A    | (Redis silent for A; the leader's move is committing)                    |
+   | +4 524                            | A    | `timer_poll_failed`, `orphan_sweep_failed`, `storage_unavailable_closed` |
+   | +4 533                            | A    | `group_frozen`, `group_paused:offline`                                   |
+
+   The leader's socket was closed `1001 temporarily unavailable`, and the
+   member on B received `leader.offline (disconnected, graceMs 30000)` in
+   place of `position.updated`. The 2.5 s case passed 4/4: its dump (one run)
+   shows the move acked 4 ms before the stall began, so nothing was in
+   flight; A's leader was closed later, after the assertion.
+
+### Root cause: load beyond `STALL_TOLERANT`, not a product bug
+
+- If A's Redis replies stall for 2 s or more while the leader's move commits,
+  the commit hits `STALL_TOLERANT`'s 2 s command timeout (the production
+  value). The leader's session is then closed with 1001
+  (`storage_unavailable_closed`; ADR 0014: fail fast, no offline queue). The
+  leader's disconnect runs with the usual rules (`group_frozen`, a pause with
+  the 30 s grace), and members elsewhere are told `leader.offline`. Every
+  step is designed behaviour. QA's failing runs lasted about 7 s longer than
+  normal, failed in two separate processes at once, and coincided with
+  failures in four other files. All three point to a machine-wide stall of
+  several seconds, beyond what `STALL_TOLERANT` is built for ("a load stall
+  of up to ~2 s").
+- **`stallConnection(1)` (spec note): ruled out for QA's failure.** If B's
+  command link had been replaced before the stall, index 1 would be B's new
+  command link. B would then report `redis_unreachable`/`storage_*`, and the
+  `pubsub_link_lost` `cause: 'stalled'` expectation (before line 420) would
+  fail first. QA's runs got past it. In all 50 diagnostic executions, B's
+  command link had not been replaced before the stall (0
+  `redis_unreachable` events).
+- **New finding: the two latency assertions** (`worst < 1000` in in-order
+  moves and 12.18) fail under saturation with no close at all (2 of 15
+  executions of each here, with a heavier foreground: 14 tests per file).
+  They passed 15/15 in the engineer's and QA's runs and 6/6 in the original
+  candidate run. This is the residual risk already listed under "Risks". No
+  timing option can fix it: it is the machine, not a window.
+
+No few-line test-side fix fits the approved plan. The C15 failure needs
+either a window beyond `STALL_TOLERANT` (excluded by Q1 = A) or a test that
+re-resumes a leader closed by its own instance (a retry that hides the
+designed close and weakens what C15 observes). The latency failures could
+only be "fixed" by raising the 1 s bounds, which is the 12.18 requirement
+itself (AC6). So this goes back to the user.
+
+### Options (user decision)
+
+- **A. Accept as residual load flakes; replace the strict 15/15 stress bar
+  with a classification bar (as #110's 4R). No code change.** Recommended.
+  - Count bar, the spec's load: full `apps/sync-server` and full
+    `apps/reader` `vitest run` in parallel, N = 5. All ten multi-delivery
+    tests pass 5/5.
+  - Classification bar, the L2 shape, N = 5, with an uncommitted failure
+    dump. An in-scope failure is allowed only if it is one of the following,
+    and only in an iteration whose background run also failed other Redis
+    files (stall-episode marker):
+    1. a close or start-up error (`socket closed (1001 ...)`,
+       `StorageStartError`, `StorageUnavailableError`,
+       `Redis connection failed`);
+    2. C15's `leader.offline (disconnected)`, with A's dump showing
+       `storage_unavailable_closed` or a fence before it;
+    3. a latency overshoot (`worst < 1000`), with no close, fence or resync
+       event in the dump.
+
+    Anything else (any other `expect` failure, or a `timed out waiting` with
+    every socket open and no such event) is `BLOCKED`.
+
+  - QA round 1 already fits these classes (two C15 failures with the exact
+    signature, in a stall-episode iteration), but it ran without a dump. QA
+    round 2 reruns L2 N = 5 with the dump to confirm.
+
+- **B. Same as A, plus a follow-up** for the latency assertions (whether
+  12.7/12.18's 1 s should be measured under concurrent load at all, or only
+  in a quiet run). Can be folded into #152's scope rather than a new issue.
+- **C. Per-test override beyond `STALL_TOLERANT` for C15** (e.g. a 4 s
+  command timeout). Contradicts Q1 = A, and it doesn't help the latency
+  assertions. Not recommended.
+- **D. Raise the latency bounds (e.g. to 2 s).** Weakens the 12.18
+  requirement (AC6). Not recommended.
+
+### If A (or B) is chosen
+
+- No code chunk: the PR's code stays as it is (chunks 1-3 done).
+- QA round 2: quiet N = 10 (bar unchanged), the count bar, and the
+  classification bar with the dump (QA's `all.sh` plus the dump `afterEach`
+  used here: when `ctx.task.result.state === 'fail'`, write every node's
+  `ts.logs.records()` events (`event`, `cause`, time) and the leader's
+  `isClosed`/`closed()`; delete after). Same quiet-machine rule as the test
+  plan.
+- STATE.md records the user's choice; the PR body's Verification section
+  states the bar used.
