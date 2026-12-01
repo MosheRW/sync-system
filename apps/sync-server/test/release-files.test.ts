@@ -1,7 +1,18 @@
 // Release files (#37): license, package metadata, the publishable set and the
-// release procedure's load-bearing lines. Reads the repo, starts nothing.
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+// release procedure's load-bearing lines. Reads the repo, starts nothing,
+// except one test (#122, not on Windows) that runs step 6's guard lines in
+// bash against folders in one fresh temp folder, removed afterwards.
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -641,6 +652,168 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
       expectStrictVersion(versionRegex(cleanup[version]));
       // T4: the old glob, where * also matched /, is gone from the whole doc
       expect(doc).not.toContain('sync-release-[0-9]*');
+    });
+
+    describe('step 6 REL and symlink guards (#122, security.md C1-C6)', () => {
+      const oldGuard =
+        '[ -n "${REL:-}" ] && [ "${IMG:-}" = "$REL/image" ] || { echo \'set REL and IMG (Phase B setup)\'; exit 1; }';
+      const dryRunIf = 'if [ "${MODE:-release}" = dry-run ]; then';
+      const tmpDir = 'TD="${TMPDIR:-/tmp}"';
+      const dryRunLine =
+        '[ "$(dirname "$REL")" = "${TD%/}" ] && [[ "$(basename "$REL")" == tmp.* ]] || { echo \'MODE=dry-run: REL is not a mktemp -d folder (Dry run (QA))\'; exit 1; }';
+      // byte-identical to step 8's folder guard (#90 control 3)
+      const folderGuard =
+        '[ "${REL:-}" = "$HOME/sync-release-$V" ] || { echo \'REL is not the release folder of V (Phase B setup)\'; exit 1; }';
+      const symlinkGuard =
+        '[ -d "$REL" ] && [ ! -L "$REL" ] && [ ! -L "$IMG" ] || { echo \'REL is not a folder, or REL or IMG is a symlink (Phase B setup)\'; exit 1; }';
+      const sixth = step('6. The server image');
+      const all = blocks(sixth);
+      const check = all.find((lines) => at(lines, 'rm -rf "$D/src"') > -1) ?? [];
+      const push = all.find((lines) => lines.some((line) => line.includes(' --push'))) ?? [];
+      /** Index of the first line at or after `from` whose trimmed text is `text` (-1 if none). */
+      const exact = (lines: string[], text: string, from = 0): number => {
+        const i = lines.slice(from).findIndex((line) => line.trim() === text);
+        return i === -1 ? -1 : from + i;
+      };
+
+      it('accepts only the release folder of V, or a dry-run mktemp folder, before rm -rf (AC1, AC3, AC4)', () => {
+        expect(check.length, 'check block').toBeGreaterThan(0);
+        expect(exact(step('8. After the release').split(/\r?\n/), folderGuard)).toBeGreaterThan(-1);
+        const guard = exact(check, oldGuard);
+        const ifAt = exact(check, dryRunIf);
+        const td = exact(check, tmpDir);
+        const dry = exact(check, dryRunLine);
+        const otherwise = exact(check, 'else', ifAt);
+        const folder = exact(check, folderGuard);
+        const fi = exact(check, 'fi', ifAt);
+        const d = at(check, 'D="$IMG"');
+        const remove = at(check, 'rm -rf "$D/src"');
+        expect(guard, oldGuard).toBeGreaterThan(-1);
+        expect(ifAt, dryRunIf).toBeGreaterThan(guard);
+        expect(td, tmpDir).toBe(ifAt + 1);
+        expect(dry, dryRunLine).toBe(td + 1);
+        expect(otherwise, 'else').toBe(dry + 1);
+        expect(folder, folderGuard).toBe(otherwise + 1);
+        expect(fi, 'fi').toBe(folder + 1);
+        expect(fi, 'fi before D="$IMG"').toBeLessThan(d);
+        expect(d).toBeLessThan(remove);
+        expectInSubshell(
+          check,
+          [oldGuard, dryRunIf, tmpDir, dryRunLine, folderGuard],
+          'rm -rf "$D/src"',
+        );
+      });
+
+      it('refuses a missing or symlinked REL or IMG in the check block before rm -rf (AC2, AC4)', () => {
+        const fi = exact(check, 'fi', exact(check, dryRunIf));
+        const link = exact(check, symlinkGuard);
+        expect(link, symlinkGuard).toBe(fi + 1);
+        expect(link, 'before D="$IMG"').toBeLessThan(at(check, 'D="$IMG"'));
+        expect(link, 'before rm -rf "$D/src"').toBeLessThan(at(check, 'rm -rf "$D/src"'));
+        expectInSubshell(check, [symlinkGuard], 'rm -rf "$D/src"');
+      });
+
+      it('guards REL and symlinks in the push block, with no dry-run branch (Q1 A, C5)', () => {
+        expect(push.length, 'push block').toBeGreaterThan(0);
+        const guard = exact(push, oldGuard);
+        const folder = exact(push, folderGuard);
+        const link = exact(push, symlinkGuard);
+        const firstGit = push.findIndex((line) => line.includes('git -C "$D/src"'));
+        expect(guard, oldGuard).toBeGreaterThan(-1);
+        expect(folder, folderGuard).toBe(guard + 1);
+        expect(link, symlinkGuard).toBe(folder + 1);
+        expect(link, 'before D="$IMG"').toBeLessThan(at(push, 'D="$IMG"'));
+        expect(firstGit, 'git -C "$D/src"').toBeGreaterThan(link);
+        expectInSubshell(push, [oldGuard, folderGuard, symlinkGuard], 'D="$IMG"');
+        const code = push.join('\n');
+        expect(code).not.toContain('dry-run');
+        expect(code).not.toContain('MODE');
+        expect(sixth.split(symlinkGuard).length - 1, symlinkGuard).toBe(2);
+      });
+
+      // vitest on Windows may pick WSL's bash; there the same cases are run by hand in Git Bash
+      it.skipIf(process.platform === 'win32')(
+        'runs the check block guard: Phase B and dry run pass, others stop (AC1-AC3, C6)',
+        () => {
+          // C6: both slice ends found before anything runs, and nothing in it can act
+          const start = at(check, '[[ "$V" =~');
+          const end = at(check, 'SRC_URL=');
+          expect(start, '[[ "$V" =~').toBeGreaterThanOrEqual(0);
+          expect(end, 'SRC_URL=').toBeGreaterThan(start);
+          const slice = check.slice(start, end).join('\n');
+          for (const banned of ['rm ', 'git ', 'docker', 'mkdir', 'curl']) {
+            expect(slice, banned).not.toContain(banned);
+          }
+          const script = `( set -euo pipefail\n${slice}\n  echo GUARD-OK\n)`;
+          const root = mkdtempSync(join(tmpdir(), 'release-guard-122-'));
+          try {
+            const home = join(root, 'home');
+            const tmp = join(root, 't');
+            const elsewhere = join(root, 'elsewhere');
+            for (const dir of [home, tmp, elsewhere]) mkdirSync(dir);
+            // Phase B release folders; V picks the case
+            mkdirSync(join(home, 'sync-release-1.0.0'));
+            symlinkSync(elsewhere, join(home, 'sync-release-1.0.1'));
+            mkdirSync(join(home, 'sync-release-1.0.2'));
+            symlinkSync(elsewhere, join(home, 'sync-release-1.0.2', 'image'));
+            // the dry run's mktemp -d folders, directly under TMPDIR
+            const dry = mkdtempSync(join(tmp, 'tmp.'));
+            const dryLinked = mkdtempSync(join(tmp, 'tmp.'));
+            symlinkSync(elsewhere, join(dryLinked, 'image'));
+            const run = (
+              v: string,
+              rel: string,
+              mode?: string,
+            ): { status: number | null; out: string } => {
+              // explicit env: nothing (MODE, REL, IMG, SRC_URL, REF) leaks in from the developer's shell
+              const env: Record<string, string> = {
+                PATH: process.env.PATH ?? '/usr/bin:/bin',
+                HOME: home,
+                TMPDIR: tmp,
+                V: v,
+                M: 'a'.repeat(40),
+                REL: rel,
+                IMG: `${rel}/image`,
+              };
+              if (mode !== undefined) env.MODE = mode;
+              const result = spawnSync('bash', ['-c', script], { env, encoding: 'utf8' });
+              return { status: result.status, out: `${result.stdout}${result.stderr}` };
+            };
+            const ok = (v: string, rel: string, mode?: string): void => {
+              const r = run(v, rel, mode);
+              expect(r.out, `${v} ${rel} ${mode ?? ''}`).toContain('GUARD-OK');
+              expect(r.status).toBe(0);
+            };
+            const refused = (v: string, rel: string, mode?: string): void => {
+              const r = run(v, rel, mode);
+              expect(r.out, `${v} ${rel} ${mode ?? ''}`).not.toContain('GUARD-OK');
+              expect(r.status).not.toBe(0);
+            };
+            // AC3: the Phase B setup (MODE unset, or left over from step 2 or R2) and the dry run pass
+            ok('1.0.0', join(home, 'sync-release-1.0.0'));
+            ok('1.0.0', join(home, 'sync-release-1.0.0'), 'release');
+            ok('1.0.0', join(home, 'sync-release-1.0.0'), 'check');
+            ok('1.0.0', dry, 'dry-run');
+            ok('1.0.0', `${dry}/`, 'dry-run');
+            // AC1: a hand-set REL, with or without MODE=dry-run (Q2 B)
+            refused('1.0.0', home);
+            refused('1.0.0', home, 'dry-run');
+            refused('1.0.0', join(home, 'sync-release-1.0.0'), 'dry-run');
+            refused('1.0.0', `${dry}/..`, 'dry-run');
+            refused('1.0.0', elsewhere, 'dry-run');
+            refused('1.0.0', dry);
+            refused('1.0.0', dry, 'check');
+            refused('1.0.0', dry, 'DRY-RUN');
+            // AC2: a symlinked REL or IMG, and a REL that does not exist
+            refused('1.0.1', join(home, 'sync-release-1.0.1'));
+            refused('1.0.2', join(home, 'sync-release-1.0.2'));
+            refused('1.0.0', dryLinked, 'dry-run');
+            refused('1.0.3', join(home, 'sync-release-1.0.3'));
+          } finally {
+            rmSync(root, { recursive: true, force: true });
+          }
+        },
+      );
     });
   });
 
