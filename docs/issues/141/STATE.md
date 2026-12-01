@@ -14,7 +14,7 @@
 - security plan: opus (rule: always opus) → PASS
 - engineer implement: opus (rule: Sonnet quota exhausted; security-sensitive plan) → DONE
 - qa validate: opus (rule: Sonnet quota exhausted; security-sensitive) → PASS
-- security code: opus (rule: always opus) → PASS (low A-1 cross-spawn via eslint, pre-existing on main; low A-2 no symlink fixture)
+- security code: opus (rule: always opus) → PASS (low A-1 cross-spawn: resolved by #142 / PR #155, merged origin/main into this branch, `pnpm audit` clean; low A-2 no symlink fixture, accepted)
 ## Open questions
 - none (architect chose enumerate-all, see architecture.md)
 ## Gate 2 decisions (user, 2026-12-01)
