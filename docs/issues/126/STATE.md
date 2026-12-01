@@ -2,7 +2,7 @@
 - Path: fast
 - Phase: architecture
 - Branch: test/126-operator-guide-secret-gaps
-- PR: none
+- PR: #136
 - Plan approved by user: no
 - Security-sensitive: yes (secret detection)
 - Review rounds: 0
