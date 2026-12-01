@@ -6,10 +6,11 @@
 - Plan approved by user: no
 - Security-sensitive: yes
 - Review rounds: 0
-- Last updated by: architect
+- Last updated by: security
 ## Model log
 - pm grooming: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00) → DONE
 - architect plan: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00) → DONE
+- security plan: opus (rule: always opus) → PASS
 ## Open questions
 - none (architect chose enumerate-all, see architecture.md)
 ## Deviations from plan
