@@ -1,21 +1,29 @@
 # State: #110 test(sync-server): more redis tests flaky under concurrent load (follow-up to #87)
 - Path: fast
-- Phase: architecture
+- Phase: implementation
 - Branch: test/110-redis-load-flakes
 - PR: #149
-- Plan approved by user: no (Revision 1 awaits the second Gate 2; chunks 1-8 were approved)
+- Plan approved by user: yes (Gate 2 round 2)
 - Security-sensitive: no
 - Review rounds: 0
-- Last updated by: architect
+- Last updated by: engineer
 ## Model log
 - pm groom: opus (rule: Sonnet quota exhausted until 2026-12-02) → DONE
 - architect plan: opus (rule: default for open investigation) → DONE
 - engineer implement: opus (rule: Sonnet quota exhausted; architect Implementer model sonnet) → BLOCKED (chunks 1-7 pushed; stress pass bar not met, see Verification)
 - architect revise: opus (rule: engineer BLOCKED, plan revision) → DONE
+- engineer continue (rev 1): opus (rule: continuation after BLOCKED) → DONE
 ## Gate 2 decisions (user, 2026-12-01)
 - The take-back waits 2 s / 5 s → 8 s, the restart-timers 30 s `testTimeout` and the cluster connect deadline 2 s → 10 s are justified timeout increases, not weakened assertions (same reading as #112).
 - A follow-up issue for multi-delivery's other tests is opened separately by the pm; not in this PR.
 - AC22 / AC25 stay observed only.
+## Gate 2 round 2 decisions (user, 2026-12-01)
+- Yes to (a) the revised bar + (b) wider reply waits in C15 and
+  create-if-absent (2 s → 8 s, C15 reconnect 5 s → 12 s) + the take-back
+  diagnostics; (c) (a bigger stall tolerance) rejected.
+- Yes to the revised pass bar, architecture.md test plan step 4R.
+- Yes to a follow-up issue for the timer that may fire up to 30 s late
+  after a timed-out claim; opened separately by the pm, not in this PR.
 ## Verification (engineer, 2026-12-01)
 Redis 7 at `SYNC_TEST_REDIS_URL` (no password); Redis files ran, not skipped
 (sync-server full run: 2481 passed, 4 skipped = Windows-only `skipIf` in
@@ -61,10 +69,57 @@ vitest/pnpm run going (only the user's reader `pnpm start`).
   did not fail in this run (passwordless Redis; #112 saw it fail). `pnpm audit`
   fails on cross-spawn GHSA-ghv9-86vm-4v8m (critical, via eslint), tracked in #142.
 - `git diff main...` (apps): no `expect` changed or removed, no `.skip/.todo/.only`.
+## Verification, Revision 1 (engineer, 2026-12-01)
+After chunks 9-10, Redis 7 at `SYNC_TEST_REDIS_URL` (no password); Redis
+files ran, not skipped (sync-server 2481 passed / 4 skipped in every clean
+full run). CPU checked before every load run; no other vitest/pnpm run
+going (only the user's reader `pnpm start`); one load run at a time.
+
+- **Diagnostics check** (uncommitted scratch copy, deleted): a 3.5 s
+  busy-wait after the first `advance(GRACE)` in round 2 now fails at once
+  with `socket closed (1001 temporarily unavailable) while waiting for a
+  member leads [round 2; A: instance_fenced x1, fence_closed x1,
+  timer_poll_failed x1; B: instance_fenced x1, fence_closed x1,
+  timer_poll_failed x1]` instead of `timed out waiting for condition`.
+- **Quiet, N = 10** (CPU before 2-32 %, one reading 60 % from ambient
+  load; quiet runs are not load runs): `Tests 31 passed (31)` in 10/10.
+- **4R count bar, spec's load, N = 5** (full sync-server + full reader in
+  parallel; CPU before 12/20/12/6/5 %, peak 100 % in all): the 7 in-scope
+  tests passed **5/5** (35/35). Reader 1101/1101 every time. Out of scope:
+  iteration 4, multi-cluster AC18 fence `expected undefined to be defined`
+  (L449, `group_lease_lost` log). **Bar met.**
+- **4R classification bar, L2 shape, N = 5** (bg full sync-server + full
+  reader, fg two copies of the five files; CPU before 13/27/12/1/6 %, peak
+  100 % in all): **0 in-scope failures**, every one of the 7 tests 15/15
+  (fg 10, bg 5), so nothing to classify: no `expect` failure, no
+  open-socket timeout. **Bar met.** Out-of-scope failures per iteration
+  (stall-episode marker; bg sync-server unless noted):
+  1. multi-timers door-code pause: `StorageUnavailableError`.
+  2. multi-delivery burst: `1001 ... while waiting for position.ack` (bg and fg-a).
+  3. multi-approvals AC24 (L221): `expected [ Array(1) ] to deeply equal []`.
+  4. multi-cluster AC18 fence: `1001 ... while waiting for group.left` (bg),
+     `expected undefined to be defined` (L449, fg-b); outage C4: `1001 ...
+     while waiting for group.created`.
+  5. multi-delivery Q-B10: `1001 ... while waiting for group.joined` (bg);
+     lagging link (L380, `pubsub_barrier_timeout` log):
+     `expected undefined to be defined` (fg-b).
+  All are on default/short timings and out of scope (AC18 fence and the
+  other multi-delivery tests: #150 / "Not in scope"). Three are `expect`
+  failures on a log event (AC18 fence, lagging link) or leftover keys
+  (AC24) under saturation; listed, not investigated here.
+- **Checks** (CPU before 6 %): `pnpm lint`, `pnpm typecheck`, `pnpm build`
+  ok; `pnpm test` with Redis ok (protocol 215, sync-server 2481 passed / 4
+  skipped, client 581, react 227, reader 1101, scripts 157). main-redis AC4
+  did not fail. `pnpm audit` fails on cross-spawn GHSA-ghv9-86vm-4v8m
+  (critical, via eslint), tracked in #142.
+- `git diff main...` (apps): no `expect` changed or removed (the take-back
+  ones are only re-indented into the round's `try`; C15's
+  `position.updated` read gets a wait bound), no `.skip/.todo/.only`.
+- Open PRs: only #130 (reader files), no overlap.
 ## Open questions
 - (resolved, orchestrator 2026-12-01) multi-cluster AC22 / AC25: observed only, not in scope, not blocking.
 - (resolved, Gate 2) wait/timeout increases accepted; follow-up issue for multi-delivery's other tests (pm).
-- (Revision 1, for the second Gate 2) Pick (a) + (b) + diagnostics, not (c)? Accept the revised bar 4R? Optional follow-up for the 30 s late timer after a timed-out claim (side finding, not a bug). See architecture.md "Revision 1" and "Revision 1 questions".
+- (resolved, Gate 2 round 2: (a) + (b) + diagnostics, bar 4R, follow-up by the pm) Pick (a) + (b) + diagnostics, not (c)? Accept the revised bar 4R? Optional follow-up for the 30 s late timer after a timed-out claim (side finding, not a bug). See architecture.md "Revision 1" and "Revision 1 questions".
 - (answered by Revision 1) **Stress pass bar not met** (take-back 6/15, C15 3/15, create-if-absent 3/15, keep-alive 1/15). The architect's L3 (4/4) did not hold over 15 executions here. The remaining failures are 8 s waits timing out, 2 s default reply waits (`groupAcross`, `group.created`) not covered by the plan, and 1001 / 503 / start-up errors beyond the ~2 s stall tolerance. The plan says not to widen anything not listed: needs the architect and the user (accept a lower bar, widen the 2 s default reply waits in these tests, or a bigger tolerance).
 ## Deviations from plan
 - Revision 1 (architect, 2026-12-01): the 15/15 stress bar is replaced by
@@ -78,4 +133,13 @@ vitest/pnpm run going (only the user's reader `pnpm start`).
 - `STALL_TOLERANT` typed with `satisfies ClusterOptions` (keeps `STALL_TOLERANT.redisTimings` / `.commandTimeoutMs` non-optional for the existing spreads).
 - Its doc comment's list of users was updated per chunk (chunks 1, 3, 4, 5) instead of in a separate step.
 - Chunk 5's planned subject is 87 characters (over the 72-character rule); kept as planned, pushed, not amended.
-- PR #149 left in draft (not `gh pr ready`) because the stress pass bar was not met.
+- PR #149 left in draft (not `gh pr ready`) because the stress pass bar was not met. (Revision 1: bar 4R met, PR marked ready.)
+- Chunk 9: `TestClient` got a read-only `closeReason` getter (the plan's
+  "possibly"). `untilOpen` checks the condition first and only then a
+  closed socket, so a step already done never fails on a later close. The
+  failure context counts the events logged since the round started (not
+  since the test started) and is appended to any error of the round,
+  `expect` failures included. The existing descriptions (`the grace
+  wake-up`, `the grace claim`, `take-back reply`, `a leader`) are kept;
+  the other steps got names (`leader.offline on the members`, `a member
+  leads`, `takeback.offered`, `leader.offline on back`).
