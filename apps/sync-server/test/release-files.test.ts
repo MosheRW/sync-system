@@ -1115,6 +1115,48 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
       },
     );
 
+    it.each([['6. The server image'], ['R4. Push the image']])(
+      'checks the builder again right before the build in %s (#145, #108 L-2)',
+      (heading) => {
+        const code = pushCode(heading);
+        const lines = code.split(/\r?\n/).map((line) => line.trim());
+        const at = (text: string): number => lines.findIndex((line) => line.startsWith(text));
+        const nodes = at('NODES=');
+        const single = at(`[ "$(grep -c '^Endpoint:' <<<"$NODES")" = 1 ] &&`);
+        const run = at('RUN=');
+        const compare = at('[ "$RUN" = "$BK" ] ||');
+        const prompt = at('read -rs -p');
+        const lastUnset = lines.lastIndexOf('unset T');
+        const build = at('docker buildx build --builder sync-release');
+        for (const [name, i] of Object.entries({ nodes, single, run, compare, prompt })) {
+          expect(i, name).toBeGreaterThan(-1);
+        }
+        expect(lastUnset).toBeGreaterThan(prompt);
+        expect(build).toBeGreaterThan(lastUnset);
+        // after the last token, directly before the build: one comment, then a
+        // byte-identical copy of the pre-prompt checks, without the bootstrap (RC1, RC6)
+        const between = lines.slice(lastUnset + 1, build);
+        expect(between.filter((line) => line.startsWith('#'))).toHaveLength(1);
+        expect(between[0]).toMatch(/^# /);
+        expect(between.slice(1)).toEqual([lines[nodes], lines[single], lines[run], lines[compare]]);
+        // no bootstrap, no export, no token in the re-check (RC2)
+        for (const line of between) {
+          expect(line).not.toContain('--bootstrap');
+          expect(line).not.toMatch(/\bexport\b/);
+          expect(line).not.toMatch(/\$\{?[TS]\b/);
+        }
+        expect(code.split('export DOCKER_CONFIG=').length - 1).toBe(1);
+        // every stop fails closed and says how to recover (RC3)
+        for (const line of [between[2] ?? '', between[4] ?? '']) {
+          expect(line).toMatch(/exit 1; \}$/);
+          expect(line).toContain('docker buildx rm sync-release');
+          expect(line).toContain('create the pinned builder again');
+        }
+        // the pre-prompt check stays before the first token prompt (RC4)
+        expect(compare).toBeLessThan(prompt);
+      },
+    );
+
     it('has exactly two BK lines, identical checks in both push blocks (#108, C1, C6)', () => {
       const bkLines = doc.split(/\r?\n/).filter((line) => line.includes("BK='moby/buildkit:"));
       expect(bkLines).toHaveLength(2);
