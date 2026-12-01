@@ -527,16 +527,32 @@ function secretOnCommandLine(text: string): string | null {
 const SECRET_IN_IMAGE =
   /^[ \t]*(?:(?:ONBUILD|onbuild)[ \t]+(?:ENV|env|ARG|arg)|ENV|ARG|arg)[ \t][^\n]*?\b(TOKEN_SECRET(?:_PREVIOUS)?|REDIS_URL)\b/m;
 
-/** The Dockerfile `ENV`/`ARG` instruction naming a secret in `text`, also across `\` lines. */
+/**
+ * The Dockerfile `ENV`/`ARG` instruction naming a secret in `text`, also across `\` lines.
+ * Before joining, lines are dropped the way Docker drops them (#126 N3): a comment line
+ * (first non-blank character `#`) anywhere, and a blank line inside a continued instruction.
+ * A dropped line never sets or clears the continued state, so `ENV A=1 \` + `# note` +
+ * `TOKEN_SECRET=x` is one instruction, and a standalone `# note \` does not swallow the next
+ * line. Accepted gap: the `# escape=` parser directive (a backtick as the continuation
+ * character) is not modelled.
+ */
 function secretInImage(text: string): string | null {
-  const joined = text.replace(/\r\n/g, '\n').replace(/\\[ \t]*\n/g, ' ');
+  const kept: string[] = [];
+  let continued = false;
+  for (const line of text.replace(/\r\n/g, '\n').split('\n')) {
+    if (/^[ \t]*#/.test(line) || (continued && /^[ \t]*$/.test(line))) continue;
+    kept.push(line);
+    continued = /\\[ \t]*$/.test(line);
+  }
+  const joined = kept.join('\n').replace(/\\[ \t]*\n/g, ' ');
   return SECRET_IN_IMAGE.exec(joined)?.[0] ?? null;
 }
 
 /**
  * A secret assignment: `NAME: value`, `NAME=value`, `NAME+=value`, `- NAME=value`, at line
- * start, after `{`, `[` or `,` in a flow map/sequence, after a shell `&&`, `||`, `|`, `;` or
- * `(`, or after a systemd `Environment=`; optionally behind `export`, `readonly`, `local`,
+ * start, after `{`, `[` or `,` in a flow map/sequence, after a shell `&&`, `&`, `||`, `|`, `;`,
+ * `(` or `` ` `` (#126 N2), or a `case` arm's `)` (#126 security S3), or after a systemd
+ * `Environment=`; optionally behind `export`, `readonly`, `local`,
  * `env`, `sudo`, `time`, `declare` or `typeset`, each with at most one `-<flags>` (#51, #59).
  * A bare `NAME=` after a blank is matched too (group `word`), which covers every prefix
  * (`env -i`, `sudo env`, `export A=1 NAME=x`, Dockerfile `ENV A=1 NAME=x`) without a list;
@@ -546,7 +562,7 @@ function secretInImage(text: string): string | null {
  * The named groups give the value's context: see {@link valueContext}.
  */
 const SECRET_ASSIGNMENT =
-  /(?:(?:^|(?<lead>(?<!\$)\{|\[|,|&&|\|\|?|;|\(|Environment=))[ \t]*(?<keyword>(?:export|readonly|local|env|sudo|time|declare|typeset)(?:[ \t]+-[A-Za-z]+)?[ \t]+)?(?<dash>-[ \t]*)?["']?|(?<=[ \t])(?<word>))(TOKEN_SECRET(?:_PREVIOUS)?|REDIS_URL)["']?[ \t]*(?<sep>:|\+?=)[ \t]*/gm;
+  /(?:(?:^|(?<lead>(?<!\$)\{|\[|,|&&?|\|\|?|;|\(|\)|`|Environment=))[ \t]*(?<keyword>(?:export|readonly|local|env|sudo|time|declare|typeset)(?:[ \t]+-[A-Za-z]+)?[ \t]+)?(?<dash>-[ \t]*)?["']?|(?<=[ \t])(?<word>))(TOKEN_SECRET(?:_PREVIOUS)?|REDIS_URL)["']?[ \t]*(?<sep>:|\+?=)[ \t]*/gm;
 
 /**
  * A Kubernetes `- name: NAME` line followed by a `value:` line (#59). Kubernetes does not
@@ -560,20 +576,33 @@ const SECRET_IN_KUBERNETES_ENV =
  * double-quoted), a generated `"$(openssl rand ...)"` or a compose `"$$(cat /run/secrets/x)"`
  * (#59). Free text inside a value is capped at 200 characters, so each of many unterminated
  * values on one line costs at most that much (a longer message counts as a literal).
+ * The `openssl rand` arguments are an allow list of letters, digits, `_`, blanks and `-`
+ * (#126 N3): `-base64 32` passes, while `;`, `&`, `|`, `$`, backticks, quotes and
+ * parentheses, which could append a literal, do not.
  */
-const SAFE_VALUE_TOKEN = String.raw`(?:\$\{\w+(?::?\?[^}\n]{0,200})?\}|"\$\{\w+(?::?\?[^}"\n]{0,200})?\}"|"\$\(openssl rand [^)"\n]{0,200}\)"|"\$\$\(cat /run/secrets/[\w.-]+\)")`;
+const SAFE_VALUE_TOKEN = String.raw`(?:\$\{\w+(?::?\?[^}\n]{0,200})?\}|"\$\{\w+(?::?\?[^}"\n]{0,200})?\}"|"\$\(openssl rand [\w -]{1,200}\)"|"\$\$\(cat /run/secrets/[\w.-]+\)")`;
 
 /**
  * A safe token followed by what ends a value in its context, and nothing else (#59): in a
  * YAML block value only the end of the line or a ` #` comment, in a flow collection also
- * `,`, `}` or `]`, in a shell command also `&&`, `||`, `|`, `;`, `)` or a trailing `\`.
+ * `,`, `}` or `]`, in a shell command also `&&`, `&`, `||`, `|`, `;`, `)` or a trailing `\`.
+ * A backtick is never a terminator (#126 security S1): a glued `` ` `` opens a command
+ * substitution whose output joins the value (`${X}`echo abc``), and an opening one can't be
+ * told from a closing one without a parser. So `` `NAME=${NAME}` `` is flagged on purpose.
  * Anything else after the token (`${X}, abc` in a block value, `${X}; abc` in YAML) is part
  * of the value. Sticky: tried at the value's index only.
+ * A trailing `\` ends a shell value only after a blank (#126 N1): the shell joins a glued
+ * `${X}\` + newline + `abc` into `${X}abc`. This also flags a glued `${X}\` before an
+ * indented line, which the shell splits into two words: a deliberate false positive (#126
+ * security S4), not a gap to close by allowing a glued `\` again.
  */
 const SAFE_SECRET_VALUE = {
   yaml: new RegExp(String.raw`${SAFE_VALUE_TOKEN}(?=[ \t]*$|[ \t]+#)`, 'my'),
   flow: new RegExp(String.raw`${SAFE_VALUE_TOKEN}(?=[ \t]*(?:$|[,}\]])|[ \t]+#)`, 'my'),
-  shell: new RegExp(String.raw`${SAFE_VALUE_TOKEN}(?=[ \t]*(?:$|&&|\|\|?|;|\)|\\$)|[ \t]+#)`, 'my'),
+  shell: new RegExp(
+    String.raw`${SAFE_VALUE_TOKEN}(?=[ \t]*(?:$|&&?|\|\|?|;|\))|[ \t]+\\$|[ \t]+#)`,
+    'my',
+  ),
 };
 
 type ValueContext = keyof typeof SAFE_SECRET_VALUE;
@@ -665,6 +694,19 @@ describe('operator guide passes secrets safely (#51)', () => {
       'ONBUILD ARG REDIS_URL',
       'arg TOKEN_SECRET',
       'onbuild env TOKEN_SECRET=x',
+      // Comment and blank lines inside a continued instruction (#126 N3).
+      'ENV A=1 \\\n# note\n    TOKEN_SECRET=x',
+      'ENV A=1 \\\n# note\n    TOKEN_SECRET_PREVIOUS=x',
+      'ENV A=1 \\\n  # note\n    REDIS_URL=x',
+      'ARG A \\\n\n    TOKEN_SECRET',
+      'ARG A \\\n\n    TOKEN_SECRET_PREVIOUS',
+      'ARG A \\\n  \t\n    REDIS_URL',
+      'ENV A=1 \\\n  # c \\\n\n    REDIS_URL=x',
+      'ENV A=1 \\\n  # c \\\n\n    TOKEN_SECRET=x',
+      'ENV A=1 \\\n  # c \\\n\n    TOKEN_SECRET_PREVIOUS=x',
+      'ENV A=1 \\\r\n  # c \\\r\n\r\n    TOKEN_SECRET=x',
+      'ARG A \\\r\n\r\n    REDIS_URL',
+      '# note \\\nENV TOKEN_SECRET=x',
     ]) {
       expect(secretInImage(bad), bad).not.toBeNull();
     }
@@ -678,6 +720,8 @@ describe('operator guide passes secrets safely (#51)', () => {
       'ONBUILD ENV TOKEN_SECRET_FILE=/run/secrets/s',
       'RUN echo \\\n    TOKEN_SECRET',
       'env TOKEN_SECRET="$(openssl rand -base64 32)" node dist/index.js',
+      'ENV A=1 \\\n# note\n    TOKEN_SECRET_FILE=/run/secrets/s',
+      'ENV A=1\n\n# TOKEN_SECRET=x\nRUN echo TOKEN_SECRET',
     ]) {
       expect(secretInImage(ok), ok).toBeNull();
     }
@@ -752,6 +796,40 @@ describe('operator guide passes secrets safely (#51)', () => {
       'Environment=TOKEN_SECRET=abc',
       'Environment="REDIS_URL=redis://:pw@redis"',
       'Environment=TOKEN_SECRET=${TOKEN_SECRET}',
+      // A `\` glued to a safe value joins the next line into it (#126 N1).
+      'TOKEN_SECRET=${TOKEN_SECRET}\\\nabc',
+      'TOKEN_SECRET_PREVIOUS=${TOKEN_SECRET_PREVIOUS}\\\nabc',
+      'REDIS_URL=${REDIS_URL}\\\nabc',
+      'TOKEN_SECRET="$(openssl rand -base64 32)"\\\nabc',
+      'TOKEN_SECRET="$$(cat /run/secrets/s)"\\\nabc',
+      // A single `&` and a backtick also start an assignment (#126 N2).
+      'x&TOKEN_SECRET=abc',
+      'x&TOKEN_SECRET_PREVIOUS=abc',
+      'x&REDIS_URL=redis://:pw@redis',
+      '`TOKEN_SECRET=abc`',
+      '`TOKEN_SECRET_PREVIOUS=abc`',
+      '`REDIS_URL=redis://:pw@redis`',
+      'x&TOKEN_SECRET=${TOKEN_SECRET}abc',
+      // A glued backtick opens a substitution that joins the value (#126 security S1).
+      'TOKEN_SECRET=${TOKEN_SECRET}`echo abc`',
+      'TOKEN_SECRET_PREVIOUS=${TOKEN_SECRET_PREVIOUS}`echo abc`',
+      'REDIS_URL=${REDIS_URL}`echo abc`',
+      'TOKEN_SECRET="$(openssl rand -base64 32)"`echo abc`',
+      '`TOKEN_SECRET=${TOKEN_SECRET}`',
+      // A `case` arm's `)` starts an assignment too (#126 security S3).
+      'a)TOKEN_SECRET=abc;;',
+      'a)TOKEN_SECRET_PREVIOUS=abc;;',
+      'a) REDIS_URL=redis://:pw@redis;;',
+      // Only plain flags inside the openssl token (#126 N3).
+      'TOKEN_SECRET="$(openssl rand -base64 32; echo abc)"',
+      'TOKEN_SECRET_PREVIOUS="$(openssl rand -base64 32; echo abc)"',
+      'REDIS_URL="$(openssl rand -base64 32; echo abc)"',
+      'TOKEN_SECRET="$(openssl rand -base64 32 && echo abc)"',
+      'TOKEN_SECRET="$(openssl rand -base64 32 $(echo abc))"',
+      'TOKEN_SECRET="$(openssl rand -base64 32 | tr -d x)"',
+      'TOKEN_SECRET="$(openssl rand -base64 32 `echo abc`)"',
+      // Unterminated, so flagged; must also finish fast.
+      'TOKEN_SECRET="$(openssl rand ' + ' '.repeat(100_000),
       '        - name: TOKEN_SECRET\n          value: abc',
       "        - name: 'REDIS_URL'\n          value: redis://:pw@redis",
       '        - name: TOKEN_SECRET_PREVIOUS\n          value: ${TOKEN_SECRET_PREVIOUS}',
@@ -765,6 +843,11 @@ describe('operator guide passes secrets safely (#51)', () => {
       '    environment: { TOKEN_SECRET: ${TOKEN_SECRET:?set it} }',
       '        export TOKEN_SECRET &&',
       'TOKEN_SECRET="$(openssl rand -base64 32)" \\',
+      'TOKEN_SECRET=${TOKEN_SECRET} \\',
+      'x&TOKEN_SECRET=${TOKEN_SECRET}',
+      'TOKEN_SECRET=${TOKEN_SECRET}& node dist/index.js',
+      'a)TOKEN_SECRET=${TOKEN_SECRET};;',
+      'TOKEN_SECRET="$(openssl rand -hex 32)"',
       `printf 'TOKEN_SECRET=%s\\n' "$(openssl rand -base64 32)" > "$HOME/sync-server.env"`,
       '    environment: [TOKEN_SECRET=${TOKEN_SECRET}]',
       '    environment: [TOKEN_SECRET=${TOKEN_SECRET}, SYNC_CONFIG_PATH=/x]',
@@ -796,6 +879,7 @@ describe('operator guide passes secrets safely (#51)', () => {
     const started = Date.now();
     expect(literalSecrets(manyKeys)).toEqual([]);
     expect(literalSecrets('{ ' + 'TOKEN_SECRET: ${x:? , '.repeat(30_000))).toHaveLength(30_000);
+    expect(literalSecrets('x' + '&TOKEN_SECRET=${x}'.repeat(30_000))).toEqual([]);
     expect(Date.now() - started).toBeLessThan(2_000);
   });
 
