@@ -576,8 +576,11 @@ const SECRET_IN_KUBERNETES_ENV =
  * double-quoted), a generated `"$(openssl rand ...)"` or a compose `"$$(cat /run/secrets/x)"`
  * (#59). Free text inside a value is capped at 200 characters, so each of many unterminated
  * values on one line costs at most that much (a longer message counts as a literal).
+ * The `openssl rand` arguments are an allow list of letters, digits, `_`, blanks and `-`
+ * (#126 N3): `-base64 32` passes, while `;`, `&`, `|`, `$`, backticks, quotes and
+ * parentheses, which could append a literal, do not.
  */
-const SAFE_VALUE_TOKEN = String.raw`(?:\$\{\w+(?::?\?[^}\n]{0,200})?\}|"\$\{\w+(?::?\?[^}"\n]{0,200})?\}"|"\$\(openssl rand [^)"\n]{0,200}\)"|"\$\$\(cat /run/secrets/[\w.-]+\)")`;
+const SAFE_VALUE_TOKEN = String.raw`(?:\$\{\w+(?::?\?[^}\n]{0,200})?\}|"\$\{\w+(?::?\?[^}"\n]{0,200})?\}"|"\$\(openssl rand [\w -]{1,200}\)"|"\$\$\(cat /run/secrets/[\w.-]+\)")`;
 
 /**
  * A safe token followed by what ends a value in its context, and nothing else (#59): in a
@@ -817,6 +820,16 @@ describe('operator guide passes secrets safely (#51)', () => {
       'a)TOKEN_SECRET=abc;;',
       'a)TOKEN_SECRET_PREVIOUS=abc;;',
       'a) REDIS_URL=redis://:pw@redis;;',
+      // Only plain flags inside the openssl token (#126 N3).
+      'TOKEN_SECRET="$(openssl rand -base64 32; echo abc)"',
+      'TOKEN_SECRET_PREVIOUS="$(openssl rand -base64 32; echo abc)"',
+      'REDIS_URL="$(openssl rand -base64 32; echo abc)"',
+      'TOKEN_SECRET="$(openssl rand -base64 32 && echo abc)"',
+      'TOKEN_SECRET="$(openssl rand -base64 32 $(echo abc))"',
+      'TOKEN_SECRET="$(openssl rand -base64 32 | tr -d x)"',
+      'TOKEN_SECRET="$(openssl rand -base64 32 `echo abc`)"',
+      // Unterminated, so flagged; must also finish fast.
+      'TOKEN_SECRET="$(openssl rand ' + ' '.repeat(100_000),
       '        - name: TOKEN_SECRET\n          value: abc',
       "        - name: 'REDIS_URL'\n          value: redis://:pw@redis",
       '        - name: TOKEN_SECRET_PREVIOUS\n          value: ${TOKEN_SECRET_PREVIOUS}',
@@ -834,6 +847,7 @@ describe('operator guide passes secrets safely (#51)', () => {
       'x&TOKEN_SECRET=${TOKEN_SECRET}',
       'TOKEN_SECRET=${TOKEN_SECRET}& node dist/index.js',
       'a)TOKEN_SECRET=${TOKEN_SECRET};;',
+      'TOKEN_SECRET="$(openssl rand -hex 32)"',
       `printf 'TOKEN_SECRET=%s\\n' "$(openssl rand -base64 32)" > "$HOME/sync-server.env"`,
       '    environment: [TOKEN_SECRET=${TOKEN_SECRET}]',
       '    environment: [TOKEN_SECRET=${TOKEN_SECRET}, SYNC_CONFIG_PATH=/x]',
