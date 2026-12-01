@@ -522,7 +522,9 @@ build with the same tags to both registries.
 Check first (no credential). It deletes an old clone before cloning, so it can
 always be run again. It runs only with the Phase B `REL` (the release folder
 of `V`) or, with `MODE=dry-run`, the dry run's `mktemp -d` folder; any other
-`REL` stops it before anything is removed:
+`REL` stops it before anything is removed. It also stops if `REL` is not an
+existing folder or if `REL` or `IMG` is a symlink (in Git Bash a junction
+counts as one too):
 
 ```sh
 ( set -euo pipefail
@@ -536,6 +538,7 @@ of `V`) or, with `MODE=dry-run`, the dry run's `mktemp -d` folder; any other
   else
     [ "${REL:-}" = "$HOME/sync-release-$V" ] || { echo 'REL is not the release folder of V (Phase B setup)'; exit 1; }
   fi
+  [ -d "$REL" ] && [ ! -L "$REL" ] && [ ! -L "$IMG" ] || { echo 'REL is not a folder, or REL or IMG is a symlink (Phase B setup)'; exit 1; }
   SRC_URL="${SRC_URL:-https://github.com/MosheRW/sync-system.git}"; REF="${REF:-v$V}"
   D="$IMG"; if command -v cygpath >/dev/null; then D="$(cygpath -m "$IMG")"; fi
   rm -rf "$D/src"
