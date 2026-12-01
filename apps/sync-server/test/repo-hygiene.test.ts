@@ -6,7 +6,11 @@ import { describe, expect, it } from 'vitest';
 import { KNOWN_SERVER_VARIABLES } from '../src/config/known-vars.js';
 import { DEV_REDIS_PASSWORD } from '../src/config/redis.js';
 import { DEV_TOKEN_SECRET } from '../src/config/token-secret.js';
-import { workflowPolicyViolations } from './helpers/workflow-policy.js';
+import {
+  workflowDirectoryViolations,
+  workflowFiles,
+  workflowPolicyViolations,
+} from './helpers/workflow-policy.js';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 
@@ -280,20 +284,42 @@ describe('two-instance compose example (#35 AC23, security P2-8)', () => {
 
 describe('CI workflow (AC28, L1, L8)', () => {
   const workflow = read('.github/workflows/ci.yml');
+  const workflowsDir = join(repoRoot, '.github/workflows');
 
-  it('pins every action to a 40-char commit SHA', () => {
-    const uses = workflow.split(/\r?\n/).filter((line) => /^\s*-?\s*uses:/.test(line));
-    expect(uses.length).toBeGreaterThan(0);
-    for (const line of uses) {
-      expect(line, line).toMatch(/@[0-9a-f]{40}\s+#\s*v\d/);
+  /**
+   * Every workflow file with its text, from the directory listing (#141).
+   * Asserts the list holds ci.yml, inside the calling it, so no per-file
+   * loop can run over nothing (security R4).
+   */
+  function everyWorkflow(): [string, string][] {
+    const files = workflowFiles(workflowsDir);
+    expect(files).toContain('ci.yml');
+    return files.map((name) => [name, read(`.github/workflows/${name}`)]);
+  }
+
+  it('runs the workflow policy on every .github/workflows file (#141)', () => {
+    expect(workflowFiles(workflowsDir)).toContain('ci.yml');
+    expect(workflowDirectoryViolations(workflowsDir)).toEqual([]);
+  });
+
+  it('pins every action to a 40-char commit SHA, in every workflow file', () => {
+    const usesLines = (text: string): string[] =>
+      text.split(/\r?\n/).filter((line) => /^\s*-?\s*uses:/.test(line));
+    expect(usesLines(workflow).length).toBeGreaterThan(0);
+    for (const [name, text] of everyWorkflow()) {
+      for (const line of usesLines(text)) {
+        expect(line, `${name}: ${line}`).toMatch(/@[0-9a-f]{40}\s+#\s*v\d/);
+      }
     }
   });
 
   it('runs on push and pull_request, or is explicitly paused (#54), with a read-only token and no secrets', () => {
     // ADR 0026: triggers (ADR 0018 states) and token, on the parsed YAML.
     expect(workflowPolicyViolations(workflow)).toEqual([]);
-    expect(workflow).not.toContain('pull_request_target');
-    expect(workflow).not.toContain('secrets.');
+    for (const [name, text] of everyWorkflow()) {
+      expect(text, name).not.toContain('pull_request_target');
+      expect(text, name).not.toContain('secrets.');
+    }
   });
 
   it('runs the Redis suites against a pinned, loopback, password-only Redis (#35 AC31, F15)', () => {
