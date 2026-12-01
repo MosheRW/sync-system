@@ -1,18 +1,19 @@
 # State: #110 test(sync-server): more redis tests flaky under concurrent load (follow-up to #87)
 - Path: fast
-- Phase: implementation
+- Phase: validation
 - Branch: test/110-redis-load-flakes
 - PR: #149
 - Plan approved by user: yes (Gate 2 round 2)
 - Security-sensitive: no
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
 ## Model log
 - pm groom: opus (rule: Sonnet quota exhausted until 2026-12-02) → DONE
 - architect plan: opus (rule: default for open investigation) → DONE
 - engineer implement: opus (rule: Sonnet quota exhausted; architect Implementer model sonnet) → BLOCKED (chunks 1-7 pushed; stress pass bar not met, see Verification)
 - architect revise: opus (rule: engineer BLOCKED, plan revision) → DONE
 - engineer continue (rev 1): opus (rule: continuation after BLOCKED) → DONE
+- qa review r1: opus (rule: Sonnet quota exhausted; engineer NEXT_MODEL sonnet) → PASS
 ## Gate 2 decisions (user, 2026-12-01)
 - The take-back waits 2 s / 5 s → 8 s, the restart-timers 30 s `testTimeout` and the cluster connect deadline 2 s → 10 s are justified timeout increases, not weakened assertions (same reading as #112).
 - A follow-up issue for multi-delivery's other tests is opened separately by the pm; not in this PR.
@@ -116,6 +117,29 @@ going (only the user's reader `pnpm start`); one load run at a time.
   ones are only re-indented into the round's `try`; C15's
   `position.updated` read gets a wait bound), no `.skip/.todo/.only`.
 - Open PRs: only #130 (reader files), no overlap.
+## QA verdict, round 1 (qa, 2026-12-01): PASS
+Review comment on PR #149. Head `77a6983`. Redis 7 at `SYNC_TEST_REDIS_URL`
+(Redis files ran: 27 files and 282 tests passed); CPU below 35 % before
+every load run, one load run at a time.
+- Checks: `pnpm lint`, `pnpm typecheck` and `pnpm build` pass. `pnpm test`
+  with Redis passes (protocol 215, sync-server 2481 / 4 Windows skips,
+  client 581, react 227, reader 1101, scripts 157). CI: no checks
+  (ADR 0018).
+- Quiet, N = 10: 31/31 in 10/10. 4R count bar, N = 3: in-scope tests 3/3.
+  4R classification bar, N = 3: 0 in-scope failures (each test 9/9).
+- Stall injection (scratch copy, deleted): a 3.5 s stall in take-back
+  round 2 fails at 5.4 s with `socket closed (1001 ...)` and the
+  fence/timer context, as the engineer recorded.
+- Acceptance criteria met: 8/8. No `expect` was removed or changed (same
+  count per file); there are no skips.
+- Out-of-scope failures at saturation, none of them an `expect` failure:
+  door-budget C8/DB4, multi-cluster AC19, AC18 fence, AC22 (observed
+  only), outage Q-B5/AC26, multi-sweep C13, multi-delivery P2-4 (#150).
+  Suggested follow-up, not created: the remaining default-timing Redis
+  tests at saturation (door-budget, outage, multi-sweep, AC18 fence,
+  AC19, AC24).
+- Not blocking: subjects of `b13df2b` (87 chars) and `179f83e` (74 chars)
+  are over the 72-character rule (both as planned).
 ## Open questions
 - (resolved, orchestrator 2026-12-01) multi-cluster AC22 / AC25: observed only, not in scope, not blocking.
 - (resolved, Gate 2) wait/timeout increases accepted; follow-up issue for multi-delivery's other tests (pm).
