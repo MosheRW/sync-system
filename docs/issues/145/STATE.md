@@ -9,6 +9,7 @@
 - Security verdict: PASS (code mode, round 1, 2026-12-01; https://github.com/MosheRW/sync-system/pull/156#issuecomment-7320950155); low advisories L-1 (one-command window, accepted) and L-2 (.Config.Image only, pre-existing)
 - Gate 3: reported 2026-12-01; stacked on #154, merge after #154
 - Last updated by: orchestrator
+- Advisories: all open low advisories ACCEPTED by the user at Gate 3 (2026-12-01)
 ## Model log
 - pm groom: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00) → DONE
 - architect plan: opus (NEXT_MODEL opus) → DONE
