@@ -1,12 +1,20 @@
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
-import { PAUSE_MARKER, workflowPolicyViolations } from './helpers/workflow-policy.js';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  PAUSE_MARKER,
+  workflowDirectoryViolations,
+  workflowFiles,
+  workflowPolicyViolations,
+} from './helpers/workflow-policy.js';
 
 // The ci.yml policy of ADR 0026 (#56): every bypass form of L1 (triggers)
 // and L2 (token scopes), and the fixtures of security.md C8. The secrets
-// context fixtures (C9) are from #134 and its security.md R1-R4.
+// context fixtures (C9) are from #134 and its security.md R1-R4. The
+// directory fixtures are from #141 and its security.md R1-R7, in a temp dir
+// only (R6), never under the repo's .github/workflows.
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const real = readFileSync(join(repoRoot, '.github/workflows/ci.yml'), 'utf8');
@@ -501,4 +509,121 @@ describe('ci.yml policy: the secrets scan stays linear (R4)', () => {
     },
     5_000,
   );
+});
+
+describe('workflow policy: every file in the workflows directory (#141)', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'workflow-policy-'));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function write(name: string, content: string): void {
+    writeFileSync(join(dir, name), content);
+  }
+
+  const TARGET = variant(
+    ACTIVE,
+    '  workflow_dispatch:\n',
+    '  workflow_dispatch:\n  pull_request_target:\n',
+  );
+  const WRITE_TOKEN = variant(ACTIVE, 'contents: read', 'contents: write');
+
+  it('passes compliant .yml and .yaml files (AC1, AC4)', () => {
+    write('ci.yml', ACTIVE);
+    write('extra.yaml', PAUSED);
+    expect(workflowFiles(dir)).toEqual(['ci.yml', 'extra.yaml']);
+    expect(workflowDirectoryViolations(dir)).toEqual([]);
+  });
+
+  it('names the extra file that uses pull_request_target (AC2)', () => {
+    write('ci.yml', ACTIVE);
+    write('other.yml', TARGET);
+    const violations = workflowDirectoryViolations(dir);
+    expect(violations).toEqual(
+      workflowPolicyViolations(TARGET)
+        .map((m) => `other.yml: ${m}`)
+        .sort(),
+    );
+    expect(violations.length).toBeGreaterThan(0);
+    expect(violations.every((message) => message.startsWith('other.yml: '))).toBe(true);
+    expect(violations.some((message) => message.includes('pull_request_target'))).toBe(true);
+  });
+
+  it('names a .yaml file with a write token (AC2, AC4)', () => {
+    write('ci.yml', ACTIVE);
+    write('release.yaml', WRITE_TOKEN);
+    expect(workflowDirectoryViolations(dir)).toEqual([
+      'release.yaml: permissions: must be exactly { contents: read }',
+    ]);
+  });
+
+  it('checks an upper-case BAD.YML (AC4)', () => {
+    write('ci.yml', ACTIVE);
+    write('BAD.YML', WRITE_TOKEN);
+    expect(workflowFiles(dir)).toEqual(['BAD.YML', 'ci.yml']);
+    expect(workflowDirectoryViolations(dir)).toEqual([
+      'BAD.YML: permissions: must be exactly { contents: read }',
+    ]);
+  });
+
+  it('fails on an empty directory', () => {
+    expect(workflowFiles(dir)).toEqual([]);
+    expect(workflowDirectoryViolations(dir)).toEqual([`no workflow files found in ${dir}`]);
+  });
+
+  it('fails on a missing directory with one violation, without throwing', () => {
+    const missing = join(dir, 'missing');
+    expect(workflowFiles(missing)).toEqual([]);
+    expect(workflowDirectoryViolations(missing)).toEqual([
+      `${missing}: could not be listed (ENOENT)`,
+    ]);
+  });
+
+  it('fails on a directory with only non-workflow files', () => {
+    write('README.md', '# workflows');
+    expect(workflowDirectoryViolations(dir)).toEqual([
+      'README.md: only .yml and .yaml files may be in .github/workflows',
+      `no workflow files found in ${dir}`,
+    ]);
+  });
+
+  it('names a file that is not .yml or .yaml', () => {
+    write('ci.yml', ACTIVE);
+    write('README.md', '# workflows');
+    write('ci.yml.bak', ACTIVE);
+    expect(workflowFiles(dir)).toEqual(['ci.yml']);
+    expect(workflowDirectoryViolations(dir)).toEqual([
+      'README.md: only .yml and .yaml files may be in .github/workflows',
+      'ci.yml.bak: only .yml and .yaml files may be in .github/workflows',
+    ]);
+  });
+
+  it('names a subdirectory, even one named like a workflow, and never reads it (R1)', () => {
+    write('ci.yml', ACTIVE);
+    mkdirSync(join(dir, 'nested'));
+    writeFileSync(join(dir, 'nested', 'x.yml'), TARGET);
+    mkdirSync(join(dir, 'dir.yml'));
+    expect(workflowFiles(dir)).toEqual(['ci.yml']);
+    expect(workflowDirectoryViolations(dir)).toEqual([
+      'dir.yml: not a regular file',
+      'nested: not a regular file',
+    ]);
+  });
+
+  it('returns the violations sorted by file name (R7)', () => {
+    write('b.yml', WRITE_TOKEN);
+    write('a.yml', TARGET);
+    write('ci.yml', ACTIVE);
+    const violations = workflowDirectoryViolations(dir);
+    expect(violations).toEqual([...violations].sort());
+    expect(violations.map((message) => message.split(': ')[0])).toEqual([
+      ...workflowPolicyViolations(TARGET).map(() => 'a.yml'),
+      'b.yml',
+    ]);
+  });
 });
