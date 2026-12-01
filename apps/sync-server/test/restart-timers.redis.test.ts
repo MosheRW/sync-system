@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import type { TokenSecretsInput } from '../src/config/token-secret.js';
 import { TIMER_LEASE_MS } from '../src/limits/constants.js';
 import { createGroupWithMembers, resumeWith } from './helpers/groups.js';
@@ -29,6 +29,9 @@ const TIMER_EVENTS = ['timer_claimed', 'keepalive_missed', 'group_ended', 'join_
  * fires nothing (#35 architecture 15).
  */
 describeRedis('deadlines passed while down, at the start (#35 AC12)', () => {
+  // The door-code test makes ~20 sequential round trips and 2 server starts:
+  // 1.2-2.5 s under load, against the 5 s default as its only budget (#110).
+  vi.setConfig({ testTimeout: 30_000 });
   let inspect: Awaited<ReturnType<typeof inspector>>;
   let prefix: string;
   let secrets: TokenSecretsInput;

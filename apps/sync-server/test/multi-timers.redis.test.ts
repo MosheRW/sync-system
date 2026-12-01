@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { type TestCluster, startCluster } from './helpers/cluster.js';
+import { STALL_TOLERANT, type TestCluster, startCluster } from './helpers/cluster.js';
 import { type TestGroup, codesOf } from './helpers/groups.js';
 import { ManualScheduler } from './helpers/manual-scheduler.js';
 import { describeRedis, inspector } from './helpers/redis.js';
@@ -44,10 +44,19 @@ describeRedis('every timer kind fires once with three instances (#35 AC19)', () 
     if (prefix !== undefined) await inspect.flush(prefix);
   });
 
-  /** Three instances on one manual clock, each knowing the others are live. */
+  /**
+   * Three instances on one manual clock, each knowing the others are live.
+   * Stall-tolerant timings: a load stall fenced all three (#110); the timers
+   * stay on the manual clock.
+   */
   async function threeInstances(apps?: TestAppInput[]): Promise<TestServer[]> {
     scheduler = new ManualScheduler();
-    cluster = await startCluster({ size: 3, scheduler, ...(apps === undefined ? {} : { apps }) });
+    cluster = await startCluster({
+      size: 3,
+      scheduler,
+      ...STALL_TOLERANT,
+      ...(apps === undefined ? {} : { apps }),
+    });
     await cluster.converged();
     return cluster.nodes.map((node) => node.ts);
   }

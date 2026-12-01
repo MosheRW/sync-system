@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
-import { type TestCluster, startCluster } from './helpers/cluster.js';
+import { STALL_TOLERANT, type TestCluster, startCluster } from './helpers/cluster.js';
 import { codesOf } from './helpers/groups.js';
 import { describeRedis, inspector } from './helpers/redis.js';
 import { sleep } from './helpers/wait.js';
@@ -25,7 +25,8 @@ describeRedis('parked members across instances (#35 architecture 12.10, AC14)', 
   });
 
   it('a member parked on B is admitted when the leader recreates the group on A', async () => {
-    cluster = await startCluster();
+    // A load stall fenced both instances or refused the resume with 503 (#110).
+    cluster = await startCluster(STALL_TOLERANT);
     const [a, b] = cluster.nodes;
     const leader = await a!.ts.connectReady();
     leader.send({ type: 'group.create', metadata: { contentId: 'c' } });
