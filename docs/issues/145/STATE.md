@@ -1,15 +1,16 @@
 # State: #145 fix(release): re-check the builder image right before docker buildx build
 - Path: fast
-- Phase: grooming
+- Phase: architecture
 - Branch: fix/145-builder-recheck (stacked on #154, base fix/146-148-release-test-tidy)
-- PR: none
+- PR: #156 (draft, base fix/146-148-release-test-tidy). Stacked on #154, merge bottom-up (#154 first, then #156)
 - Plan approved by user: no
-- Security-sensitive: yes (touches credential/builder controls; architect to confirm)
+- Security-sensitive: yes (credentialed push blocks, #108 builder-pinning controls)
 - Review rounds: 0
-- Last updated by: pm
+- Last updated by: architect
 ## Model log
 - pm groom: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00) → DONE
+- architect plan: opus (NEXT_MODEL opus) → DONE
 ## Open questions
-- Should the re-check also repeat the single-node assertion (`buildx inspect sync-release`, #108 C3), or only the `RUN=`/compare (L-2)? Architect recommends, user decides at Gate 2.
+- Q1 (Gate 2): repeat the single-node assertion (#108 C3) in the re-check (option B, recommended, checks count 10), or only the `RUN=`/compare (option A, L-2 as written, count 8)? See architecture.md "Decisions".
 ## Deviations from plan
 - none
