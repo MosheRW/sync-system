@@ -1,19 +1,23 @@
 # State: #139 fix(release): Node image bump dry run can fail the #92 integrity check on a new image digest
 - Path: fast
-- Phase: validation
+- Phase: ready-to-merge
 - Branch: fix/139-node-bump-integrity (stacked on #156 `fix/145-builder-recheck`, which is stacked on #154; merge bottom-up)
 - PR: #157 (ready, base fix/145-builder-recheck)
 - Plan approved by user: yes (Gate 2, 2026-12-01)
 - Security-sensitive: yes (release supply-chain integrity: #92 guard path selection, step 2 MODE allow-list, new same-content.ts; architecture.md)
 - Review rounds: 1
-- Last updated by: engineer
+- Security verdict: PASS (code mode, round 1, 2026-12-01; https://github.com/MosheRW/sync-system/pull/157#issuecomment-7321191135); low advisories: lstat/readFileSync gap (unreachable: ro mounts, offline), capped gunzip result discarded and lib.ts re-decompresses uncapped (safe today)
+- Gate 3: reported 2026-12-01; stacked on #156 (on #154), merge bottom-up
+- Last updated by: orchestrator
 ## Model log
 - pm groom: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00) → DONE
 - architect plan: opus (NEXT_MODEL opus) → DONE
 - security plan r1: opus (rule: security always opus) → PASS
 - engineer implement: opus (rule: security-sensitive; plan said opus) → DONE
 - qa review r1: opus (rule: Sonnet quota exhausted; security-sensitive shell) → PASS
+- security code r1: opus (rule: security always opus) → PASS
 - engineer fix r1: opus (rule: fix rounds opus) → DONE
+- orchestrator verify after fold-in: release-files 113 passed + 1 skipped, lint pass (no QA re-run: test-only text check)
 ## Gate 2 decisions (2026-12-01)
 - ADR 0029 D1: option 1, new `MODE=image-bump` (Accepted)
 - ADR 0029 D2 (spec Q1): option C, content compare against an old-digest build, run in the old image (`scripts/release/same-content.ts`) (Accepted)
