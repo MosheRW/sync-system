@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   PAUSE_MARKER,
+  actionPinDirectoryViolations,
+  actionPinViolations,
   workflowDirectoryViolations,
   workflowFiles,
   workflowPolicyViolations,
@@ -624,6 +626,149 @@ describe('workflow policy: every file in the workflows directory (#141)', () => 
     expect(violations.map((message) => message.split(': ')[0])).toEqual([
       ...workflowPolicyViolations(TARGET).map(() => 'a.yml'),
       'b.yml',
+    ]);
+  });
+});
+
+/** A full 40-character commit SHA (any one; never fetched). */
+const SHA = '0123456789abcdef0123456789abcdef01234567';
+
+/** `base` with its block-style steps replaced by one flow-style line. */
+function flowSteps(base: string, steps: string): string {
+  return variant(base, `    steps:\n${STEP}`, `    steps: ${steps}\n`);
+}
+
+/** The line check of repo-hygiene, to show what it can't see (M-1). */
+function lineCheckedUses(workflow: string): string[] {
+  return workflow.split(/\r?\n/).filter((line) => /^\s*-?\s*uses:/.test(line));
+}
+
+describe('action pins on the parsed workflow (#141, security M-1)', () => {
+  it('builds a 40-character SHA', () => {
+    expect(SHA).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  it.each([
+    ['no uses at all', ACTIVE],
+    ['block style with a version comment', step(ACTIVE, `uses: actions/checkout@${SHA} # v7`)],
+    ['double-quoted value', step(ACTIVE, `uses: "actions/checkout@${SHA}"`)],
+    ['quoted key', step(ACTIVE, `"uses": actions/checkout@${SHA}`)],
+    ['action in a subdirectory', step(ACTIVE, `uses: github/codeql-action/init@${SHA}`)],
+    ['flow-style steps', flowSteps(ACTIVE, `[{ uses: actions/checkout@${SHA} }]`)],
+    [
+      'flow-style steps with a quoted key',
+      flowSteps(ACTIVE, `[{ "uses": "actions/checkout@${SHA}" }]`),
+    ],
+  ])('passes %s', (_name, workflow) => {
+    expect(actionPinViolations(workflow)).toEqual([]);
+  });
+
+  it.each([
+    ['a tag in block style', step(ACTIVE, 'uses: actions/checkout@v4'), 'actions/checkout@v4'],
+    ['a short SHA', step(ACTIVE, 'uses: actions/checkout@0123456'), 'actions/checkout@0123456'],
+    [
+      'an upper-case SHA',
+      step(ACTIVE, `uses: actions/checkout@${SHA.toUpperCase()}`),
+      `actions/checkout@${SHA.toUpperCase()}`,
+    ],
+    [
+      'text after the SHA',
+      step(ACTIVE, `uses: "actions/checkout@${SHA} x"`),
+      `actions/checkout@${SHA} x`,
+    ],
+    ['no ref', step(ACTIVE, 'uses: actions/checkout'), 'actions/checkout'],
+    ['a local action', step(ACTIVE, 'uses: ./.github/actions/x'), './.github/actions/x'],
+    ['a docker action', step(ACTIVE, 'uses: docker://alpine:3'), 'docker://alpine:3'],
+    [
+      'flow-style steps',
+      flowSteps(ACTIVE, '[{ uses: actions/checkout@v4 }]'),
+      'actions/checkout@v4',
+    ],
+    ['a double-quoted key', step(ACTIVE, '"uses": actions/checkout@v4'), 'actions/checkout@v4'],
+    ['a single-quoted key', step(ACTIVE, "'uses': actions/checkout@v4"), 'actions/checkout@v4'],
+    [
+      'flow-style steps with a quoted key',
+      flowSteps(ACTIVE, '[{ "uses": actions/checkout@v4 }]'),
+      'actions/checkout@v4',
+    ],
+    ['an upper-case key', step(ACTIVE, 'USES: actions/checkout@v4'), 'actions/checkout@v4'],
+  ])('fails %s', (_name, workflow, action) => {
+    expect(actionPinViolations(workflow)).toEqual([
+      `uses: '${action}' is not pinned to a 40-character commit SHA`,
+    ]);
+  });
+
+  it('misses flow-style and quoted-key uses in the line check, so the parsed check is needed', () => {
+    expect(lineCheckedUses(flowSteps(ACTIVE, '[{ uses: actions/checkout@v4 }]'))).toEqual([]);
+    expect(lineCheckedUses(step(ACTIVE, '"uses": actions/checkout@v4'))).toEqual([]);
+  });
+
+  it('fails a uses that is not a string', () => {
+    expect(actionPinViolations(step(ACTIVE, 'uses:'))).toEqual([
+      "uses: 'uses' must be a string 'action@<40-character SHA>'",
+    ]);
+    expect(actionPinViolations(step(ACTIVE, 'uses: [actions/checkout@v4]'))).toEqual([
+      "uses: 'uses' must be a string 'action@<40-character SHA>'",
+    ]);
+  });
+
+  it('fails a workflow that does not parse', () => {
+    expect(actionPinViolations('jobs: [unclosed')).toEqual([
+      'uses: the workflow does not parse, so its action pins were not checked',
+    ]);
+  });
+
+  it('reports every unpinned uses, in file order', () => {
+    const two = variant(
+      ACTIVE,
+      STEP,
+      `      - uses: actions/checkout@v4\n      - uses: actions/setup-node@${SHA}\n      - uses: pnpm/action-setup@main\n`,
+    );
+    expect(actionPinViolations(two)).toEqual([
+      "uses: 'actions/checkout@v4' is not pinned to a 40-character commit SHA",
+      "uses: 'pnpm/action-setup@main' is not pinned to a 40-character commit SHA",
+    ]);
+  });
+});
+
+describe('action pins in every file of the workflows directory (#141, security M-1)', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'workflow-pins-'));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function write(name: string, content: string): void {
+    writeFileSync(join(dir, name), content);
+  }
+
+  it('passes pinned block, flow-style and quoted-key uses', () => {
+    write('ci.yml', step(ACTIVE, `uses: actions/checkout@${SHA} # v7`));
+    write('flow.yaml', flowSteps(ACTIVE, `[{ uses: actions/checkout@${SHA} }]`));
+    write('quoted.yml', step(ACTIVE, `"uses": actions/checkout@${SHA}`));
+    expect(actionPinDirectoryViolations(dir)).toEqual([]);
+  });
+
+  it('names the files with flow-style and quoted-key unpinned uses', () => {
+    write('ci.yml', step(ACTIVE, `uses: actions/checkout@${SHA} # v7`));
+    write('flow.yaml', flowSteps(ACTIVE, '[{ uses: actions/checkout@v4 }]'));
+    write('quoted.yml', step(ACTIVE, '"uses": actions/setup-node@v4'));
+    expect(actionPinDirectoryViolations(dir)).toEqual([
+      "flow.yaml: uses: 'actions/checkout@v4' is not pinned to a 40-character commit SHA",
+      "quoted.yml: uses: 'actions/setup-node@v4' is not pinned to a 40-character commit SHA",
+    ]);
+  });
+
+  it('fails closed on the same listing as the policy check (R1, R2)', () => {
+    expect(actionPinDirectoryViolations(dir)).toEqual([`no workflow files found in ${dir}`]);
+    write('README.md', '# workflows');
+    write('ci.yml', ACTIVE);
+    expect(actionPinDirectoryViolations(dir)).toEqual([
+      'README.md: only .yml and .yaml files may be in .github/workflows',
     ]);
   });
 });

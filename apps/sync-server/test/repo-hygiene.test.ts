@@ -7,6 +7,7 @@ import { KNOWN_SERVER_VARIABLES } from '../src/config/known-vars.js';
 import { DEV_REDIS_PASSWORD } from '../src/config/redis.js';
 import { DEV_TOKEN_SECRET } from '../src/config/token-secret.js';
 import {
+  actionPinDirectoryViolations,
   workflowDirectoryViolations,
   workflowFiles,
   workflowPolicyViolations,
@@ -306,6 +307,8 @@ describe('CI workflow (AC28, L1, L8)', () => {
     const usesLines = (text: string): string[] =>
       text.split(/\r?\n/).filter((line) => /^\s*-?\s*uses:/.test(line));
     expect(usesLines(workflow).length).toBeGreaterThan(0);
+    // Parsed check (security M-1): also flow style and quoted keys.
+    expect(actionPinDirectoryViolations(workflowsDir)).toEqual([]);
     for (const [name, text] of everyWorkflow()) {
       for (const line of usesLines(text)) {
         expect(line, `${name}: ${line}`).toMatch(/@[0-9a-f]{40}\s+#\s*v\d/);

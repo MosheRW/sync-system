@@ -373,3 +373,50 @@ function directoryViolations(dir: string, check: (workflow: string) => string[])
 export function workflowDirectoryViolations(dir: string): string[] {
   return directoryViolations(dir, workflowPolicyViolations);
 }
+
+/** `owner/repo[/path]@<40 hex>`: a full commit SHA, nothing after it. */
+const PINNED_ACTION = /^[^@\s]+@[0-9a-f]{40}$/;
+
+/**
+ * Every `uses` that isn't pinned to a full commit SHA (#141, security M-1),
+ * on the parsed YAML: a `uses` key at any depth, in any case, plain,
+ * quoted or flow style (`steps: [{ uses: x@v1 }]`), must have a string
+ * value matching `PINNED_ACTION`. Local (`./…`) and `docker://` actions
+ * fail too. A file that doesn't parse is a violation, never a pass. Aliases,
+ * tags and non-string keys are rejected by `workflowPolicyViolations`; an
+ * alias as a `uses` value is not a string scalar, so it fails here as well.
+ * Next to the line check in repo-hygiene, which also wants the `# vX`
+ * comment.
+ */
+export function actionPinViolations(workflow: string): string[] {
+  const violations: string[] = [];
+  for (const doc of parseAllDocuments(workflow, PARSE_OPTIONS)) {
+    if (doc.errors.length > 0) {
+      violations.push('uses: the workflow does not parse, so its action pins were not checked');
+      continue;
+    }
+    visit(doc, {
+      Pair(_key, pair) {
+        const key: unknown = pair.key;
+        if (!isScalar(key) || typeof key.value !== 'string' || !/^uses$/i.test(key.value)) return;
+        const value: unknown = pair.value;
+        if (isScalar(value) && typeof value.value === 'string') {
+          if (!PINNED_ACTION.test(value.value)) {
+            violations.push(`uses: '${value.value}' is not pinned to a 40-character commit SHA`);
+          }
+        } else {
+          violations.push(`uses: '${key.value}' must be a string 'action@<40-character SHA>'`);
+        }
+      },
+    });
+  }
+  return violations;
+}
+
+/**
+ * `actionPinViolations` on every workflow file in `dir` (#141, M-1), with
+ * the same listing and fail-closed rules as `workflowDirectoryViolations`.
+ */
+export function actionPinDirectoryViolations(dir: string): string[] {
+  return directoryViolations(dir, actionPinViolations);
+}
