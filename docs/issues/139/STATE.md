@@ -1,15 +1,17 @@
 # State: #139 fix(release): Node image bump dry run can fail the #92 integrity check on a new image digest
 - Path: fast
-- Phase: grooming
+- Phase: architecture
 - Branch: fix/139-node-bump-integrity (stacked on #156 `fix/145-builder-recheck`, which is stacked on #154; merge bottom-up)
-- PR: none
+- PR: #157 (draft, base fix/145-builder-recheck)
 - Plan approved by user: no
-- Security-sensitive: yes (touches the #92 supply-chain integrity guard; architect confirms)
+- Security-sensitive: yes (release supply-chain integrity: #92 guard path selection, step 2 MODE allow-list, new same-content.ts; architecture.md)
 - Review rounds: 0
-- Last updated by: pm
+- Last updated by: architect
 ## Model log
 - pm groom: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00) → DONE
+- architect plan: opus (NEXT_MODEL opus) → DONE
 ## Open questions
-- Q1: keep a content-level check against the published packages in the bump procedure, or is the run-to-run diff enough? (spec.md)
+- Q1 → ADR 0029 D2 (Proposed): A run-to-run diff only | B compare with published npm tarballs | C (recommended) content compare vs an old-digest build, checked in the old image
+- ADR 0029 D1 (Proposed): 1 (recommended) new MODE=image-bump | 2 reuse MODE=release | 3 skip flag in release:dry-run (rejected, AC5)
 ## Deviations from plan
 - none
