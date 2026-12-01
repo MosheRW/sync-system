@@ -281,7 +281,8 @@ describeRedis(
     }, 120_000);
 
     it('two recreations of one group on two instances give one group (AC18 create-if-absent)', async () => {
-      cluster = await startCluster();
+      // A load stall fenced both instances (503, 1001) on the default timings (#110).
+      cluster = await startCluster(STALL_TOLERANT);
       const [a, b] = cluster.nodes;
       const groups: Array<{ groupId: string; token: string; leaderId: string }> = [];
       for (let round = 0; round < ROUNDS; round++) {
@@ -599,9 +600,12 @@ describeRedis(
     });
 
     it('a session replaced elsewhere whose detach was lost acts as nobody (C14, F19)', async () => {
+      // Stall-tolerant command timeout and lease windows: the 500 ms timeout
+      // and 1 s lease wait closed A's resume with 1001 under load (#110).
       cluster = await startCluster({
+        ...STALL_TOLERANT,
         redisTimings: {
-          ...FAST_TIMINGS,
+          ...STALL_TOLERANT.redisTimings,
           heartbeatMs: 60_000,
           livenessMs: 120_000,
           selfFenceMs: 90_000,
