@@ -1,17 +1,18 @@
 # State: #139 fix(release): Node image bump dry run can fail the #92 integrity check on a new image digest
 - Path: fast
-- Phase: implementation
+- Phase: validation
 - Branch: fix/139-node-bump-integrity (stacked on #156 `fix/145-builder-recheck`, which is stacked on #154; merge bottom-up)
-- PR: #157 (draft, base fix/145-builder-recheck)
+- PR: #157 (ready, base fix/145-builder-recheck)
 - Plan approved by user: yes (Gate 2, 2026-12-01)
 - Security-sensitive: yes (release supply-chain integrity: #92 guard path selection, step 2 MODE allow-list, new same-content.ts; architecture.md)
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
 ## Model log
 - pm groom: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00) → DONE
 - architect plan: opus (NEXT_MODEL opus) → DONE
 - security plan r1: opus (rule: security always opus) → PASS
 - engineer implement: opus (rule: security-sensitive; plan said opus) → DONE
+- qa review r1: opus (rule: Sonnet quota exhausted; security-sensitive shell) → PASS
 ## Gate 2 decisions (2026-12-01)
 - ADR 0029 D1: option 1, new `MODE=image-bump` (Accepted)
 - ADR 0029 D2 (spec Q1): option C, content compare against an old-digest build, run in the old image (`scripts/release/same-content.ts`) (Accepted)
@@ -27,3 +28,6 @@
 - Old pin extracted with `sed -n` instead of `grep -m1 | cut` (no SIGPIPE under `pipefail`; anchored at the unindented pin line, so the doc's own pattern text cannot match). The new pin is read the same way from `M`.
 - The comparison block also checks `HEAD = M` and a clean tree, so the mounted script and versions are the committed bump.
 - `docs/conventions.md` had no ADR-number note; added one line ("The next free ADR number is 0030.") under the intro.
+## QA verdict (round 1)
+- PASS at 82b1b13 (https://github.com/MosheRW/sync-system/pull/157#issuecomment-7321400764): checks 4/4 (node --test 156/156, release-files vitest 112 + 1 skip, lint, typecheck); AC 8/8 met; C1-C15, M1, L1-L6 present. No CI on PR branches (ADR 0018).
+- Advisory (non-blocking): no test asserts that every `node:24@sha256:` digest in RELEASING.md is equal (the bump's `PIN` reads the line 141 pin, the old build uses step 2's).
