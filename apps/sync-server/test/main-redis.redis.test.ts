@@ -116,8 +116,10 @@ describeRedis('run() with REDIS_URL (#35 AC2, AC4, AC27)', () => {
   /**
    * A Redis user that passes the connect checks (INFO, granted back after
    * `-@dangerous`) but may not GET, so the epoch read inside `storage.start`
-   * fails (QA round 1 finding 2). It has no admin or dangerous commands, so a
-   * user left behind by a crashed run cannot administer the test Redis (#113).
+   * fails (QA round 1 finding 2). It has no admin or dangerous commands (#113),
+   * no scripting and no keyspace-wide SCAN or RANDOMKEY (#131), so a user left
+   * behind by a crashed run cannot administer the test Redis, flush its
+   * scripts or functions, or list keys outside its prefix.
    */
   async function userWithoutGet(prefix: string) {
     const inspect = await inspector();
@@ -136,6 +138,9 @@ describeRedis('run() with REDIS_URL (#35 AC2, AC4, AC27)', () => {
       '-@dangerous',
       '+info',
       '-get',
+      '-@scripting',
+      '-scan',
+      '-randomkey',
     ]);
     const url = new URL(TEST_REDIS_URL!);
     url.username = name;
@@ -200,6 +205,13 @@ describeRedis('run() with REDIS_URL (#35 AC2, AC4, AC27)', () => {
         expect(await probe.sendCommand<string>(['ACL', 'WHOAMI'])).toBe(user.name);
         await expect(probe.sendCommand(['CONFIG', 'GET', 'maxmemory'])).rejects.toThrow(/^NOPERM/);
         await expect(probe.sendCommand(['ACL', 'LIST'])).rejects.toThrow(/^NOPERM/);
+        // No keyspace-wide key listing and no scripting (#131).
+        await expect(probe.sendCommand(['SCAN', '0'])).rejects.toThrow(/^NOPERM/);
+        await expect(probe.sendCommand(['RANDOMKEY'])).rejects.toThrow(/^NOPERM/);
+        await expect(probe.sendCommand(['SCRIPT', 'EXISTS', '0'.repeat(40)])).rejects.toThrow(
+          /^NOPERM/,
+        );
+        await expect(probe.sendCommand(['FUNCTION', 'LIST'])).rejects.toThrow(/^NOPERM/);
       } finally {
         probe.destroy();
       }
