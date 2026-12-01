@@ -1,12 +1,13 @@
 # State: #146 fix(release): include ignored files in the R3/R4 reader clean-tree checks
 - Path: fast
-- Phase: implementation
+- Phase: validation
 - Branch: fix/146-148-release-test-tidy
 - PR: #154
 - Plan approved by user: yes (Gate 2, 2026-12-01, no changes)
 - Security-sensitive: no
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- QA verdict: PASS (round 1, 2026-12-01; https://github.com/MosheRW/sync-system/pull/154#issuecomment-7316972705)
+- Last updated by: qa
 - Grouped run: also covers #148 (test(release): select the step 6 push block
   by --push in the #90 empty-REL test). The PR closes both: `Closes #146`,
   `Closes #148`.
@@ -14,6 +15,7 @@
 - pm groom: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00) → DONE
 - architect plan: opus (rule: Sonnet quota exhausted; NEXT_MODEL was sonnet) → DONE
 - engineer implement: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00; plan said sonnet) → DONE
+- qa review r1: opus (rule: Sonnet quota exhausted; NEXT_MODEL was sonnet) → PASS
 ## Open questions
 - none
 ## Deviations from plan
