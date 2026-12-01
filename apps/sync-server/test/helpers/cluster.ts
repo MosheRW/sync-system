@@ -107,7 +107,9 @@ export async function startCluster(options: ClusterOptions = {}): Promise<TestCl
         REDIS_URL: url.toString(),
         REDIS_KEY_PREFIX: prefix,
         REDIS_COMMAND_TIMEOUT_MS: String(commandTimeoutMs),
-        REDIS_CONNECT_TIMEOUT_SECONDS: '2',
+        // The production default: a healthy Redis under load can take over
+        // 2 s to connect (#110). Only a deadline on a reachable Redis.
+        REDIS_CONNECT_TIMEOUT_SECONDS: '10',
       })!,
       { logger: createLogger({ level: 'silent' }), nodeEnv: 'test' },
     );
