@@ -569,11 +569,18 @@ const SAFE_VALUE_TOKEN = String.raw`(?:\$\{\w+(?::?\?[^}\n]{0,200})?\}|"\$\{\w+(
  * `,`, `}` or `]`, in a shell command also `&&`, `||`, `|`, `;`, `)` or a trailing `\`.
  * Anything else after the token (`${X}, abc` in a block value, `${X}; abc` in YAML) is part
  * of the value. Sticky: tried at the value's index only.
+ * A trailing `\` ends a shell value only after a blank (#126 N1): the shell joins a glued
+ * `${X}\` + newline + `abc` into `${X}abc`. This also flags a glued `${X}\` before an
+ * indented line, which the shell splits into two words: a deliberate false positive (#126
+ * security S4), not a gap to close by allowing a glued `\` again.
  */
 const SAFE_SECRET_VALUE = {
   yaml: new RegExp(String.raw`${SAFE_VALUE_TOKEN}(?=[ \t]*$|[ \t]+#)`, 'my'),
   flow: new RegExp(String.raw`${SAFE_VALUE_TOKEN}(?=[ \t]*(?:$|[,}\]])|[ \t]+#)`, 'my'),
-  shell: new RegExp(String.raw`${SAFE_VALUE_TOKEN}(?=[ \t]*(?:$|&&|\|\|?|;|\)|\\$)|[ \t]+#)`, 'my'),
+  shell: new RegExp(
+    String.raw`${SAFE_VALUE_TOKEN}(?=[ \t]*(?:$|&&|\|\|?|;|\))|[ \t]+\\$|[ \t]+#)`,
+    'my',
+  ),
 };
 
 type ValueContext = keyof typeof SAFE_SECRET_VALUE;
@@ -752,6 +759,12 @@ describe('operator guide passes secrets safely (#51)', () => {
       'Environment=TOKEN_SECRET=abc',
       'Environment="REDIS_URL=redis://:pw@redis"',
       'Environment=TOKEN_SECRET=${TOKEN_SECRET}',
+      // A `\` glued to a safe value joins the next line into it (#126 N1).
+      'TOKEN_SECRET=${TOKEN_SECRET}\\\nabc',
+      'TOKEN_SECRET_PREVIOUS=${TOKEN_SECRET_PREVIOUS}\\\nabc',
+      'REDIS_URL=${REDIS_URL}\\\nabc',
+      'TOKEN_SECRET="$(openssl rand -base64 32)"\\\nabc',
+      'TOKEN_SECRET="$$(cat /run/secrets/s)"\\\nabc',
       '        - name: TOKEN_SECRET\n          value: abc',
       "        - name: 'REDIS_URL'\n          value: redis://:pw@redis",
       '        - name: TOKEN_SECRET_PREVIOUS\n          value: ${TOKEN_SECRET_PREVIOUS}',
@@ -765,6 +778,7 @@ describe('operator guide passes secrets safely (#51)', () => {
       '    environment: { TOKEN_SECRET: ${TOKEN_SECRET:?set it} }',
       '        export TOKEN_SECRET &&',
       'TOKEN_SECRET="$(openssl rand -base64 32)" \\',
+      'TOKEN_SECRET=${TOKEN_SECRET} \\',
       `printf 'TOKEN_SECRET=%s\\n' "$(openssl rand -base64 32)" > "$HOME/sync-server.env"`,
       '    environment: [TOKEN_SECRET=${TOKEN_SECRET}]',
       '    environment: [TOKEN_SECRET=${TOKEN_SECRET}, SYNC_CONFIG_PATH=/x]',
