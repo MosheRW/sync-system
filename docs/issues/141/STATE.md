@@ -11,7 +11,7 @@
 - pm grooming: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00) → DONE
 - architect plan: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00) → DONE
 - security plan: opus (rule: always opus) → PASS
-- engineer implement: opus (rule: Sonnet quota exhausted; security-sensitive plan) → in progress
+- engineer implement: opus (rule: Sonnet quota exhausted; security-sensitive plan) → DONE
 ## Open questions
 - none (architect chose enumerate-all, see architecture.md)
 ## Gate 2 decisions (user, 2026-12-01)
@@ -23,4 +23,13 @@
 - L-1..L-4 accepted, no action.
 ## Deviations from plan
 - M-1 folded in by user decision (extra chunk `test(server): check action
-  SHA pins on parsed workflow yaml`).
+  SHA pins on parsed workflow yaml`). It adds `actionPinViolations` and
+  `actionPinDirectoryViolations` to `workflow-policy.ts`, sharing the one
+  directory listing (R1); `workflowPolicyViolations` is unchanged (R5).
+- Extra commit `docs(state): record plan approval for #141` before chunk 1,
+  to record the Gate 2 decisions.
+- R8 mutation check (manual, not committed): pointed `workflowsDir` in
+  `repo-hygiene.test.ts` at an empty temp dir; all three per-file "CI
+  workflow" tests failed (`expected [] to include 'ci.yml'`), the other
+  three still passed. Reverted; the empty-dir and missing-dir violations
+  themselves are covered by the temp-dir fixtures.
