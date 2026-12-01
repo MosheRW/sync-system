@@ -1,12 +1,12 @@
 # State: #128 fix(release): run reader R2 checks without the npm packages dry run (follow-up to #77)
 - Path: fast
-- Phase: ready-to-merge (Gate 3)
+- Phase: merged (PR #140 merged 2026-12-01 as 22264c6, stack #144)
 - Branch: fix/128-reader-r2-check-mode
 - PR: #140
 - Plan approved by user: yes (2026-12-01)
 - Security-sensitive: no
 - Review rounds: 1
-- Last updated by: qa
+- Last updated by: pm
 ## Model log
 - pm grooming: opus (rule: Sonnet quota exhausted; default sonnet) → DONE
 - architect plan: opus (default; NEXT_MODEL opus) → DONE
