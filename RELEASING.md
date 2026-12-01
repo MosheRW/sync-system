@@ -268,7 +268,8 @@ this commit. Note `M` in the release notes draft too; a
 
 Builds and checks the tagged commit from a `git bundle` (objects and refs
 only: no remote, no credential), with a Redis sidecar for the Redis tests,
-then keeps the three checked tarballs and prints their integrity lines.
+then keeps the three checked tarballs and prints their integrity lines
+(not with `MODE=check`).
 
 ```sh
 ( set -euo pipefail
@@ -276,6 +277,7 @@ then keeps the three checked tarballs and prints their integrity lines.
   NODE_IMAGE='node:24@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496'
   REDIS_IMAGE='redis:7.2.17-alpine@sha256:2f66de68111e64c3927859f158f8e666066dae2b97d9f82770a6f37a5aa1c335'
   REF="${REF:-v$V}"; MODE="${MODE:-release}"
+  case "$MODE" in release|dry-run|check) ;; *) echo 'MODE must be release, dry-run or check'; exit 1 ;; esac
   [[ "$M" =~ ^[0-9a-f]{40}$ ]] || { echo 'set M (step 1)'; exit 1; }
   H="$REL"; if command -v cygpath >/dev/null; then H="$(cygpath -m "$REL")"; fi
   rm -rf "$H/out" "$H/release.bundle"
@@ -301,24 +303,36 @@ then keeps the three checked tarballs and prints their integrity lines.
       pnpm test
       pnpm build
       pnpm smoke
-      if [ "$MODE" = dry-run ]; then
+      if [ "$MODE" = check ]; then
+        echo "MODE=check: checks passed, no npm package packed"
+      elif [ "$MODE" = dry-run ]; then
         pnpm release:dry-run
         mkdir /out && cp .release-out/* /out/
+        cat /out/INTEGRITY.txt
       else
         pnpm pack:check --out /out
-      fi
-      cat /out/INTEGRITY.txt' >/dev/null
+        cat /out/INTEGRITY.txt
+      fi' >/dev/null
   docker cp "$H/release.bundle" sync-release-build:/release.bundle
   docker start -a sync-release-build
-  docker cp sync-release-build:/out "$H/out"
-  echo '--- keep these three lines (paste them into the release notes draft):'
-  cat "$H/out/INTEGRITY.txt"
+  if [ "$MODE" = check ]; then
+    echo '--- MODE=check: nothing to keep'
+  else
+    docker cp sync-release-build:/out "$H/out"
+    echo '--- keep these three lines (paste them into the release notes draft):'
+    cat "$H/out/INTEGRITY.txt"
+  fi
 )
 ```
 
 `corepack enable` checks the pnpm download against the `sha512` in the root
 `package.json`. The tests run with `CI=true`, so the Redis suites cannot be
 skipped. Keep the three printed `sha512-...` lines.
+
+`MODE` is `release` (the default, this step of Phase B), `dry-run`
+([Dry run (QA)](#dry-run-qa) and the Node image bump) or `check` (reader
+[R2](#r2-checks-in-the-build-container-no-credential): all checks, no npm
+package packed or compared). Any other value stops the block at once.
 
 The build container needs a Docker engine with at least 2 GB of memory and
 nothing else heavy running in it. `pnpm lint` lints one workspace directory at
