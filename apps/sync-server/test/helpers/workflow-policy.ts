@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import type { Dirent } from 'node:fs';
+import { join } from 'node:path';
 import { isAlias, isMap, isScalar, isSeq, parseAllDocuments, visit } from 'yaml';
 import type { Document, YAMLMap } from 'yaml';
 
@@ -11,6 +14,9 @@ import type { Document, YAMLMap } from 'yaml';
  * C9 (#134): no `secrets` context in any expression, in any form
  * (`secrets.X`, `secrets['X']`, `toJSON(secrets)`, any case), so the
  * workflow can't read or leak secrets once CI resumes.
+ *
+ * #141: the policy applies to every workflow file in `.github/workflows/`,
+ * found by listing the directory (`workflowDirectoryViolations`).
  */
 
 /** First line of the comment that marks the paused state of ADR 0018. */
@@ -285,4 +291,132 @@ function secretsContextViolations(doc: Document): string[] {
     },
   });
   return violations;
+}
+
+/** A workflow file name, any case (`ci.yml`, `x.yaml`, `BAD.YML`). */
+const WORKFLOW_FILE = /\.ya?ml$/i;
+
+interface Listing {
+  /** Workflow file names, sorted by code unit. */
+  files: string[];
+  /** Everything in the directory that isn't a workflow file, or the listing error. */
+  violations: string[];
+}
+
+/**
+ * The one listing of a workflows directory (#141, security R1): entries
+ * classified by their own `Dirent` type, which doesn't follow symlinks,
+ * and only then by name, so a symlink or directory named `x.yml` is a
+ * violation and is never read. Fails closed (R2): a missing or unreadable
+ * directory, or one without any workflow file, is a violation.
+ */
+function listWorkflowDirectory(dir: string): Listing {
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch (error) {
+    return { files: [], violations: [`${dir}: could not be listed (${errorCode(error)})`] };
+  }
+  const files: string[] = [];
+  const violations: string[] = [];
+  for (const entry of entries) {
+    if (!entry.isFile()) {
+      violations.push(`${entry.name}: not a regular file`);
+    } else if (!WORKFLOW_FILE.test(entry.name)) {
+      violations.push(`${entry.name}: only .yml and .yaml files may be in .github/workflows`);
+    } else {
+      files.push(entry.name);
+    }
+  }
+  if (files.length === 0) violations.push(`no workflow files found in ${dir}`);
+  return { files: files.sort(), violations };
+}
+
+function errorCode(error: unknown): string {
+  if (error instanceof Error && 'code' in error && typeof error.code === 'string') {
+    return error.code;
+  }
+  return String(error);
+}
+
+/** Names of the workflow files (`.yml`/`.yaml`, any case) in `dir`, sorted. */
+export function workflowFiles(dir: string): string[] {
+  return listWorkflowDirectory(dir).files;
+}
+
+/**
+ * `check` on every workflow file in `dir`, each message prefixed with
+ * `<file name>: `, plus the listing violations. Nothing is skipped or
+ * filtered (R2, R3); sorted by code unit (R7), so the output is the same on
+ * every run, OS and locale.
+ */
+function directoryViolations(dir: string, check: (workflow: string) => string[]): string[] {
+  const { files, violations } = listWorkflowDirectory(dir);
+  for (const name of files) {
+    let text: string;
+    try {
+      text = readFileSync(join(dir, name), 'utf8');
+    } catch (error) {
+      violations.push(`${name}: could not be read (${errorCode(error)})`);
+      continue;
+    }
+    for (const message of check(text)) violations.push(`${name}: ${message}`);
+  }
+  return violations.sort();
+}
+
+/**
+ * The workflow policy on every workflow file in `dir` (#141); `[]` only
+ * when the directory holds at least one workflow file, nothing else, and
+ * every file passes `workflowPolicyViolations`.
+ */
+export function workflowDirectoryViolations(dir: string): string[] {
+  return directoryViolations(dir, workflowPolicyViolations);
+}
+
+/** `owner/repo[/path]@<40 hex>`: a full commit SHA, nothing after it. */
+const PINNED_ACTION = /^[^@\s]+@[0-9a-f]{40}$/;
+
+/**
+ * Every `uses` that isn't pinned to a full commit SHA (#141, security M-1),
+ * on the parsed YAML: a `uses` key at any depth, in any case, plain,
+ * quoted or flow style (`steps: [{ uses: x@v1 }]`), must have a string
+ * value matching `PINNED_ACTION`. Local (`./…`) and `docker://` actions
+ * fail too. A file that doesn't parse is a violation, never a pass. Aliases,
+ * tags and non-string keys are rejected by `workflowPolicyViolations`; an
+ * alias as a `uses` value is not a string scalar, so it fails here as well.
+ * Next to the line check in repo-hygiene, which also wants the `# vX`
+ * comment.
+ */
+export function actionPinViolations(workflow: string): string[] {
+  const violations: string[] = [];
+  for (const doc of parseAllDocuments(workflow, PARSE_OPTIONS)) {
+    if (doc.errors.length > 0) {
+      violations.push('uses: the workflow does not parse, so its action pins were not checked');
+      continue;
+    }
+    visit(doc, {
+      Pair(_key, pair) {
+        const key: unknown = pair.key;
+        if (!isScalar(key) || typeof key.value !== 'string' || !/^uses$/i.test(key.value)) return;
+        const value: unknown = pair.value;
+        if (isScalar(value) && typeof value.value === 'string') {
+          if (!PINNED_ACTION.test(value.value)) {
+            violations.push(`uses: '${value.value}' is not pinned to a 40-character commit SHA`);
+          }
+        } else {
+          violations.push(`uses: '${key.value}' must be a string 'action@<40-character SHA>'`);
+        }
+      },
+    });
+  }
+  return violations;
+}
+
+/**
+ * `actionPinViolations` on every workflow file in `dir` (#141, M-1), with
+ * the same listing and fail-closed rules as `workflowDirectoryViolations`.
+ */
+export function actionPinDirectoryViolations(dir: string): string[] {
+  return directoryViolations(dir, actionPinViolations);
 }
