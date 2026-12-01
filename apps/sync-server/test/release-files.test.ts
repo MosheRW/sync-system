@@ -621,7 +621,18 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
       expect(doc).not.toContain('[ -n "${IMG:-}" ] && [ "$IMG" = "${REL:-}/image" ]');
       const all = blocks(sixth);
       const check = all.find((lines) => at(lines, 'rm -rf "$D/src"') > -1) ?? [];
-      const push = all.find((lines) => at(lines, 'docker buildx build ') > -1) ?? [];
+      const push = all.find((lines) => lines.some((line) => line.includes(' --push'))) ?? [];
+      expect(
+        push.some((l) => l.includes(' --push')),
+        '--push',
+      ).toBe(true);
+      expect(
+        push.some((l) => l.includes('--load')),
+        'no --load',
+      ).toBe(false);
+      expect(all.indexOf(check), 'check block').toBeGreaterThan(-1);
+      expect(all.indexOf(push), 'push block').toBeGreaterThan(-1);
+      expect(all.indexOf(push), 'push block').not.toBe(all.indexOf(check));
       // T2: the guard runs before D is set and before anything under it is removed or read
       expect(at(check, guard), guard).toBeGreaterThan(-1);
       expect(at(check, guard), 'before D="$IMG"').toBeLessThan(at(check, 'D="$IMG"'));
