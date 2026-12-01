@@ -1263,6 +1263,72 @@ describe('RELEASING.md reader image release (#77, ADR 0023, security.md controls
     expect(dry).not.toMatch(/docker login|git tag|--push/);
   });
 
+  it('step 2 has a check mode that packs and compares no npm package (#128)', () => {
+    const at = doc.indexOf('### 2. Build container');
+    expect(at).toBeGreaterThanOrEqual(0);
+    const next = doc.slice(at + 4).search(/\n##+ /);
+    const step2 = doc.slice(at, at + 4 + next);
+    // MODE is validated on the host before anything is created.
+    const allow = step2.indexOf(`case "$MODE" in release|dry-run|check)`);
+    expect(allow).toBeGreaterThan(-1);
+    expect(allow).toBeLessThan(step2.indexOf('git bundle create'));
+    // The container script: no other single quote, all checks before the MODE branch.
+    const open = step2.indexOf("bash -c '") + "bash -c '".length;
+    const script = step2.slice(open, step2.indexOf("' >/dev/null", open));
+    expect(script).not.toContain("'");
+    const branch = script.indexOf('if [ "$MODE" = check ]; then');
+    expect(branch).toBeGreaterThan(-1);
+    for (const cmd of [
+      'pnpm install --frozen-lockfile',
+      'pnpm audit --audit-level=high',
+      'pnpm lint',
+      'pnpm typecheck',
+      'pnpm test',
+      'pnpm build',
+      'pnpm smoke',
+    ]) {
+      const cmdAt = script.indexOf(cmd);
+      expect(cmdAt, cmd).toBeGreaterThan(-1);
+      expect(cmdAt, cmd).toBeLessThan(branch);
+    }
+    // The #92 guard path and the release path are still there.
+    expect(script.indexOf('pnpm release:dry-run')).toBeGreaterThan(script.indexOf('pnpm smoke'));
+    expect(script).toContain('pnpm pack:check --out /out');
+    const checkBranch = script.slice(branch, script.indexOf('elif', branch));
+    expect(checkBranch).not.toContain('pack:check');
+    expect(checkBranch).not.toContain('release:dry-run');
+    expect(checkBranch).not.toContain('/out');
+    // On the host, the output copy and the integrity lines are skipped for check.
+    const host = step2.slice(step2.indexOf('docker start -a sync-release-build'));
+    const guard = host.indexOf('if [ "$MODE" = check ]; then');
+    const otherwise = host.indexOf('else', guard);
+    const copy = host.indexOf('docker cp sync-release-build:/out "$H/out"');
+    expect(guard).toBeGreaterThan(-1);
+    expect(otherwise).toBeGreaterThan(guard);
+    expect(copy).toBeGreaterThan(otherwise);
+    expect(host.indexOf('cat "$H/out/INTEGRITY.txt"')).toBeGreaterThan(copy);
+    expect(host.indexOf('fi', copy)).toBeGreaterThan(copy);
+  });
+
+  it('runs R2 with MODE=check and no integrity lines to ignore (#128)', () => {
+    const r2 = sub('R2. Checks in the build container');
+    expect(r2).toContain('export REF="reader-v$RV" M="$RM" MODE=check');
+    expect(r2).toContain('unset REF M MODE');
+    expect(r2).toContain('(#dry-run-qa)');
+    expect(r2).not.toContain('MODE=dry-run');
+    expect(r2).not.toMatch(/ignore the integrity lines/i);
+  });
+
+  it('explains the integrity mismatch where the #92 check runs (#100)', () => {
+    const at = doc.indexOf('\n## Dry run (QA)');
+    expect(at).toBeGreaterThanOrEqual(0);
+    const dry = doc.slice(at, doc.indexOf('\n## ', at + 4));
+    const step1 = dry.slice(dry.indexOf('1. Run the **step 2** block'), dry.indexOf('\n2. '));
+    expect(step1).toContain('dist.integrity');
+    expect(step1).toContain('A **mismatch** fails the run');
+    expect(step1).toContain('bump the version');
+  });
+
   it('never pushes to the placeholder namespace and keeps the npm bans', () => {
     expect(reader).not.toContain(placeholderMirror);
     for (const banned of ['docker login -p', 'set -x', 'echo $T', 'echo "$T"', 'npm publish']) {
