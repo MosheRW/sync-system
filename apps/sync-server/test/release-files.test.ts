@@ -370,6 +370,8 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
   it('pins both containers by digest (L1)', () => {
     expect(shell).toMatch(/node:24@sha256:[0-9a-f]{64}/);
     for (const match of shell.matchAll(/node:24(\S*)/g)) {
+      // #139: the bump's pin check (`=~ ^node:24@sha256:[0-9a-f]{64}$ ]]`) is no pin
+      if (match[0] === 'node:24@sha256:[0-9a-f]{64}$') continue;
       expect(match[1], match[0]).toMatch(/^@sha256:[0-9a-f]{64}/);
     }
   });
@@ -1271,6 +1273,11 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
       'zlib',
       'step 4',
       '(docs/decisions/0020-deterministic-packed-manifests.md)',
+      // #139, ADR 0029 (security M1, L6)
+      '`MODE=image-bump`',
+      'a regression check, not a tamper defence',
+      '(docs/decisions/0029-node-image-bump-verification.md)',
+      'run QA dry runs on the release PR',
     ]) {
       expect(limits, text).toContain(text);
     }
@@ -1286,8 +1293,8 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
       'node --version',
       'https://nodejs.org/dist/index.json',
       'linux/amd64',
-      // R5 (two dry runs, compared by machine)
-      '[dry run](#dry-run-qa)',
+      // R5 (two runs on the new digest, compared by machine; #139 image-bump)
+      'MODE=image-bump',
       'twice',
       'cp "$REL/out/INTEGRITY.txt" "$REL/integrity-run1.txt"',
       'diff "$REL/integrity-run1.txt" "$REL/out/INTEGRITY.txt"',
@@ -1589,6 +1596,93 @@ describe('Node image bump mode (#139, ADR 0029, security C7, C8)', () => {
     }
     expect(rest).not.toContain('image-bump');
     expect(section('Dry run (QA)', '##')).toContain('MODE=dry-run');
+  });
+
+  describe('the bump procedure (#139 AC1-AC3, AC7, security C1, C6, C13-C15)', () => {
+    const before = section('Before you start', '##');
+    const bump = before.slice(
+      before.indexOf('Bump the Node image only'),
+      before.indexOf("NODE_IMAGE='node:24@"),
+    );
+    const flat = bump.replace(/\s+/g, ' ');
+    const code = [...bump.matchAll(/```sh\r?\n([\s\S]*?)```/g)].map((m) => m[1] ?? '');
+    const check = code.find((block) => block.includes('same-content.ts')) ?? '';
+    const lines = check.split(/\r?\n/).map((line) => line.trim());
+    const at = (text: string): number => lines.findIndex((line) => line.startsWith(text));
+
+    it('sets MODE=image-bump only in the bump bullets, never MODE=dry-run (C8, C15)', () => {
+      expect(bump).toContain('export REL="$(mktemp -d)" MODE=image-bump');
+      const count = (text: string): number => text.split('MODE=image-bump').length - 1;
+      const limits = section('Known limits', '##');
+      expect(count(limits)).toBe(1);
+      expect(count(doc)).toBe(count(bump) + count(limits));
+      expect(bump).not.toContain('MODE=dry-run');
+      expect(flat).not.toMatch(/\bignore (the|a|any) (failure|error|mismatch)/i);
+      expect(flat).not.toMatch(/treat a failed run as passed/i);
+    });
+
+    it('builds the old content first, on main, then two runs on the new digest (AC2, C6)', () => {
+      const old = bump.indexOf('mv "$REL/out" "$REL/old"');
+      const replace = bump.indexOf('Replace the digest in every block');
+      expect(bump.indexOf('export OLD_M="$(git rev-parse main)"')).toBeGreaterThan(-1);
+      expect(bump).toContain('export REF=main M="$OLD_M"');
+      expect(old).toBeGreaterThan(-1);
+      expect(old).toBeLessThan(replace);
+      for (const text of [
+        'twice',
+        'cp "$REL/out/INTEGRITY.txt" "$REL/integrity-run1.txt"',
+        'diff "$REL/integrity-run1.txt" "$REL/out/INTEGRITY.txt"',
+        'identical',
+        'baseline; record them in the PR',
+      ]) {
+        expect(flat.indexOf(text), text).toBeGreaterThan(flat.indexOf('Replace the digest'));
+      }
+    });
+
+    it('checks the content in the old image, offline and read-only (C13, C14)', () => {
+      expect(lines[0]).toBe('( set -euo pipefail');
+      expect(lines[1]).toBe('export MSYS_NO_PATHCONV=1');
+      expect(lines.at(-2)).toBe(')');
+      expect(check).toContain('git show "$1":RELEASING.md');
+      expect(check).toContain('OLD_NODE_IMAGE="$(PIN "$OLD_M")"; NEW_NODE_IMAGE="$(PIN "$M")"');
+      const pinCheck = at('[[ "$OLD_NODE_IMAGE" =~ ^node:24@sha256:[0-9a-f]{64}$ ]] ||');
+      const newCheck = at('[[ "$NEW_NODE_IMAGE" =~ ^node:24@sha256:[0-9a-f]{64}$ ]] ||');
+      const differ = at('[ "$OLD_NODE_IMAGE" != "$NEW_NODE_IMAGE" ] ||');
+      const dirs = at('for d in "$REL/old" "$REL/out"; do [ -d "$d" ] && [ ! -L "$d" ] ||');
+      const run = at('out="$(docker run --rm --network none --read-only');
+      for (const [name, index] of Object.entries({ pinCheck, newCheck, differ, dirs })) {
+        expect(index, name).toBeGreaterThan(-1);
+        expect(index, name).toBeLessThan(run);
+      }
+      expect(check).toContain('H="$(cygpath -m "$REL")"');
+      expect(check).toContain('S="$(cygpath -m "$S")"');
+      const docker = check.slice(check.indexOf('docker run'), check.indexOf('/old /new)"'));
+      for (const flag of ['--cap-drop ALL', '--security-opt no-new-privileges', '-w /src']) {
+        expect(docker, flag).toContain(flag);
+      }
+      for (const mount of ['"$S:/src:ro"', '"$H/old:/old:ro"', '"$H/out:/new:ro"']) {
+        expect(docker, mount).toContain(`-v ${mount}`);
+      }
+      expect(docker).toContain('"$OLD_NODE_IMAGE" node scripts/release/same-content.ts');
+      expect(docker).not.toMatch(/\s(-e|--env|--env-file|-p|--publish|--privileged)\s/);
+      expect(check).toContain("grep -qx 'same-content: ok'");
+    });
+
+    it('scopes the check honestly and explains the new baseline (AC3, AC7, C1)', () => {
+      for (const text of [
+        'three `<file> content-sha512-...` lines',
+        'stops the bump',
+        'never re-run it with another old build',
+        'regression check',
+        'stays the defence against a tampered image',
+        '`dist.integrity`',
+        'zlib',
+        'next packages release',
+        'unset MODE REF M OLD_M REL',
+      ]) {
+        expect(flat, text).toContain(text);
+      }
+    });
   });
 });
 

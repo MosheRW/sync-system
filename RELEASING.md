@@ -67,18 +67,74 @@ that holds a credential runs no project code. Three places:
   - `node --version` in a container of the new digest must be listed in
     `https://nodejs.org/dist/index.json` and must not be older than the
     current pin.
+  - **Before** you replace the digest, build the current content once, on
+    `main` with the current pin
+    ([ADR 0029](docs/decisions/0029-node-image-bump-verification.md)).
+    In Git Bash, from the repo root on the bump branch (still the same
+    commit as `main`), in the terminal you keep for the whole bump:
+
+    ```sh
+    export REL="$(mktemp -d)" MODE=image-bump
+    export OLD_M="$(git rev-parse main)"
+    export REF=main M="$OLD_M"
+    ```
+
+    Run the [step 2](#2-build-container-no-credential) block once, then
+    `mv "$REL/out" "$REL/old"`. `MODE=image-bump` runs the release commands
+    (`pnpm pack:check`), with no registry lookup.
+
   - Replace the digest in every block (and in this file's dry run). Record
     the old and new index digests and the `linux/amd64` manifest digest in
-    the PR.
-  - Run the [dry run](#dry-run-qa)'s step 2 block (`MODE=dry-run`) **twice**
-    on the new digest, each run on its own (nothing else heavy on the machine). Step 2 deletes
-    `$REL/out`, so save the first file before the second run with
+    the PR. Commit it, then
+    `export REF="$(git rev-parse --abbrev-ref HEAD)" M="$(git rev-parse HEAD)"`.
+  - Run the step 2 block (copied again, with the new digest; `MODE=image-bump`
+    is still set) **twice**, each run on its own (nothing else heavy on
+    the machine). Step 2 deletes `$REL/out`, so save the first file before
+    the second run with
     `cp "$REL/out/INTEGRITY.txt" "$REL/integrity-run1.txt"`, then
     `diff "$REL/integrity-run1.txt" "$REL/out/INTEGRITY.txt"` must print
     nothing. The two runs must be identical. Their values are the new
-    baseline; record them in the PR. Never compare them with the old
-    digest's values: a new image can ship a different zlib (see
-    [Known limits](#known-limits)).
+    baseline; record them in the PR.
+  - Check the content in a container of the **old** image, offline and
+    read-only. `scripts/release/same-content.ts` compares the old and the
+    new tarballs per package: the same entry paths, entry types and sha512
+    per file, gzip bytes ignored:
+
+    ```sh
+    ( set -euo pipefail
+      export MSYS_NO_PATHCONV=1
+      PIN() { git show "$1":RELEASING.md | sed -n "s/^NODE_IMAGE='\(node:[^']*\)'\$/\1/p"; }
+      OLD_NODE_IMAGE="$(PIN "$OLD_M")"; NEW_NODE_IMAGE="$(PIN "$M")"
+      [[ "$OLD_NODE_IMAGE" =~ ^node:24@sha256:[0-9a-f]{64}$ ]] || { echo 'OLD_NODE_IMAGE is not a pinned Node 24 digest'; exit 1; }
+      [[ "$NEW_NODE_IMAGE" =~ ^node:24@sha256:[0-9a-f]{64}$ ]] || { echo 'the new NODE_IMAGE is not a pinned Node 24 digest'; exit 1; }
+      [ "$OLD_NODE_IMAGE" != "$NEW_NODE_IMAGE" ] || { echo 'the old and new pins are the same'; exit 1; }
+      [ "$(git rev-parse HEAD)" = "$M" ] && [ -z "$(git status --porcelain)" ] || { echo 'check out the committed bump (M) first'; exit 1; }
+      for d in "$REL/old" "$REL/out"; do [ -d "$d" ] && [ ! -L "$d" ] || { echo "$d is missing or a symlink"; exit 1; }; done
+      S="$(pwd)"; H="$REL"
+      if command -v cygpath >/dev/null; then S="$(cygpath -m "$S")"; H="$(cygpath -m "$REL")"; fi
+      out="$(docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+        -v "$S:/src:ro" -v "$H/old:/old:ro" -v "$H/out:/new:ro" -w /src \
+        "$OLD_NODE_IMAGE" node scripts/release/same-content.ts /old /new)" || { echo 'same-content failed: stop the bump'; exit 1; }
+      printf '%s\n' "$out"
+      printf '%s\n' "$out" | grep -qx 'same-content: ok' || { echo 'no same-content: ok: stop the bump'; exit 1; }
+    )
+    ```
+
+    It must print three `<file> content-sha512-...` lines and
+    `same-content: ok`; record them in the PR. Any difference, error or
+    non-zero exit stops the bump: the new image changes what is packed.
+    Review the paths it prints; never re-run it with another old build to
+    get it green. This is a regression check that the new image packs the
+    same content. The provenance check above stays the defence against a
+    tampered image.
+
+  - The bump never compares the sha512 values with the old digest's values
+    or with the published `dist.integrity`: a new image can ship a
+    different zlib, which changes the bytes but not the content (see
+    [Known limits](#known-limits)). The next packages release (with a
+    version bump) publishes tarballs built on the new digest, and the #92
+    check of the [Dry run (QA)](#dry-run-qa) applies from that version on.
+    Then run `rm -rf "$REL"` and `unset MODE REF M OLD_M REL`.
 
 ```sh
 # the Node 24 image, pinned by digest (bump deliberately, see above)
@@ -1154,6 +1210,13 @@ export REF="$(git rev-parse --abbrev-ref HEAD)" M="$(git rev-parse HEAD)" MODE=d
   recomputes the values from the same files that step 2 hashed. Identity
   across runs is a property, used for the post-bump baseline, not the check
   ([ADR 0020](docs/decisions/0020-deterministic-packed-manifests.md), #53).
+  So the Node image bump runs step 2 with `MODE=image-bump` (no registry
+  comparison) and checks the content with `same-content.ts` in the old
+  image, a regression check, not a tamper defence
+  ([ADR 0029](docs/decisions/0029-node-image-bump-verification.md)).
+  After a bump, a Dry run (QA) on a commit whose versions are already on
+  npm fails the #92 comparison until the next version: run QA dry runs on
+  the release PR, where the versions are not published yet.
 - Every `pnpm pack` the release scripts run (`pack:check`,
   `release:dry-run`, `smoke`) passes `--config.ignore-pnpmfile=true`, so no
   pnpmfile hook can rewrite a packed `package.json`, whichever route names
