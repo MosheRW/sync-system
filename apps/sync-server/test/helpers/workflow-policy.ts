@@ -7,6 +7,10 @@ import type { Document, YAMLMap } from 'yaml';
  * instead of a line scan. Fails closed: anything the check doesn't fully
  * understand (directives, anchors, aliases, merge keys, tags, non-string
  * keys, unknown keys, unexpected shapes) is a violation.
+ *
+ * C9 (#134): no `secrets` context in any expression, in any form
+ * (`secrets.X`, `secrets['X']`, `toJSON(secrets)`, any case), so the
+ * workflow can't read or leak secrets once CI resumes.
  */
 
 /** First line of the comment that marks the paused state of ADR 0018. */
@@ -67,11 +71,14 @@ export function workflowPolicyViolations(workflow: string): string[] {
   const ambiguous = ambiguityViolations(doc);
   if (ambiguous.length > 0) return ambiguous;
 
+  // C9: no secrets context in any expression (#134). Collected before any
+  // shape check so no later early return can skip it.
+  const violations = secretsContextViolations(doc);
+
   const root = doc.contents;
-  if (!isMap(root)) return ['top level: the workflow must be a mapping'];
+  if (!isMap(root)) return ['top level: the workflow must be a mapping', ...violations];
 
   // C4: known top-level keys only; on, permissions and jobs are required.
-  const violations: string[] = [];
   for (const key of mapKeys(root)) {
     if (!TOP_LEVEL_KEYS.includes(key)) violations.push(`top level: key '${key}' is not allowed`);
   }
@@ -222,5 +229,60 @@ function jobsViolations(jobs: unknown): string[] {
       }
     }
   }
+  return violations;
+}
+
+/** Start of a GitHub expression. */
+const EXPRESSION_START = '${{';
+/**
+ * The `secrets` context as a whole identifier, in any case. `u` makes the
+ * `i` fold Unicode too (U+017F long s matches `s`, security R3). Fixed
+ * literal with single-character lookarounds and no quantifiers: linear.
+ */
+const SECRETS_TOKEN = /(?<![A-Za-z0-9_-])secrets(?![A-Za-z0-9_-])/iu;
+const SNIPPET_LENGTH = 60;
+
+/**
+ * C9 (#134, security R1-R4): every string scalar, key or value, at any
+ * depth, is scanned from its first `${{` to its end, without looking for
+ * the closing `}}` (GitHub skips `}}` inside string literals, so span
+ * matching leaves gaps). The whole value of any `if` key (any case, any
+ * depth) is scanned too, since GitHub evaluates `if:` without `${{ }}`.
+ */
+function secretsContextViolations(doc: Document): string[] {
+  const violations: string[] = [];
+  const check = (text: string): void => {
+    const match = SECRETS_TOKEN.exec(text);
+    if (match) {
+      const start = Math.max(0, match.index - SNIPPET_LENGTH / 2);
+      const snippet = text.slice(start, start + SNIPPET_LENGTH);
+      violations.push(
+        `secrets: the secrets context is not allowed in an expression ('${snippet}')`,
+      );
+    }
+  };
+  visit(doc, {
+    Pair(_key, pair) {
+      const key: unknown = pair.key;
+      if (!isScalar(key) || typeof key.value !== 'string' || !/^if$/i.test(key.value)) return;
+      const value: unknown = pair.value;
+      if (isScalar(value)) {
+        if (typeof value.value === 'string') check(value.value);
+      } else if (value !== null && value !== undefined) {
+        violations.push(`if: '${key.value}' must be a single expression, not a collection`);
+      }
+    },
+    Scalar(_key, node) {
+      if (typeof node.value !== 'string') return;
+      const text = node.value;
+      const first = text.indexOf(EXPRESSION_START);
+      if (first === -1) return;
+      check(text.slice(first));
+      // Extra signal only (R1): nothing above depends on finding `}}`.
+      if (text.lastIndexOf('}}') < text.lastIndexOf(EXPRESSION_START)) {
+        violations.push(`expression: unterminated '${EXPRESSION_START}'`);
+      }
+    },
+  });
   return violations;
 }
