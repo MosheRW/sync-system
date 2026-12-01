@@ -1,6 +1,6 @@
 # 0029. Verifying a Node image digest bump
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-01
 - Issue: #139
 
@@ -60,9 +60,8 @@ build and smoke on the new digest in every option.
    - Pros: no new code; the shortest bump.
    - Cons: proves only that the new image packs deterministically. Nothing
      checks the claim in "Known limits" that the content stays the same. A
-     new image that changes the packed files (a regression, or a tampered
-     image that slipped past the provenance check) gives two identical runs
-     and passes. The first packages release on the new digest would publish
+     new image that changes the packed files (a regression) gives two
+     identical runs and passes. The first packages release on the new digest would publish
      those files.
 2. **B. Content comparison against the published npm tarballs.** Pack the
    latest released tag on the new digest, download the published tarballs,
@@ -86,20 +85,29 @@ build and smoke on the new digest in every option.
    on a difference, the paths that differ, and exits non-zero.
    - Pros: turns the "content stays the same" claim into a machine check; no
      network and no untrusted input (only tarballs this procedure built);
-     ignores zlib-only differences by design (AC3); catches an image that
-     changes the packed files.
+     ignores zlib-only differences by design (AC3); catches a new image that
+     unintentionally changes the packed files (a regression check).
    - Cons: one more full step 2 run on the old digest (about as long as each
      new run); a small new script and test. A legitimate Node change that
      alters the build output would stop the bump; that is a real finding to
      review, not a false alarm. It trusts the old image, which was the
-     release image until now.
+     release image until now. It is not a defence against a hostile image:
+     the minimal tar reader (`readTarball`) ignores pax `size`/`linkpath`,
+     header checksums and `linkname`, so a crafted tarball could read as
+     identical here and differently to npm, and an image could behave
+     honestly at bump time only. The provenance and attestation checks stay
+     the defence against a tampered image.
 
 ## Decision
+
+Decided by the maintainer at Gate 2 (2026-12-01).
 
 D1: option 1, `MODE=image-bump`. D2: option C, content comparison against an
 old-digest build, run in the old image. Together they give the bump a green
 path without touching the #92 guard, and keep a content-level check that
-does not depend on gzip bytes or the network.
+does not depend on gzip bytes or the network. C is a regression check that
+the new image packs the same content; the provenance checks of the pinned
+image remain the defence against a tampered image.
 
 ## Consequences
 
@@ -112,7 +120,8 @@ does not depend on gzip bytes or the network.
   values across digests or with `dist.integrity`.
 - The next packages release (with a version bump) publishes tarballs built
   on the new digest; the #92 check applies again from the first version
-  published on it.
-- This refines the bump procedure of ADR 0020 (which stays accepted); if A
-  is chosen instead of C, `same-content.ts` is dropped and everything else
-  holds.
+  published on it. Until then, a Dry run (QA) on a commit whose versions
+  are already on npm fails the #92 comparison (zlib bytes); run QA dry runs
+  on the release PR, where the versions are not published yet. The guard is
+  not changed.
+- This refines the bump procedure of ADR 0020 (which stays accepted).
