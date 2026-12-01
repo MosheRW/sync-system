@@ -1,17 +1,18 @@
 # State: #127 test(sync-server): heartbeat 'keeps a client that answers pings' flaky under load
 - Path: fast
-- Phase: validation
+- Phase: ready-to-merge
 - Branch: test/127-heartbeat-pong-flake
 - PR: #147
 - Plan approved by user: yes (Gate 2, 2026-12-01, no ADRs)
 - Security-sensitive: no
 - Review rounds: 1
-- Last updated by: qa
+- Last updated by: orchestrator
 ## Model log
 - pm groom: opus (rule: Sonnet quota exhausted until 2026-12-02) → DONE
 - architect plan: opus (rule: Sonnet quota exhausted; pm NEXT_MODEL sonnet) → DONE
 - engineer implement: opus (rule: Sonnet quota exhausted; architect Implementer model sonnet) → DONE
 - qa review r1: opus (rule: Sonnet quota exhausted; engineer NEXT_MODEL sonnet) → PASS
+- security code r1: opus (rule: always opus) → PASS (0 findings; audit cross-spawn known, #142)
 ## Implementation results (2026-12-01)
 - Chunk 1 done: `heartbeat.test.ts` "keeps a client that answers pings" uses a 1 000 ms heartbeat, waits for 3 client-seen pings (`waitUntil` 10 s), 4 assertions, 30 s test timeout; `sleep` import removed.
 - Stall evidence (scratch copy, deleted, never committed): old test (40 ms) + 300 ms busy-wait in the first `ping` listener: client terminated (`heartbeat_terminated`); with the original `sleep(250)` check the assertion passed only because the overdue sleep timer resolved before the termination, with the check 100 ms later it failed. New test (1 000 ms), D = 300: passed. New test, D = 1 200: failed (documented bound).
