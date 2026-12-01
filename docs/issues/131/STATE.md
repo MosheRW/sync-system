@@ -1,12 +1,12 @@
 # State: #131 test(server): drop scripting and keyspace-scan commands from the userWithoutGet ACL user
 - Path: fast
-- Phase: ready-to-merge
+- Phase: merged (PR #137 merged 2026-12-01 as 4f476f2)
 - Branch: test/131-acl-drop-scripting-scan
 - PR: #137
 - Plan approved by user: yes (Gate 2, with security advisory L1: add a read-only FUNCTION LIST probe; L2 out of scope, no change)
 - Security-sensitive: no (architect; pm had yes, test fixture only, see architecture.md)
 - Review rounds: 1 (QA round 1: PASS)
-- Last updated by: qa
+- Last updated by: pm
 ## Model log
 - pm grooming: opus (rule: sonnet quota exhausted) → DONE
 - architect plan: opus (NEXT_MODEL + sonnet quota) → DONE
