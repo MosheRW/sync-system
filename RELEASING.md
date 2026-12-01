@@ -520,7 +520,11 @@ Build from a fresh clone of the tag, check it, then push one multi-platform
 build with the same tags to both registries.
 
 Check first (no credential). It deletes an old clone before cloning, so it can
-always be run again:
+always be run again. It runs only with the Phase B `REL` (the release folder
+of `V`) or, with `MODE=dry-run`, the dry run's `mktemp -d` folder; any other
+`REL` stops it before anything is removed. It also stops if `REL` is not an
+existing folder or if `REL` or `IMG` is a symlink (in Git Bash a junction
+counts as one too):
 
 ```sh
 ( set -euo pipefail
@@ -528,6 +532,13 @@ always be run again:
   [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'set V=X.Y.Z'; exit 1; }
   [[ "$M" =~ ^[0-9a-f]{40}$ ]] || { echo 'set M (step 1)'; exit 1; }
   [ -n "${REL:-}" ] && [ "${IMG:-}" = "$REL/image" ] || { echo 'set REL and IMG (Phase B setup)'; exit 1; }
+  if [ "${MODE:-release}" = dry-run ]; then
+    TD="${TMPDIR:-/tmp}"
+    [ "$(dirname "$REL")" = "${TD%/}" ] && [[ "$(basename "$REL")" == tmp.* ]] || { echo 'MODE=dry-run: REL is not a mktemp -d folder (Dry run (QA))'; exit 1; }
+  else
+    [ "${REL:-}" = "$HOME/sync-release-$V" ] || { echo 'REL is not the release folder of V (Phase B setup)'; exit 1; }
+  fi
+  [ -d "$REL" ] && [ ! -L "$REL" ] && [ ! -L "$IMG" ] || { echo 'REL is not a folder, or REL or IMG is a symlink (Phase B setup)'; exit 1; }
   SRC_URL="${SRC_URL:-https://github.com/MosheRW/sync-system.git}"; REF="${REF:-v$V}"
   D="$IMG"; if command -v cygpath >/dev/null; then D="$(cygpath -m "$IMG")"; fi
   rm -rf "$D/src"
@@ -579,6 +590,12 @@ receives the registry logins and pushes the image. The default builder
 itself, which is updated with Docker, not by this pin; the push never uses
 it.
 
+Create the builder and run the push block with the same current Docker
+context (`docker context show` prints it): the block's `docker inspect`
+reads the engine of the current context, while the build runs on the engine
+the builder stored when it was created, so only then does the check look at
+the BuildKit that receives the logins.
+
 Create two tokens right before the push block, each with the shortest
 expiry offered (a custom date of the next day; never "No expiration"):
 
@@ -607,9 +624,12 @@ macOS `docker-credential-osxkeychain list`. Look at
 `~/.docker/config.json` too.
 
 Then push. The block checks the clone again (a resumed terminal must not
-push a stale one). The registry logins use a temporary `DOCKER_CONFIG`
-(never under `$REL`), and the `trap` is set before the first login so both
-logouts and the removal of the config run on every exit:
+push a stale one), and that `REL` is the release folder of `V` and neither
+`REL` nor `IMG` is a symlink, so the image is built only from your own
+`chmod 700` folder (a dry run's `REL` never reaches the push). The registry
+logins use a temporary `DOCKER_CONFIG` (never under `$REL`), and the `trap`
+is set before the first login so both logouts and the removal of the config
+run on every exit:
 
 ```sh
 ( set -euo pipefail
@@ -618,6 +638,8 @@ logouts and the removal of the config run on every exit:
   [[ "$V" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+$ ]] || { echo 'set V=X.Y.Z'; exit 1; }
   MAJOR="${BASH_REMATCH[1]}"; MINOR="${BASH_REMATCH[2]}"
   [ -n "${REL:-}" ] && [ "${IMG:-}" = "$REL/image" ] || { echo 'set REL and IMG (Phase B setup)'; exit 1; }
+  [ "${REL:-}" = "$HOME/sync-release-$V" ] || { echo 'REL is not the release folder of V (Phase B setup)'; exit 1; }
+  [ -d "$REL" ] && [ ! -L "$REL" ] && [ ! -L "$IMG" ] || { echo 'REL is not a folder, or REL or IMG is a symlink (Phase B setup)'; exit 1; }
   D="$IMG"; if command -v cygpath >/dev/null; then D="$(cygpath -m "$IMG")"; fi
   [ "$(git -C "$D/src" rev-parse HEAD)" = "$M" ] || { echo 'the clone is not the release commit: run the check block again'; exit 1; }
   [ -z "$(git -C "$D/src" status --porcelain --ignored)" ] || { echo 'the clone is not clean: run the check block again'; exit 1; }
@@ -1082,8 +1104,10 @@ export REF="$(git rev-parse --abbrev-ref HEAD)" M="$(git rev-parse HEAD)" MODE=d
    `export SRC_URL="file://$(if command -v cygpath >/dev/null; then cygpath -m "$(pwd)"; else pwd; fi)"`
    first. Git Bash needs the `cygpath -m` form because the block sets
    `MSYS_NO_PATHCONV=1`. The block then clones `$REF`, checks `M`, builds
-   `linux/amd64` with `--load` and checks that `/health` reports `V`. Do not
-   run the push block.
+   `linux/amd64` with `--load` and checks that `/health` reports `V`. It
+   accepts this `REL` only with `MODE=dry-run` and the `TMPDIR` that
+   `mktemp -d` used, so run it in the same terminal as the export lines
+   above. Do not run the push block.
 
 ## Residual risk
 
