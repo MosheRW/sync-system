@@ -1,12 +1,12 @@
 # State: #56 test(server): harden repo-hygiene ci.yml trigger and permissions checks
 - Path: fast
-- Phase: ready-to-merge
+- Phase: merged (PR #107 merged 2026-11-30 as 78f60a1)
 - Branch: test/56-harden-ci-yml-checks
 - PR: #107
 - Plan approved by user: yes
 - Security-sensitive: yes
 - Review rounds: 1
-- Last updated by: orchestrator (merged origin/main 2026-11-30, full local checks green)
+- Last updated by: pm
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: opus (rule: when in doubt go higher; possible dependency decision) → DONE

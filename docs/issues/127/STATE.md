@@ -1,12 +1,12 @@
 # State: #127 test(sync-server): heartbeat 'keeps a client that answers pings' flaky under load
 - Path: fast
-- Phase: ready-to-merge
+- Phase: merged (PR #147 merged 2026-12-01 as ab8cee7)
 - Branch: test/127-heartbeat-pong-flake
 - PR: #147
 - Plan approved by user: yes (Gate 2, 2026-12-01, no ADRs)
 - Security-sensitive: no
 - Review rounds: 1
-- Last updated by: orchestrator
+- Last updated by: pm
 ## Model log
 - pm groom: opus (rule: Sonnet quota exhausted until 2026-12-02) → DONE
 - architect plan: opus (rule: Sonnet quota exhausted; pm NEXT_MODEL sonnet) → DONE
