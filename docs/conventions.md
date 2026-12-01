@@ -26,8 +26,14 @@ GitHub CI (`.github/workflows/ci.yml`) runs the CI row's checks on `push` and
 exactly these two states; while paused, the `RELEASING.md` step 2 build
 container is the CI of record
 ([0018](decisions/0018-ci-workflow-while-actions-is-blocked.md)). The test
-parses `ci.yml` with `yaml` 2.9.1 (an exact-pinned dev dependency of
-`apps/sync-server`, test-only) and fails closed: one YAML 1.2 document, no
+parses every workflow file under `.github/workflows/` (`.yml`/`.yaml`, any
+case, found by listing the directory), not only `ci.yml`, and fails if the
+directory holds anything else (another extension, a subdirectory, a
+symlink) or no workflow at all (#141). A new workflow that needs more than
+this policy allows (a release workflow, say) gets its own per-file policy,
+not wider shared rules. It parses them with `yaml` 2.9.1 (an exact-pinned
+dev dependency of `apps/sync-server`, test-only) and fails closed: one
+YAML 1.2 document, no
 directives, anchors, aliases, merge keys or tags, triggers and the
 `contents: read` token checked on the parsed values, and no job-level
 `permissions`, `uses` or `secrets`
@@ -35,6 +41,9 @@ directives, anchors, aliases, merge keys or tags, triggers and the
 `secrets` context in any expression, in any form or case (`secrets.X`,
 `secrets['X']`, `toJSON(secrets)`): every string scalar is scanned from
 its first `${{` to its end, and every `if:` value as a whole (#134).
+Every `uses` at any depth (block or flow style, quoted or not) must be
+pinned to a full 40-character commit SHA, checked on the parsed YAML next
+to the line check that also wants the `# vX` comment (#141).
 
 `.github/CODEOWNERS` assigns `.github/` (the workflows and CODEOWNERS
 itself), the policy helper and its tests, and the sync-server vitest
