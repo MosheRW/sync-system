@@ -1,16 +1,18 @@
 # State: #128 fix(release): run reader R2 checks without the npm packages dry run (follow-up to #77)
 - Path: fast
-- Phase: implementation
+- Phase: validation
 - Branch: fix/128-reader-r2-check-mode
 - PR: #140
 - Plan approved by user: yes (2026-12-01)
 - Security-sensitive: no
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
 ## Model log
 - pm grooming: opus (rule: Sonnet quota exhausted; default sonnet) → DONE
 - architect plan: opus (default; NEXT_MODEL opus) → DONE
 - engineer implement: opus (rule: Sonnet quota exhausted; plan said sonnet) → DONE
+- qa review r1: opus (rule: Sonnet quota exhausted; default sonnet) → PASS
+- QA verdict (round 1): PASS, 7/7 criteria met; cross-spawn audit failure judged pre-existing and out of scope (follow-up issue advised)
 ## Open questions
 - `pnpm audit --audit-level=high` in the step 2 block fails on 2026-12-01: critical GHSA-ghv9-86vm-4v8m in `cross-spawn@7.0.6` (via eslint; patched >=7.1.0). Same lockfile as main, so it blocks every step 2 run (release, dry-run, check, R2) until fixed. Needs a dependency change outside this plan (follow-up issue). The manual check/dry-run verifications used a scratch copy of the block that only tolerated the audit failure.
 ## Deviations from plan
