@@ -1,16 +1,17 @@
 # State: #100 docs(release): explain integrity-mismatch failure in reader release step R2
 - Path: fast
-- Phase: architecture
-- Branch: docs/100-r2-integrity-mismatch
-- PR: #135
-- Plan approved by user: no
+- Phase: folded into #128 (user decision at Gate 2, 2026-12-01)
+- Branch: docs/100-r2-integrity-mismatch (docs carried onto fix/128-reader-r2-check-mode)
+- PR: #135 (draft, not shipped; the user closes it)
+- Plan approved by user: no (folded instead)
 - Security-sensitive: no
 - Review rounds: 0
-- Last updated by: architect
+- Last updated by: pm
 ## Model log
-- pm grooming: Claude Opus 5.5 → DONE
+- pm grooming: opus (rule: Sonnet quota exhausted until 2026-12-02; default sonnet) → DONE
+- architect plan: opus (default) → DONE (Superseded by #128: yes)
 ## Open questions
-- Architect verdict: superseded by #128 (yes); recommend folding #100 into #128 (its PR `Closes #100`). Ship #100 as an interim fix only if a reader release is due before #128. User decides at Gate 2.
-- Separate gap: the Node image bump runs step 2 `MODE=dry-run` on already-published versions; a new digest (zlib) can trip the #92 guard. Suggest a follow-up issue.
+- none (resolved: #100 folded into #128; #128's PR says `Closes #100`)
 ## Deviations from plan
-- none
+- #100 is not implemented on its own; its acceptance criterion is carried into docs/issues/128/spec.md.
+- The Node image bump gap found by the architect goes to a separate follow-up issue.
