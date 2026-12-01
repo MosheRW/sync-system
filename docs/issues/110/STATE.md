@@ -1,12 +1,12 @@
 # State: #110 test(sync-server): more redis tests flaky under concurrent load (follow-up to #87)
 - Path: fast
-- Phase: validation
+- Phase: ready-to-merge
 - Branch: test/110-redis-load-flakes
 - PR: #149
 - Plan approved by user: yes (Gate 2 round 2)
 - Security-sensitive: no
 - Review rounds: 1
-- Last updated by: qa
+- Last updated by: orchestrator
 ## Model log
 - pm groom: opus (rule: Sonnet quota exhausted until 2026-12-02) → DONE
 - architect plan: opus (rule: default for open investigation) → DONE
@@ -14,6 +14,7 @@
 - architect revise: opus (rule: engineer BLOCKED, plan revision) → DONE
 - engineer continue (rev 1): opus (rule: continuation after BLOCKED) → DONE
 - qa review r1: opus (rule: Sonnet quota exhausted; engineer NEXT_MODEL sonnet) → PASS
+- security code r1: opus (rule: always opus) → PASS (0 findings; audit cross-spawn known, #142)
 ## Gate 2 decisions (user, 2026-12-01)
 - The take-back waits 2 s / 5 s → 8 s, the restart-timers 30 s `testTimeout` and the cluster connect deadline 2 s → 10 s are justified timeout increases, not weakened assertions (same reading as #112).
 - A follow-up issue for multi-delivery's other tests is opened separately by the pm; not in this PR.
