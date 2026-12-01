@@ -536,7 +536,8 @@ function secretInImage(text: string): string | null {
 /**
  * A secret assignment: `NAME: value`, `NAME=value`, `NAME+=value`, `- NAME=value`, at line
  * start, after `{`, `[` or `,` in a flow map/sequence, after a shell `&&`, `&`, `||`, `|`, `;`,
- * `(` or `` ` `` (#126 N2), or after a systemd `Environment=`; optionally behind `export`, `readonly`, `local`,
+ * `(` or `` ` `` (#126 N2), or a `case` arm's `)` (#126 security S3), or after a systemd
+ * `Environment=`; optionally behind `export`, `readonly`, `local`,
  * `env`, `sudo`, `time`, `declare` or `typeset`, each with at most one `-<flags>` (#51, #59).
  * A bare `NAME=` after a blank is matched too (group `word`), which covers every prefix
  * (`env -i`, `sudo env`, `export A=1 NAME=x`, Dockerfile `ENV A=1 NAME=x`) without a list;
@@ -546,7 +547,7 @@ function secretInImage(text: string): string | null {
  * The named groups give the value's context: see {@link valueContext}.
  */
 const SECRET_ASSIGNMENT =
-  /(?:(?:^|(?<lead>(?<!\$)\{|\[|,|&&?|\|\|?|;|\(|`|Environment=))[ \t]*(?<keyword>(?:export|readonly|local|env|sudo|time|declare|typeset)(?:[ \t]+-[A-Za-z]+)?[ \t]+)?(?<dash>-[ \t]*)?["']?|(?<=[ \t])(?<word>))(TOKEN_SECRET(?:_PREVIOUS)?|REDIS_URL)["']?[ \t]*(?<sep>:|\+?=)[ \t]*/gm;
+  /(?:(?:^|(?<lead>(?<!\$)\{|\[|,|&&?|\|\|?|;|\(|\)|`|Environment=))[ \t]*(?<keyword>(?:export|readonly|local|env|sudo|time|declare|typeset)(?:[ \t]+-[A-Za-z]+)?[ \t]+)?(?<dash>-[ \t]*)?["']?|(?<=[ \t])(?<word>))(TOKEN_SECRET(?:_PREVIOUS)?|REDIS_URL)["']?[ \t]*(?<sep>:|\+?=)[ \t]*/gm;
 
 /**
  * A Kubernetes `- name: NAME` line followed by a `value:` line (#59). Kubernetes does not
@@ -782,6 +783,10 @@ describe('operator guide passes secrets safely (#51)', () => {
       'REDIS_URL=${REDIS_URL}`echo abc`',
       'TOKEN_SECRET="$(openssl rand -base64 32)"`echo abc`',
       '`TOKEN_SECRET=${TOKEN_SECRET}`',
+      // A `case` arm's `)` starts an assignment too (#126 security S3).
+      'a)TOKEN_SECRET=abc;;',
+      'a)TOKEN_SECRET_PREVIOUS=abc;;',
+      'a) REDIS_URL=redis://:pw@redis;;',
       '        - name: TOKEN_SECRET\n          value: abc',
       "        - name: 'REDIS_URL'\n          value: redis://:pw@redis",
       '        - name: TOKEN_SECRET_PREVIOUS\n          value: ${TOKEN_SECRET_PREVIOUS}',
@@ -798,6 +803,7 @@ describe('operator guide passes secrets safely (#51)', () => {
       'TOKEN_SECRET=${TOKEN_SECRET} \\',
       'x&TOKEN_SECRET=${TOKEN_SECRET}',
       'TOKEN_SECRET=${TOKEN_SECRET}& node dist/index.js',
+      'a)TOKEN_SECRET=${TOKEN_SECRET};;',
       `printf 'TOKEN_SECRET=%s\\n' "$(openssl rand -base64 32)" > "$HOME/sync-server.env"`,
       '    environment: [TOKEN_SECRET=${TOKEN_SECRET}]',
       '    environment: [TOKEN_SECRET=${TOKEN_SECRET}, SYNC_CONFIG_PATH=/x]',
