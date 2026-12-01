@@ -9,6 +9,7 @@
 - Security verdict: PASS (code mode, round 1, 2026-12-01; https://github.com/MosheRW/sync-system/pull/157#issuecomment-7321191135); low advisories: lstat/readFileSync gap (unreachable: ro mounts, offline), capped gunzip result discarded and lib.ts re-decompresses uncapped (safe today)
 - Gate 3: reported 2026-12-01; stacked on #156 (on #154), merge bottom-up
 - Last updated by: orchestrator
+- Advisories: all open low advisories ACCEPTED by the user at Gate 3 (2026-12-01); the two same-content.ts hardening gaps go into a later release-script PR (no new issue)
 ## Model log
 - pm groom: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00) → DONE
 - architect plan: opus (NEXT_MODEL opus) → DONE
