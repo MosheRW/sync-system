@@ -1,12 +1,12 @@
 # State: #150 test(sync-server): remaining multi-delivery redis tests flaky under concurrent load (follow-up to #110)
 - Path: fast
-- Phase: validation
+- Phase: ready-to-merge (Gate 3 reached 2026-12-01; PR #152 will stack on this branch)
 - Branch: test/150-multi-delivery-load-flakes
 - PR: #158
 - Plan approved by user: yes (2026-12-01, Gate 2): Q1 = A; Revision 1 (2026-12-01): Q2 = B
 - Security-sensitive: no
 - Review rounds: 2 (QA round 1: FAIL, strict stress bar; QA round 2: PASS on the Revision 1 bars)
-- Last updated by: qa
+- Last updated by: orchestrator
 ## Model log
 - pm grooming: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00) → DONE
 - architect plan: opus (default) → DONE
