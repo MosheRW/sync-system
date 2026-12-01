@@ -902,7 +902,7 @@ variable, no mount and no credential.
   rm -rf "$D/src" "$D/checked"
   git clone --quiet --branch "$REF" --depth 1 "$SRC_URL" "$D/src"
   [ "$(git -C "$D/src" rev-parse HEAD)" = "$RM" ] || { echo 'the clone is not the reader commit'; exit 1; }
-  [ -z "$(git -C "$D/src" status --porcelain)" ] || { echo 'the clone is not clean'; exit 1; }
+  [ -z "$(git -C "$D/src" status --porcelain --ignored)" ] || { echo 'the clone is not clean'; exit 1; }
   docker buildx build --platform linux/amd64 --load -f "$D/src/apps/reader/Dockerfile" \
     --label "org.opencontainers.image.version=$RV" --label "org.opencontainers.image.revision=$RM" \
     -t "sync-reader-check:$RV" "$D/src"
@@ -967,7 +967,7 @@ config run on every exit:
   D="$IMG"; if command -v cygpath >/dev/null; then D="$(cygpath -m "$IMG")"; fi
   [ -f "$D/checked" ] && [ "$(tail -n 1 "$D/checked")" = "$RM" ] || { echo 'R3 has not passed for RM: run R3 first'; exit 1; }
   [ "$(git -C "$D/src" rev-parse HEAD)" = "$RM" ] || { echo 'the clone is not the reader commit'; exit 1; }
-  [ -z "$(git -C "$D/src" status --porcelain)" ] || { echo 'the clone is not clean'; exit 1; }
+  [ -z "$(git -C "$D/src" status --porcelain --ignored)" ] || { echo 'the clone is not clean'; exit 1; }
   # buildx keeps its builders in the host config; the logins go only to the temporary one
   HOST_CFG="${DOCKER_CONFIG:-$HOME/.docker}"; if command -v cygpath >/dev/null; then HOST_CFG="$(cygpath -m "$HOST_CFG")"; fi
   BX="${BUILDX_CONFIG:-$HOST_CFG/buildx}"; if command -v cygpath >/dev/null; then BX="$(cygpath -m "$BX")"; fi

@@ -1359,7 +1359,7 @@ describe('RELEASING.md reader image release (#77, ADR 0023, security.md controls
   it('checks the image from a fresh clone and marks it checked only at the end (control 5, M1)', () => {
     expect(checkBlock).toContain('git clone --quiet --branch "$REF" --depth 1 "$SRC_URL" "$D/src"');
     expect(checkBlock).toContain('[ "$(git -C "$D/src" rev-parse HEAD)" = "$RM" ]');
-    expect(checkBlock).toContain('[ -z "$(git -C "$D/src" status --porcelain)" ]');
+    expect(checkBlock).toContain('[ -z "$(git -C "$D/src" status --porcelain --ignored)" ]');
     expect(checkBlock).toContain('rm -rf "$D/src" "$D/checked"');
     expect(checkBlock).toContain('/health');
     expect(checkBlock).toContain('\\"version\\":\\"$RV\\"');
@@ -1381,7 +1381,7 @@ describe('RELEASING.md reader image release (#77, ADR 0023, security.md controls
     const code = pushBlock.slice(pushBlock.indexOf('```sh'));
     const guard = code.indexOf('[ "$(tail -n 1 "$D/checked")" = "$RM" ]');
     const head = code.indexOf('[ "$(git -C "$D/src" rev-parse HEAD)" = "$RM" ]');
-    const clean = code.indexOf('[ -z "$(git -C "$D/src" status --porcelain)" ]');
+    const clean = code.indexOf('[ -z "$(git -C "$D/src" status --porcelain --ignored)" ]');
     const login = code.indexOf('docker login');
     for (const at of [guard, head, clean]) {
       expect(at).toBeGreaterThan(-1);
