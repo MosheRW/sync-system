@@ -370,6 +370,8 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
   it('pins both containers by digest (L1)', () => {
     expect(shell).toMatch(/node:24@sha256:[0-9a-f]{64}/);
     for (const match of shell.matchAll(/node:24(\S*)/g)) {
+      // #139: the bump's pin check (`=~ ^node:24@sha256:[0-9a-f]{64}$ ]]`) is no pin
+      if (match[0] === 'node:24@sha256:[0-9a-f]{64}$') continue;
       expect(match[1], match[0]).toMatch(/^@sha256:[0-9a-f]{64}/);
     }
   });
@@ -621,7 +623,18 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
       expect(doc).not.toContain('[ -n "${IMG:-}" ] && [ "$IMG" = "${REL:-}/image" ]');
       const all = blocks(sixth);
       const check = all.find((lines) => at(lines, 'rm -rf "$D/src"') > -1) ?? [];
-      const push = all.find((lines) => at(lines, 'docker buildx build ') > -1) ?? [];
+      const push = all.find((lines) => lines.some((line) => line.includes(' --push'))) ?? [];
+      expect(
+        push.some((l) => l.includes(' --push')),
+        '--push',
+      ).toBe(true);
+      expect(
+        push.some((l) => l.includes('--load')),
+        'no --load',
+      ).toBe(false);
+      expect(all.indexOf(check), 'check block').toBeGreaterThan(-1);
+      expect(all.indexOf(push), 'push block').toBeGreaterThan(-1);
+      expect(all.indexOf(push), 'push block').not.toBe(all.indexOf(check));
       // T2: the guard runs before D is set and before anything under it is removed or read
       expect(at(check, guard), guard).toBeGreaterThan(-1);
       expect(at(check, guard), 'before D="$IMG"').toBeLessThan(at(check, 'D="$IMG"'));
@@ -1104,6 +1117,58 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
       },
     );
 
+    it.each([['6. The server image'], ['R4. Push the image']])(
+      'checks the builder again right before the build in %s (#145, #108 L-2)',
+      (heading) => {
+        const code = pushCode(heading);
+        const lines = code.split(/\r?\n/).map((line) => line.trim());
+        const at = (text: string): number => lines.findIndex((line) => line.startsWith(text));
+        const nodes = at('NODES=');
+        const single = at(`[ "$(grep -c '^Endpoint:' <<<"$NODES")" = 1 ] &&`);
+        const run = at('RUN=');
+        const compare = at('[ "$RUN" = "$BK" ] ||');
+        const prompt = at('read -rs -p');
+        const lastUnset = lines.lastIndexOf('unset T');
+        const build = at('docker buildx build --builder sync-release');
+        for (const [name, i] of Object.entries({ nodes, single, run, compare, prompt })) {
+          expect(i, name).toBeGreaterThan(-1);
+        }
+        expect(lastUnset).toBeGreaterThan(prompt);
+        expect(build).toBeGreaterThan(lastUnset);
+        // after the last token, directly before the build: one comment, then a
+        // byte-identical copy of the pre-prompt checks, without the bootstrap (RC1, RC6)
+        const between = lines.slice(lastUnset + 1, build);
+        expect(between.filter((line) => line.startsWith('#'))).toHaveLength(1);
+        expect(between[0]).toMatch(/^# /);
+        expect(between.slice(1)).toEqual([lines[nodes], lines[single], lines[run], lines[compare]]);
+        // no bootstrap, no export, no token in the re-check (RC2)
+        for (const line of between) {
+          expect(line).not.toContain('--bootstrap');
+          expect(line).not.toMatch(/\bexport\b/);
+          expect(line).not.toMatch(/\$\{?[TS]\b/);
+        }
+        expect(code.split('export DOCKER_CONFIG=').length - 1).toBe(1);
+        // every stop fails closed and says how to recover (RC3)
+        for (const line of [between[2] ?? '', between[4] ?? '']) {
+          expect(line).toMatch(/exit 1; \}$/);
+          expect(line).toContain('docker buildx rm sync-release');
+          expect(line).toContain('create the pinned builder again');
+        }
+        // the pre-prompt check stays before the first token prompt (RC4)
+        expect(compare).toBeLessThan(prompt);
+        // the prose says so (RC5)
+        const flat = step(heading).replace(/\s+/g, ' ');
+        expect(flat).toContain(
+          heading.startsWith('6.')
+            ? 'it checks the builder again the same way, without bootstrapping it'
+            : 'checks it again right before `docker buildx build`',
+        );
+        if (heading.startsWith('6.')) {
+          expect(flat).toContain('the `trap` has logged out, and you revoke both tokens');
+        }
+      },
+    );
+
     it('has exactly two BK lines, identical checks in both push blocks (#108, C1, C6)', () => {
       const bkLines = doc.split(/\r?\n/).filter((line) => line.includes("BK='moby/buildkit:"));
       expect(bkLines).toHaveLength(2);
@@ -1115,7 +1180,8 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
           .filter((line) =>
             /^(BK=|NODES=|\[ "\$\(grep -c|DOCKER_CONFIG="\$HOST_CFG"|RUN=|\[ "\$RUN")/.test(line),
           );
-      expect(checks(pushCode('6. The server image'))).toHaveLength(6);
+      // 6 pre-prompt checks plus the re-check before the build (#145)
+      expect(checks(pushCode('6. The server image'))).toHaveLength(10);
       expect(checks(pushCode('R4. Push the image'))).toEqual(
         checks(pushCode('6. The server image')),
       );
@@ -1260,6 +1326,11 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
       'zlib',
       'step 4',
       '(docs/decisions/0020-deterministic-packed-manifests.md)',
+      // #139, ADR 0029 (security M1, L6)
+      '`MODE=image-bump`',
+      'a regression check, not a tamper defence',
+      '(docs/decisions/0029-node-image-bump-verification.md)',
+      'run QA dry runs on the release PR',
     ]) {
       expect(limits, text).toContain(text);
     }
@@ -1275,8 +1346,8 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
       'node --version',
       'https://nodejs.org/dist/index.json',
       'linux/amd64',
-      // R5 (two dry runs, compared by machine)
-      '[dry run](#dry-run-qa)',
+      // R5 (two runs on the new digest, compared by machine; #139 image-bump)
+      'MODE=image-bump',
       'twice',
       'cp "$REL/out/INTEGRITY.txt" "$REL/integrity-run1.txt"',
       'diff "$REL/integrity-run1.txt" "$REL/out/INTEGRITY.txt"',
@@ -1359,7 +1430,7 @@ describe('RELEASING.md reader image release (#77, ADR 0023, security.md controls
   it('checks the image from a fresh clone and marks it checked only at the end (control 5, M1)', () => {
     expect(checkBlock).toContain('git clone --quiet --branch "$REF" --depth 1 "$SRC_URL" "$D/src"');
     expect(checkBlock).toContain('[ "$(git -C "$D/src" rev-parse HEAD)" = "$RM" ]');
-    expect(checkBlock).toContain('[ -z "$(git -C "$D/src" status --porcelain)" ]');
+    expect(checkBlock).toContain('[ -z "$(git -C "$D/src" status --porcelain --ignored)" ]');
     expect(checkBlock).toContain('rm -rf "$D/src" "$D/checked"');
     expect(checkBlock).toContain('/health');
     expect(checkBlock).toContain('\\"version\\":\\"$RV\\"');
@@ -1381,7 +1452,7 @@ describe('RELEASING.md reader image release (#77, ADR 0023, security.md controls
     const code = pushBlock.slice(pushBlock.indexOf('```sh'));
     const guard = code.indexOf('[ "$(tail -n 1 "$D/checked")" = "$RM" ]');
     const head = code.indexOf('[ "$(git -C "$D/src" rev-parse HEAD)" = "$RM" ]');
-    const clean = code.indexOf('[ -z "$(git -C "$D/src" status --porcelain)" ]');
+    const clean = code.indexOf('[ -z "$(git -C "$D/src" status --porcelain --ignored)" ]');
     const login = code.indexOf('docker login');
     for (const at of [guard, head, clean]) {
       expect(at).toBeGreaterThan(-1);
@@ -1408,6 +1479,15 @@ describe('RELEASING.md reader image release (#77, ADR 0023, security.md controls
     expect(code).toContain('imagetools inspect "docker.io/moshewin/sync-system-reader:$RV"');
     expect(pushBlock).toMatch(/revoke\s+both registry tokens/i);
     expect(pushBlock).toContain('(#6-the-server-image-on-the-host)');
+  });
+
+  it('counts ignored files in the R3/R4 clone checks, like step 6 (#146)', () => {
+    for (const [name, block] of [
+      ['R3', checkBlock],
+      ['R4', pushBlock],
+    ] as const) {
+      expect(block, name).not.toMatch(/git -C "\$D\/src" status --porcelain\)/);
+    }
   });
 
   it('creates the GHCR token with write:packages only and checks its scopes (control 7, M2)', () => {
@@ -1449,7 +1529,7 @@ describe('RELEASING.md reader image release (#77, ADR 0023, security.md controls
     const next = doc.slice(at + 4).search(/\n##+ /);
     const step2 = doc.slice(at, at + 4 + next);
     // MODE is validated on the host before anything is created.
-    const allow = step2.indexOf(`case "$MODE" in release|dry-run|check)`);
+    const allow = step2.indexOf(`case "$MODE" in release|dry-run|check|image-bump)`);
     expect(allow).toBeGreaterThan(-1);
     expect(allow).toBeLessThan(step2.indexOf('git bundle create'));
     // The container script: no other single quote, all checks before the MODE branch.
@@ -1514,6 +1594,157 @@ describe('RELEASING.md reader image release (#77, ADR 0023, security.md controls
     for (const banned of ['docker login -p', 'set -x', 'echo $T', 'echo "$T"', 'npm publish']) {
       expect(reader, banned).not.toContain(banned);
     }
+  });
+});
+
+describe('Node image bump mode (#139, ADR 0029, security C7, C8)', () => {
+  const doc = read('RELEASING.md');
+  /** From `\n<level> <heading>` up to the next heading of that level or higher. */
+  const section = (heading: string, level: '##' | '###'): string => {
+    const start = doc.indexOf(`\n${level} ${heading}`);
+    expect(start, heading).toBeGreaterThanOrEqual(0);
+    const next = doc.slice(start + 1).search(new RegExp(`\\n#{2,${level.length}} `));
+    return next === -1 ? doc.slice(start) : doc.slice(start, start + 1 + next);
+  };
+  const step2 = section('2. Build container', '###');
+  const open = step2.indexOf("bash -c '") + "bash -c '".length;
+  const script = step2.slice(open, step2.indexOf("' >/dev/null", open));
+
+  it('allows exactly release, dry-run, check and image-bump, release by default (C7)', () => {
+    const cases = [...step2.matchAll(/case "\$MODE" in ([^)]*)\)/g)].map((m) => m[1]);
+    expect(cases).toEqual(['release|dry-run|check|image-bump']);
+    expect(step2.indexOf('case "$MODE" in')).toBeLessThan(step2.indexOf('git bundle create'));
+    expect(step2.indexOf('case "$MODE" in')).toBeLessThan(step2.indexOf('rm -rf'));
+    expect(step2).toContain('MODE="${MODE:-release}"');
+  });
+
+  it('gives image-bump the release commands, never the #92 path (C7)', () => {
+    // Exactly three branches: check, dry-run, and the final else (release and image-bump).
+    expect(script).not.toContain('image-bump');
+    expect([...script.matchAll(/\b(?:el)?if \[/g)].map((m) => m[0])).toEqual(['if [', 'elif [']);
+    expect(script).toContain('if [ "$MODE" = check ]; then');
+    const elif = script.indexOf('elif [ "$MODE" = dry-run ]; then');
+    const otherwise = script.indexOf('else', elif + 'elif'.length);
+    expect(elif).toBeGreaterThan(-1);
+    expect(otherwise).toBeGreaterThan(elif);
+    const dryRun = script.slice(elif, otherwise);
+    const release = script.slice(otherwise, script.lastIndexOf('fi'));
+    expect(dryRun).toContain('pnpm release:dry-run');
+    expect(script.split('pnpm release:dry-run')).toHaveLength(2);
+    expect(release).toContain('pnpm pack:check --out /out');
+    expect(release).not.toContain('release:dry-run');
+    expect(script).not.toContain('npm publish');
+  });
+
+  it('says only the Node image bump sets image-bump (C8)', () => {
+    const flat = step2.slice(step2.indexOf('`MODE` is `release`')).replace(/\s+/g, ' ');
+    expect(flat).toContain('`image-bump`');
+    expect(flat).toContain('Only the Node image bump in [Before you start](#before-you-start)');
+    expect(flat).toContain('no registry lookup');
+    expect(flat).toContain('(docs/decisions/0029-node-image-bump-verification.md)');
+    // Outside "Before you start", step 2 and "Known limits", no image-bump at all.
+    let rest = doc;
+    for (const part of [section('Before you start', '##'), step2, section('Known limits', '##')]) {
+      rest = rest.replace(part, '');
+    }
+    expect(rest).not.toContain('image-bump');
+    expect(section('Dry run (QA)', '##')).toContain('MODE=dry-run');
+  });
+
+  describe('the bump procedure (#139 AC1-AC3, AC7, security C1, C6, C13-C15)', () => {
+    const before = section('Before you start', '##');
+    const bump = before.slice(
+      before.indexOf('Bump the Node image only'),
+      before.indexOf("NODE_IMAGE='node:24@"),
+    );
+    const flat = bump.replace(/\s+/g, ' ');
+    const code = [...bump.matchAll(/```sh\r?\n([\s\S]*?)```/g)].map((m) => m[1] ?? '');
+    const check = code.find((block) => block.includes('same-content.ts')) ?? '';
+    const lines = check.split(/\r?\n/).map((line) => line.trim());
+    const at = (text: string): number => lines.findIndex((line) => line.startsWith(text));
+
+    it('sets MODE=image-bump only in the bump bullets, never MODE=dry-run (C8, C15)', () => {
+      expect(bump).toContain('export REL="$(mktemp -d)" MODE=image-bump');
+      const count = (text: string): number => text.split('MODE=image-bump').length - 1;
+      const limits = section('Known limits', '##');
+      expect(count(limits)).toBe(1);
+      expect(count(doc)).toBe(count(bump) + count(limits));
+      expect(bump).not.toContain('MODE=dry-run');
+      expect(flat).not.toMatch(/\bignore (the|a|any) (failure|error|mismatch)/i);
+      expect(flat).not.toMatch(/treat a failed run as passed/i);
+    });
+
+    it('builds the old content first, on main, then two runs on the new digest (AC2, C6)', () => {
+      const old = bump.indexOf('mv "$REL/out" "$REL/old"');
+      const replace = bump.indexOf('Replace the digest in every block');
+      expect(bump.indexOf('export OLD_M="$(git rev-parse main)"')).toBeGreaterThan(-1);
+      expect(bump).toContain('export REF=main M="$OLD_M"');
+      expect(old).toBeGreaterThan(-1);
+      expect(old).toBeLessThan(replace);
+      for (const text of [
+        'twice',
+        'cp "$REL/out/INTEGRITY.txt" "$REL/integrity-run1.txt"',
+        'diff "$REL/integrity-run1.txt" "$REL/out/INTEGRITY.txt"',
+        'identical',
+        'baseline; record them in the PR',
+      ]) {
+        expect(flat.indexOf(text), text).toBeGreaterThan(flat.indexOf('Replace the digest'));
+      }
+    });
+
+    it('checks the content in the old image, offline and read-only (C13, C14)', () => {
+      expect(lines[0]).toBe('( set -euo pipefail');
+      expect(lines[1]).toBe('export MSYS_NO_PATHCONV=1');
+      expect(lines.at(-2)).toBe(')');
+      expect(check).toContain('git show "$1":RELEASING.md');
+      expect(check).toContain('OLD_NODE_IMAGE="$(PIN "$OLD_M")"; NEW_NODE_IMAGE="$(PIN "$M")"');
+      const pinCheck = at('[[ "$OLD_NODE_IMAGE" =~ ^node:24@sha256:[0-9a-f]{64}$ ]] ||');
+      const newCheck = at('[[ "$NEW_NODE_IMAGE" =~ ^node:24@sha256:[0-9a-f]{64}$ ]] ||');
+      const differ = at('[ "$OLD_NODE_IMAGE" != "$NEW_NODE_IMAGE" ] ||');
+      const dirs = at('for d in "$REL/old" "$REL/out"; do [ -d "$d" ] && [ ! -L "$d" ] ||');
+      const run = at('out="$(docker run --rm --network none --read-only');
+      for (const [name, index] of Object.entries({ pinCheck, newCheck, differ, dirs })) {
+        expect(index, name).toBeGreaterThan(-1);
+        expect(index, name).toBeLessThan(run);
+      }
+      expect(check).toContain('H="$(cygpath -m "$REL")"');
+      expect(check).toContain('S="$(cygpath -m "$S")"');
+      const docker = check.slice(check.indexOf('docker run'), check.indexOf('/old /new)"'));
+      for (const flag of ['--cap-drop ALL', '--security-opt no-new-privileges', '-w /src']) {
+        expect(docker, flag).toContain(flag);
+      }
+      for (const mount of ['"$S:/src:ro"', '"$H/old:/old:ro"', '"$H/out:/new:ro"']) {
+        expect(docker, mount).toContain(`-v ${mount}`);
+      }
+      expect(docker).toContain('"$OLD_NODE_IMAGE" node scripts/release/same-content.ts');
+      expect(docker).not.toMatch(/\s(-e|--env|--env-file|-p|--publish|--privileged)\s/);
+      expect(check).toContain("grep -qx 'same-content: ok'");
+    });
+
+    it('scopes the check honestly and explains the new baseline (AC3, AC7, C1)', () => {
+      for (const text of [
+        'three `<file> content-sha512-...` lines',
+        'stops the bump',
+        'never re-run it with another old build',
+        'regression check',
+        'stays the defence against a tampered image',
+        '`dist.integrity`',
+        'zlib',
+        'next packages release',
+        'unset MODE REF M OLD_M REL',
+      ]) {
+        expect(flat, text).toContain(text);
+      }
+    });
+  });
+
+  it('pins one Node image digest everywhere in the doc, so the bump and the build agree', () => {
+    // The bump reads the old pin from the first NODE_IMAGE line; every other
+    // literal digest (step 2 build, reader image, rehearsals) must match it.
+    const pins = [...doc.matchAll(/node:24@sha256:([0-9a-f]{64})\b/g)].map((m) => m[1]);
+    expect(pins.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(pins).size).toBe(1);
+    expect(doc).toMatch(/^NODE_IMAGE='node:24@sha256:[0-9a-f]{64}'$/m);
   });
 });
 
