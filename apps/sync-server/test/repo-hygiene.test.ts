@@ -527,9 +527,24 @@ function secretOnCommandLine(text: string): string | null {
 const SECRET_IN_IMAGE =
   /^[ \t]*(?:(?:ONBUILD|onbuild)[ \t]+(?:ENV|env|ARG|arg)|ENV|ARG|arg)[ \t][^\n]*?\b(TOKEN_SECRET(?:_PREVIOUS)?|REDIS_URL)\b/m;
 
-/** The Dockerfile `ENV`/`ARG` instruction naming a secret in `text`, also across `\` lines. */
+/**
+ * The Dockerfile `ENV`/`ARG` instruction naming a secret in `text`, also across `\` lines.
+ * Before joining, lines are dropped the way Docker drops them (#126 N3): a comment line
+ * (first non-blank character `#`) anywhere, and a blank line inside a continued instruction.
+ * A dropped line never sets or clears the continued state, so `ENV A=1 \` + `# note` +
+ * `TOKEN_SECRET=x` is one instruction, and a standalone `# note \` does not swallow the next
+ * line. Accepted gap: the `# escape=` parser directive (a backtick as the continuation
+ * character) is not modelled.
+ */
 function secretInImage(text: string): string | null {
-  const joined = text.replace(/\r\n/g, '\n').replace(/\\[ \t]*\n/g, ' ');
+  const kept: string[] = [];
+  let continued = false;
+  for (const line of text.replace(/\r\n/g, '\n').split('\n')) {
+    if (/^[ \t]*#/.test(line) || (continued && /^[ \t]*$/.test(line))) continue;
+    kept.push(line);
+    continued = /\\[ \t]*$/.test(line);
+  }
+  const joined = kept.join('\n').replace(/\\[ \t]*\n/g, ' ');
   return SECRET_IN_IMAGE.exec(joined)?.[0] ?? null;
 }
 
@@ -676,6 +691,19 @@ describe('operator guide passes secrets safely (#51)', () => {
       'ONBUILD ARG REDIS_URL',
       'arg TOKEN_SECRET',
       'onbuild env TOKEN_SECRET=x',
+      // Comment and blank lines inside a continued instruction (#126 N3).
+      'ENV A=1 \\\n# note\n    TOKEN_SECRET=x',
+      'ENV A=1 \\\n# note\n    TOKEN_SECRET_PREVIOUS=x',
+      'ENV A=1 \\\n  # note\n    REDIS_URL=x',
+      'ARG A \\\n\n    TOKEN_SECRET',
+      'ARG A \\\n\n    TOKEN_SECRET_PREVIOUS',
+      'ARG A \\\n  \t\n    REDIS_URL',
+      'ENV A=1 \\\n  # c \\\n\n    REDIS_URL=x',
+      'ENV A=1 \\\n  # c \\\n\n    TOKEN_SECRET=x',
+      'ENV A=1 \\\n  # c \\\n\n    TOKEN_SECRET_PREVIOUS=x',
+      'ENV A=1 \\\r\n  # c \\\r\n\r\n    TOKEN_SECRET=x',
+      'ARG A \\\r\n\r\n    REDIS_URL',
+      '# note \\\nENV TOKEN_SECRET=x',
     ]) {
       expect(secretInImage(bad), bad).not.toBeNull();
     }
@@ -689,6 +717,8 @@ describe('operator guide passes secrets safely (#51)', () => {
       'ONBUILD ENV TOKEN_SECRET_FILE=/run/secrets/s',
       'RUN echo \\\n    TOKEN_SECRET',
       'env TOKEN_SECRET="$(openssl rand -base64 32)" node dist/index.js',
+      'ENV A=1 \\\n# note\n    TOKEN_SECRET_FILE=/run/secrets/s',
+      'ENV A=1\n\n# TOKEN_SECRET=x\nRUN echo TOKEN_SECRET',
     ]) {
       expect(secretInImage(ok), ok).toBeNull();
     }
