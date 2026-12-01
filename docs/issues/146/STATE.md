@@ -1,13 +1,15 @@
 # State: #146 fix(release): include ignored files in the R3/R4 reader clean-tree checks
 - Path: fast
-- Phase: validation
+- Phase: ready-to-merge
 - Branch: fix/146-148-release-test-tidy
 - PR: #154
 - Plan approved by user: yes (Gate 2, 2026-12-01, no changes)
 - Security-sensitive: no
 - Review rounds: 1
 - QA verdict: PASS (round 1, 2026-12-01; https://github.com/MosheRW/sync-system/pull/154#issuecomment-7316972705)
-- Last updated by: qa
+- Security verdict: PASS (code mode, round 1, 2026-12-01; https://github.com/MosheRW/sync-system/pull/154#issuecomment-7316809989); low advisories A1 (cross-spawn via eslint, resolved on main by #142 / PR #155) and A2 (gitleaks/semgrep not installed)
+- Gate 3: reported 2026-12-01; bottom of the release-file stack (#145, then #139 stack on this branch)
+- Last updated by: orchestrator
 - Grouped run: also covers #148 (test(release): select the step 6 push block
   by --push in the #90 empty-REL test). The PR closes both: `Closes #146`,
   `Closes #148`.
@@ -16,6 +18,7 @@
 - architect plan: opus (rule: Sonnet quota exhausted; NEXT_MODEL was sonnet) → DONE
 - engineer implement: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00; plan said sonnet) → DONE
 - qa review r1: opus (rule: Sonnet quota exhausted; NEXT_MODEL was sonnet) → PASS
+- security code r1: opus (rule: security always opus) → PASS
 ## Open questions
 - none
 ## Deviations from plan
