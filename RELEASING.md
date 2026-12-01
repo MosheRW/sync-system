@@ -590,6 +590,12 @@ receives the registry logins and pushes the image. The default builder
 itself, which is updated with Docker, not by this pin; the push never uses
 it.
 
+Create the builder and run the push block with the same current Docker
+context (`docker context show` prints it): the block's `docker inspect`
+reads the engine of the current context, while the build runs on the engine
+the builder stored when it was created, so only then does the check look at
+the BuildKit that receives the logins.
+
 Create two tokens right before the push block, each with the shortest
 expiry offered (a custom date of the next day; never "No expiration"):
 

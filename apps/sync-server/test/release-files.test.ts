@@ -1138,6 +1138,13 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
       );
     });
 
+    it('creates the builder and pushes with the same Docker context (#122, #108 L-3)', () => {
+      const flat = step('6. The server image').replace(/\s+/g, ' ');
+      expect(flat).toContain(
+        'Create the builder and run the push block with the same current Docker context',
+      );
+    });
+
     it('switches the host back from the release builder after the release (L-2)', () => {
       expect(step('6. The server image')).toContain('`docker buildx use default`');
       expect(step('R6. After the reader release')).toContain('`docker buildx use default`');
