@@ -1,12 +1,12 @@
 # State: #116 test: stabilize redis-timers backlog tests under concurrent load
 - Path: fast
-- Phase: validation
+- Phase: merged (PR #118 merged 2026-11-30 as 5613a62)
 - Branch: test/116-redis-timers-backlog-timeout
 - PR: #118
 - Plan approved by user: yes
 - Security-sensitive: no
 - Review rounds: 1
-- Last updated by: qa
+- Last updated by: pm
 ## Model log
 - pm groom: sonnet (default) → DONE
 - architect plan: opus (NEXT_MODEL) → DONE

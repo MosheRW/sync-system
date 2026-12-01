@@ -1,12 +1,12 @@
 # State: #110 test(sync-server): more redis tests flaky under concurrent load (follow-up to #87)
 - Path: fast
-- Phase: ready-to-merge
+- Phase: merged (PR #149 merged 2026-12-01 as a53eba8)
 - Branch: test/110-redis-load-flakes
 - PR: #149
 - Plan approved by user: yes (Gate 2 round 2)
 - Security-sensitive: no
 - Review rounds: 1
-- Last updated by: orchestrator
+- Last updated by: pm
 ## Model log
 - pm groom: opus (rule: Sonnet quota exhausted until 2026-12-02) → DONE
 - architect plan: opus (rule: default for open investigation) → DONE

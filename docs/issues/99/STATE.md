@@ -1,12 +1,12 @@
 # State: #99 fix(server): share the per-app wrong-door budget and tokens.check limit across instances
 - Path: fast
-- Phase: ready-to-merge
+- Phase: merged (PR #120 merged 2026-11-30 as 0b946ef)
 - Branch: fix/99-shared-door-limits
 - PR: #120
 - Plan approved by user: yes
 - Security-sensitive: yes
 - Review rounds: 1
-- Last updated by: orchestrator
+- Last updated by: pm
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect architecture: Claude Opus 5.5 → DONE (no new ADR; Redis-error behaviour settled by ADR 0014 + 0025)

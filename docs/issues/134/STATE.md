@@ -1,12 +1,12 @@
 # State: #134 test(server): close secrets-context gap and add CODEOWNERS for the ci.yml guard
 - Path: fast
-- Phase: ready-to-merge
+- Phase: merged (PR #138 merged 2026-12-01 as ca89e93)
 - Branch: test/134-secrets-context-codeowners
 - PR: #138
 - Plan approved by user: yes
 - Security-sensitive: yes
 - Review rounds: 1
-- Last updated by: orchestrator
+- Last updated by: pm
 ## Model log
 - pm grooming: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00, Opus used in its place) → DONE
 - architect plan: opus (default) → DONE
