@@ -2,7 +2,7 @@
 - Path: fast
 - Phase: architecture
 - Branch: docs/100-r2-integrity-mismatch
-- PR: none
+- PR: #135
 - Plan approved by user: no
 - Security-sensitive: no
 - Review rounds: 0
