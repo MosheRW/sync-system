@@ -329,7 +329,7 @@ describeRedis('effects across instances over pub/sub (#35 AC17, architecture 12.
   });
 
   it('a task waits for earlier effects published to its instance (Gate 2 Q-B10)', async () => {
-    cluster = await startCluster();
+    cluster = await startCluster(STALL_TOLERANT);
     const [, b] = cluster.nodes;
     const group = await groupAcross(b!.ts, [b!.ts]);
     const member = group.members[0]!;
@@ -374,7 +374,11 @@ describeRedis('effects across instances over pub/sub (#35 AC17, architecture 12.
   });
 
   it("a lagging link resyncs: the instance's group sessions close with 1001", async () => {
-    cluster = await startCluster();
+    // Stall-tolerant timings: the 1 s barrier must win the race against the
+    // subscriber probe and the self-fence. On FAST_TIMINGS a load stall lets
+    // the probe (about 650 ms) or the self-fence (1 s) close the sessions
+    // with 1001 first, without the barrier log (#150, architecture.md).
+    cluster = await startCluster(STALL_TOLERANT);
     const [, b] = cluster.nodes;
     const group = await groupAcross(b!.ts, [b!.ts]);
     const reg = await registry(cluster.prefix, group.groupId);
