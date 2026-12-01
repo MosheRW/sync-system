@@ -535,8 +535,8 @@ function secretInImage(text: string): string | null {
 
 /**
  * A secret assignment: `NAME: value`, `NAME=value`, `NAME+=value`, `- NAME=value`, at line
- * start, after `{`, `[` or `,` in a flow map/sequence, after a shell `&&`, `||`, `|`, `;` or
- * `(`, or after a systemd `Environment=`; optionally behind `export`, `readonly`, `local`,
+ * start, after `{`, `[` or `,` in a flow map/sequence, after a shell `&&`, `&`, `||`, `|`, `;`,
+ * `(` or `` ` `` (#126 N2), or after a systemd `Environment=`; optionally behind `export`, `readonly`, `local`,
  * `env`, `sudo`, `time`, `declare` or `typeset`, each with at most one `-<flags>` (#51, #59).
  * A bare `NAME=` after a blank is matched too (group `word`), which covers every prefix
  * (`env -i`, `sudo env`, `export A=1 NAME=x`, Dockerfile `ENV A=1 NAME=x`) without a list;
@@ -546,7 +546,7 @@ function secretInImage(text: string): string | null {
  * The named groups give the value's context: see {@link valueContext}.
  */
 const SECRET_ASSIGNMENT =
-  /(?:(?:^|(?<lead>(?<!\$)\{|\[|,|&&|\|\|?|;|\(|Environment=))[ \t]*(?<keyword>(?:export|readonly|local|env|sudo|time|declare|typeset)(?:[ \t]+-[A-Za-z]+)?[ \t]+)?(?<dash>-[ \t]*)?["']?|(?<=[ \t])(?<word>))(TOKEN_SECRET(?:_PREVIOUS)?|REDIS_URL)["']?[ \t]*(?<sep>:|\+?=)[ \t]*/gm;
+  /(?:(?:^|(?<lead>(?<!\$)\{|\[|,|&&?|\|\|?|;|\(|`|Environment=))[ \t]*(?<keyword>(?:export|readonly|local|env|sudo|time|declare|typeset)(?:[ \t]+-[A-Za-z]+)?[ \t]+)?(?<dash>-[ \t]*)?["']?|(?<=[ \t])(?<word>))(TOKEN_SECRET(?:_PREVIOUS)?|REDIS_URL)["']?[ \t]*(?<sep>:|\+?=)[ \t]*/gm;
 
 /**
  * A Kubernetes `- name: NAME` line followed by a `value:` line (#59). Kubernetes does not
@@ -566,7 +566,10 @@ const SAFE_VALUE_TOKEN = String.raw`(?:\$\{\w+(?::?\?[^}\n]{0,200})?\}|"\$\{\w+(
 /**
  * A safe token followed by what ends a value in its context, and nothing else (#59): in a
  * YAML block value only the end of the line or a ` #` comment, in a flow collection also
- * `,`, `}` or `]`, in a shell command also `&&`, `||`, `|`, `;`, `)` or a trailing `\`.
+ * `,`, `}` or `]`, in a shell command also `&&`, `&`, `||`, `|`, `;`, `)` or a trailing `\`.
+ * A backtick is never a terminator (#126 security S1): a glued `` ` `` opens a command
+ * substitution whose output joins the value (`${X}`echo abc``), and an opening one can't be
+ * told from a closing one without a parser. So `` `NAME=${NAME}` `` is flagged on purpose.
  * Anything else after the token (`${X}, abc` in a block value, `${X}; abc` in YAML) is part
  * of the value. Sticky: tried at the value's index only.
  * A trailing `\` ends a shell value only after a blank (#126 N1): the shell joins a glued
@@ -578,7 +581,7 @@ const SAFE_SECRET_VALUE = {
   yaml: new RegExp(String.raw`${SAFE_VALUE_TOKEN}(?=[ \t]*$|[ \t]+#)`, 'my'),
   flow: new RegExp(String.raw`${SAFE_VALUE_TOKEN}(?=[ \t]*(?:$|[,}\]])|[ \t]+#)`, 'my'),
   shell: new RegExp(
-    String.raw`${SAFE_VALUE_TOKEN}(?=[ \t]*(?:$|&&|\|\|?|;|\))|[ \t]+\\$|[ \t]+#)`,
+    String.raw`${SAFE_VALUE_TOKEN}(?=[ \t]*(?:$|&&?|\|\|?|;|\))|[ \t]+\\$|[ \t]+#)`,
     'my',
   ),
 };
@@ -765,6 +768,20 @@ describe('operator guide passes secrets safely (#51)', () => {
       'REDIS_URL=${REDIS_URL}\\\nabc',
       'TOKEN_SECRET="$(openssl rand -base64 32)"\\\nabc',
       'TOKEN_SECRET="$$(cat /run/secrets/s)"\\\nabc',
+      // A single `&` and a backtick also start an assignment (#126 N2).
+      'x&TOKEN_SECRET=abc',
+      'x&TOKEN_SECRET_PREVIOUS=abc',
+      'x&REDIS_URL=redis://:pw@redis',
+      '`TOKEN_SECRET=abc`',
+      '`TOKEN_SECRET_PREVIOUS=abc`',
+      '`REDIS_URL=redis://:pw@redis`',
+      'x&TOKEN_SECRET=${TOKEN_SECRET}abc',
+      // A glued backtick opens a substitution that joins the value (#126 security S1).
+      'TOKEN_SECRET=${TOKEN_SECRET}`echo abc`',
+      'TOKEN_SECRET_PREVIOUS=${TOKEN_SECRET_PREVIOUS}`echo abc`',
+      'REDIS_URL=${REDIS_URL}`echo abc`',
+      'TOKEN_SECRET="$(openssl rand -base64 32)"`echo abc`',
+      '`TOKEN_SECRET=${TOKEN_SECRET}`',
       '        - name: TOKEN_SECRET\n          value: abc',
       "        - name: 'REDIS_URL'\n          value: redis://:pw@redis",
       '        - name: TOKEN_SECRET_PREVIOUS\n          value: ${TOKEN_SECRET_PREVIOUS}',
@@ -779,6 +796,8 @@ describe('operator guide passes secrets safely (#51)', () => {
       '        export TOKEN_SECRET &&',
       'TOKEN_SECRET="$(openssl rand -base64 32)" \\',
       'TOKEN_SECRET=${TOKEN_SECRET} \\',
+      'x&TOKEN_SECRET=${TOKEN_SECRET}',
+      'TOKEN_SECRET=${TOKEN_SECRET}& node dist/index.js',
       `printf 'TOKEN_SECRET=%s\\n' "$(openssl rand -base64 32)" > "$HOME/sync-server.env"`,
       '    environment: [TOKEN_SECRET=${TOKEN_SECRET}]',
       '    environment: [TOKEN_SECRET=${TOKEN_SECRET}, SYNC_CONFIG_PATH=/x]',
@@ -810,6 +829,7 @@ describe('operator guide passes secrets safely (#51)', () => {
     const started = Date.now();
     expect(literalSecrets(manyKeys)).toEqual([]);
     expect(literalSecrets('{ ' + 'TOKEN_SECRET: ${x:? , '.repeat(30_000))).toHaveLength(30_000);
+    expect(literalSecrets('x' + '&TOKEN_SECRET=${x}'.repeat(30_000))).toEqual([]);
     expect(Date.now() - started).toBeLessThan(2_000);
   });
 
