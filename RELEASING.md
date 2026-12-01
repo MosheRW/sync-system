@@ -103,8 +103,8 @@ on a release tag (never `latest`, `buildx-stable-1`, `master`, `nightly`
 or an rc) must show the new index digest with `attestation-manifest`
 entries, and `--format '{{json .Provenance}}'` must show the build from
 `https://github.com/moby/buildkit.git#refs/tags/<vX.Y.Z>`. Replace the
-reference in every `docker buildx create` line (the release-files test
-requires them identical), record the old and new index digests in the PR,
+reference in every `docker buildx create` line and in the `BK=` line of
+both push blocks (the release-files test requires them identical), record the old and new index digests in the PR,
 and on the host run `docker buildx rm sync-release` before the next
 release.
 
@@ -552,7 +552,14 @@ temporary `DOCKER_CONFIG` (into which it copies only your Docker contexts'
 names and endpoints, `contexts/meta`, so buildx can reach the builder's
 engine; no credentials, no TLS keys), prints `docker buildx inspect sync-release`
 before the first login, stops if the builder is missing, and builds with
-`--builder sync-release`. So the pinned BuildKit, and no other builder,
+`--builder sync-release`. Before the first token prompt it also stops
+unless `sync-release` is a single `docker-container` node named
+`sync-release0`, bootstraps it (this may pull the pinned image with the
+Docker Hub login your host config already has; no new credential, since
+the logins have not happened yet), and stops unless
+`buildx_buildkit_sync-release0` runs exactly the pinned reference; each
+stop tells you to run `docker buildx rm sync-release` and create the
+pinned builder again. So the pinned BuildKit, and no other builder,
 receives the registry logins and pushes the image. The default builder
 (Docker Desktop's `docker` driver) uses the BuildKit built into Docker
 itself, which is updated with Docker, not by this pin; the push never uses
@@ -610,6 +617,13 @@ logouts and the removal of the config run on every exit:
   # the builder's docker context: names and endpoints only, no credentials or TLS keys
   if [ -d "$HOST_CFG/contexts/meta" ]; then mkdir -p "$CFG/contexts" && cp -R "$HOST_CFG/contexts/meta" "$CFG/contexts/"; fi
   docker buildx inspect sync-release || { echo 'no sync-release builder: create the pinned builder first'; exit 1; }
+  # one docker-container node, sync-release0, whose container runs the pinned BuildKit (the reference of every buildx create line)
+  BK='moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c'
+  NODES="$(DOCKER_CONFIG="$HOST_CFG" docker buildx inspect sync-release | tr -d '\r')" || NODES=''
+  [ "$(grep -c '^Endpoint:' <<<"$NODES")" = 1 ] && grep -Eq '^Driver: +docker-container$' <<<"$NODES" && grep -Eq '^Name: +sync-release0$' <<<"$NODES" || { echo 'sync-release is not one docker-container node sync-release0: run docker buildx rm sync-release and create the pinned builder again (step 6)'; exit 1; }
+  DOCKER_CONFIG="$HOST_CFG" docker buildx inspect --bootstrap sync-release >/dev/null || { echo 'cannot start sync-release: run docker buildx rm sync-release and create the pinned builder again (step 6)'; exit 1; }
+  RUN="$(DOCKER_CONFIG="$HOST_CFG" docker inspect --type container -f '{{.Config.Image}}' buildx_buildkit_sync-release0 | tr -d '\r')" || RUN=''
+  [ "$RUN" = "$BK" ] || { echo "sync-release runs [$RUN], not the pinned BuildKit: run docker buildx rm sync-release and create the pinned builder again (step 6)"; exit 1; }
   read -rs -p 'GHCR classic token (write:packages): ' T; echo
   case "$T" in ghp_*) ;; *) echo 'not a classic GitHub token (ghp_...): GHCR needs a classic token with write:packages'; exit 1 ;; esac
   # the token's scopes, asked with the token on stdin (never in a process argument)
@@ -900,7 +914,9 @@ Create two tokens, each with the shortest expiry offered:
 
 Then push. The block refuses to run unless R3 passed for `RM` on this clone
 (`$IMG/checked`), and checks the clone's commit and clean tree again before
-the first login. The logins use a temporary `DOCKER_CONFIG`, and the `trap`
+the first login. Before the first token prompt it checks the
+`sync-release` builder as step 6 does (one `docker-container` node
+running the pinned BuildKit) and stops otherwise. The logins use a temporary `DOCKER_CONFIG`, and the `trap`
 is set before the first login so both logouts and the removal of the
 config run on every exit:
 
@@ -924,6 +940,13 @@ config run on every exit:
   # the builder's docker context: names and endpoints only, no credentials or TLS keys
   if [ -d "$HOST_CFG/contexts/meta" ]; then mkdir -p "$CFG/contexts" && cp -R "$HOST_CFG/contexts/meta" "$CFG/contexts/"; fi
   docker buildx inspect sync-release || { echo 'no sync-release builder: create the pinned builder first'; exit 1; }
+  # one docker-container node, sync-release0, whose container runs the pinned BuildKit (the reference of every buildx create line)
+  BK='moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c'
+  NODES="$(DOCKER_CONFIG="$HOST_CFG" docker buildx inspect sync-release | tr -d '\r')" || NODES=''
+  [ "$(grep -c '^Endpoint:' <<<"$NODES")" = 1 ] && grep -Eq '^Driver: +docker-container$' <<<"$NODES" && grep -Eq '^Name: +sync-release0$' <<<"$NODES" || { echo 'sync-release is not one docker-container node sync-release0: run docker buildx rm sync-release and create the pinned builder again (step 6)'; exit 1; }
+  DOCKER_CONFIG="$HOST_CFG" docker buildx inspect --bootstrap sync-release >/dev/null || { echo 'cannot start sync-release: run docker buildx rm sync-release and create the pinned builder again (step 6)'; exit 1; }
+  RUN="$(DOCKER_CONFIG="$HOST_CFG" docker inspect --type container -f '{{.Config.Image}}' buildx_buildkit_sync-release0 | tr -d '\r')" || RUN=''
+  [ "$RUN" = "$BK" ] || { echo "sync-release runs [$RUN], not the pinned BuildKit: run docker buildx rm sync-release and create the pinned builder again (step 6)"; exit 1; }
   read -rs -p 'GHCR token (write:packages only): ' T; echo
   # the token's scopes, asked with the token on stdin (never in a process argument)
   S="$(printf 'Authorization: token %s\n' "$T" | curl -fsS -D - -H @- https://api.github.com/user | tr -d '\r' | tr '[:upper:]' '[:lower:]' | sed -n 's/^x-oauth-scopes://p' | tr ', ' '\n\n' | sed '/^$/d' | sort | tr '\n' ' ')" || { echo 'cannot check the GHCR token scopes: stop'; exit 1; }
