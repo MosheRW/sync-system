@@ -1,6 +1,6 @@
 # State: #141 test(server): apply the workflow policy to every workflow file, not just ci.yml
 - Path: fast
-- Phase: ready-to-merge
+- Phase: merged (PR #153 merged 2026-12-01 as a971ed2)
 - Branch: test/141-workflow-policy-all-files
 - PR: #153
 - Plan approved by user: yes (Gate 2, 2026-12-01)

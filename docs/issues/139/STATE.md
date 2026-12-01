@@ -1,6 +1,6 @@
 # State: #139 fix(release): Node image bump dry run can fail the #92 integrity check on a new image digest
 - Path: fast
-- Phase: ready-to-merge
+- Phase: merged (PR #157 merged 2026-12-01 as 504f288, release stack #154/#156/#157)
 - Branch: fix/139-node-bump-integrity (stacked on #156 `fix/145-builder-recheck`, which is stacked on #154; merge bottom-up)
 - PR: #157 (ready, base fix/145-builder-recheck)
 - Plan approved by user: yes (Gate 2, 2026-12-01)
