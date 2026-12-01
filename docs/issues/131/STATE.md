@@ -1,6 +1,6 @@
 # State: #131 test(server): drop scripting and keyspace-scan commands from the userWithoutGet ACL user
 - Path: fast
-- Phase: validation
+- Phase: ready-to-merge
 - Branch: test/131-acl-drop-scripting-scan
 - PR: #137
 - Plan approved by user: yes (Gate 2, with security advisory L1: add a read-only FUNCTION LIST probe; L2 out of scope, no change)
@@ -13,6 +13,7 @@
 - security plan: opus (rule) → PASS
 - engineer implement: opus (architect Implementer model) → DONE
 - qa validate: opus (rule: sonnet quota) → PASS
+- security code: opus (rule) → PASS
 ## Open questions
 - none
 ## Deviations from plan
