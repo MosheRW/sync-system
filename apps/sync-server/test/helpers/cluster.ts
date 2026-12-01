@@ -24,6 +24,27 @@ export const FAST_TIMINGS: Partial<ClusterTimings> = {
   sweepMs: 300,
 };
 
+/**
+ * Timings that survive a load stall of up to ~2 s without closing the
+ * sessions (#103, #112, #110). Production command timeout (2 s); real-time
+ * windows 3x FAST_TIMINGS, same ratios. For the tests that do not assert on
+ * the short windows themselves: multi-cluster AC6, AC16, AC18 take-back and
+ * last slot, AC19, C11 (AC24 takes only the command timeout).
+ */
+export const STALL_TOLERANT = {
+  commandTimeoutMs: 2_000,
+  redisTimings: {
+    ...FAST_TIMINGS,
+    livenessMs: 4_500,
+    heartbeatMs: 500,
+    selfFenceMs: 3_000,
+    leaseMs: 3_000,
+    renewMs: 900,
+    maxHoldMs: 9_000,
+    waitMs: 3_000,
+  },
+} satisfies ClusterOptions;
+
 /** One instance of a test cluster, with its own TCP proxy to Redis (to partition it). */
 export interface ClusterNode {
   ts: TestServer;

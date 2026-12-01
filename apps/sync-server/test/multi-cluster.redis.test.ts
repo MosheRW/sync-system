@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { type TestCluster, FAST_TIMINGS, startCluster } from './helpers/cluster.js';
+import { type TestCluster, FAST_TIMINGS, STALL_TOLERANT, startCluster } from './helpers/cluster.js';
 import { type TestGroup, codesOf } from './helpers/groups.js';
 import { ManualScheduler } from './helpers/manual-scheduler.js';
 import { TEST_REDIS_URL, describeRedis, inspector } from './helpers/redis.js';
@@ -14,27 +14,6 @@ const GRACE = 31_000;
 const ROUNDS = 20;
 /** Instance metadata that survives a loss of the group data (as in multi-parking). */
 const KEEP = [':inst:', ':insts', ':ig:', ':seq', ':lock:'];
-
-/**
- * Timings that survive a load stall of up to ~2 s without closing the
- * sessions (#103, #112). Production command timeout (2 s); real-time windows
- * 3x FAST_TIMINGS, same ratios. Used by the tests that do not assert on the
- * short windows themselves (AC6, AC16, AC18 take-back and last slot, AC19,
- * C11; AC24 takes only the command timeout).
- */
-const STALL_TOLERANT = {
-  commandTimeoutMs: 2_000,
-  redisTimings: {
-    ...FAST_TIMINGS,
-    livenessMs: 4_500,
-    heartbeatMs: 500,
-    selfFenceMs: 3_000,
-    leaseMs: 3_000,
-    renewMs: 900,
-    maxHoldMs: 9_000,
-    waitMs: 3_000,
-  },
-};
 
 /** Grace timers this instance claimed (the `timer_claimed` debug log). */
 function graceClaims(ts: TestServer): number {
