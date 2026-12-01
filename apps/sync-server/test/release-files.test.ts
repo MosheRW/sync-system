@@ -1154,6 +1154,16 @@ describe('RELEASING.md load-bearing lines (C1-C5, M6, L1, L5, L8, L9, L11-L13)',
         }
         // the pre-prompt check stays before the first token prompt (RC4)
         expect(compare).toBeLessThan(prompt);
+        // the prose says so (RC5)
+        const flat = step(heading).replace(/\s+/g, ' ');
+        expect(flat).toContain(
+          heading.startsWith('6.')
+            ? 'it checks the builder again the same way, without bootstrapping it'
+            : 'checks it again right before `docker buildx build`',
+        );
+        if (heading.startsWith('6.')) {
+          expect(flat).toContain('the `trap` has logged out, and you revoke both tokens');
+        }
       },
     );
 
