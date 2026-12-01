@@ -1737,6 +1737,15 @@ describe('Node image bump mode (#139, ADR 0029, security C7, C8)', () => {
       }
     });
   });
+
+  it('pins one Node image digest everywhere in the doc, so the bump and the build agree', () => {
+    // The bump reads the old pin from the first NODE_IMAGE line; every other
+    // literal digest (step 2 build, reader image, rehearsals) must match it.
+    const pins = [...doc.matchAll(/node:24@sha256:([0-9a-f]{64})\b/g)].map((m) => m[1]);
+    expect(pins.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(pins).size).toBe(1);
+    expect(doc).toMatch(/^NODE_IMAGE='node:24@sha256:[0-9a-f]{64}'$/m);
+  });
 });
 
 describe('release candidate 1.0.0 (AC48, AC49)', () => {
