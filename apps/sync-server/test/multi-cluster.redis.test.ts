@@ -14,6 +14,11 @@ const GRACE = 31_000;
 const ROUNDS = 20;
 /** Instance metadata that survives a loss of the group data (as in multi-parking). */
 const KEEP = [':inst:', ':insts', ':ig:', ':seq', ':lock:'];
+/**
+ * Every wait of an AC18 take-back round: one step can take the lease wait
+ * (3 s) plus a commit (up to the 2 s command timeout), with margin (#110).
+ */
+const RACE_WAIT_MS = 8_000;
 
 /** Grace timers this instance claimed (the `timer_claimed` debug log). */
 function graceClaims(ts: TestServer): number {
@@ -58,10 +63,11 @@ describeRedis(
       leaderOn: TestServer,
       membersOn: TestServer[],
       create: Record<string, unknown> = {},
+      waitMs = 2_000,
     ): Promise<TestGroup> {
       const leader = await leaderOn.connectReady();
       leader.send({ type: 'group.create', metadata: { contentId: 'c' }, ...create });
-      const created = await leader.next('group.created');
+      const created = await leader.next('group.created', waitMs);
       const join = codesOf(created.codes);
       const members: TestClient[] = [];
       const memberTokens: string[] = [];
@@ -69,7 +75,7 @@ describeRedis(
       for (const ts of membersOn) {
         const member = await ts.connectReady();
         member.send({ type: 'group.joinByCode', ...join });
-        const joined = await member.next('group.joined');
+        const joined = await member.next('group.joined', waitMs);
         members.push(member);
         memberTokens.push(joined.token);
         memberIds.push(joined.participantId);
@@ -210,27 +216,31 @@ describeRedis(
       const [a, b] = cluster.nodes;
       for (let round = 0; round < ROUNDS; round++) {
         // The leader on A drops; after the grace a member on B leads.
-        const group = await groupAcross(a!.ts, [b!.ts, b!.ts]);
+        const group = await groupAcross(a!.ts, [b!.ts, b!.ts], {}, RACE_WAIT_MS);
         group.leader.terminate();
-        await waitUntil(() =>
-          group.members.every((m) => m.received.some((f) => f.type === 'leader.offline')),
+        await waitUntil(
+          () => group.members.every((m) => m.received.some((f) => f.type === 'leader.offline')),
+          RACE_WAIT_MS,
         );
         scheduler.advance(GRACE);
-        await waitUntil(() => group.members.some(leads), 5_000);
+        await waitUntil(() => group.members.some(leads), RACE_WAIT_MS);
         const first = group.members.findIndex(leads);
         const other = group.members[1 - first]!;
         const otherId = group.memberIds[1 - first]!;
         // The displaced leader comes back on A as a member and is offered the lead.
         const back = await a!.ts.connectReady();
         back.send({ type: 'group.resume', token: group.leaderToken });
-        await waitUntil(() => back.received.some((f) => f.type === 'takeback.offered'), 5_000);
+        await waitUntil(
+          () => back.received.some((f) => f.type === 'takeback.offered'),
+          RACE_WAIT_MS,
+        );
         // The new leader on B drops: its grace timer is armed on B.
         group.members[first]!.terminate();
-        await waitUntil(() => back.received.some((f) => f.type === 'leader.offline'), 5_000);
+        await waitUntil(() => back.received.some((f) => f.type === 'leader.offline'), RACE_WAIT_MS);
         // B's wake-up for that grace end is set (after B's commit).
         await waitUntil(
           () => scheduler.nextAt !== undefined && scheduler.nextAt <= scheduler.now() + GRACE,
-          5_000,
+          RACE_WAIT_MS,
           'the grace wake-up',
         );
         // The race, in both orders: the take-back on A, the grace end on B
@@ -243,13 +253,13 @@ describeRedis(
           const claims = () => graceClaims(a!.ts) + graceClaims(b!.ts);
           const claimed = claims();
           scheduler.advance(GRACE);
-          await waitUntil(() => claims() > claimed, 5_000, 'the grace claim');
+          await waitUntil(() => claims() > claimed, RACE_WAIT_MS, 'the grace claim');
           back.send({ type: 'leader.takeBack', reqId: 't' });
         }
         // The take-back is answered: the lead, or an error.
         await waitUntil(
           () => back.received.some((f) => 'reqId' in f && f.reqId === 't'),
-          5_000,
+          RACE_WAIT_MS,
           'take-back reply',
         );
         await waitUntil(
@@ -257,7 +267,7 @@ describeRedis(
             const record = (await doc(group.groupId))?.record;
             return record?.leaderOnline === true && [back, other].some(leads);
           },
-          5_000,
+          RACE_WAIT_MS,
           'a leader',
         );
         await sleep(200);
