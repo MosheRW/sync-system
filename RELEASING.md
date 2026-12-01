@@ -852,12 +852,14 @@ Run the **[step 2](#2-build-container-no-credential)** block unchanged
 the tagged commit), pointed at the reader tag:
 
 ```sh
-export REF="reader-v$RV" M="$RM" MODE=dry-run
+export REF="reader-v$RV" M="$RM" MODE=check
 ```
 
-It must finish green. With `MODE=dry-run` it packs the npm packages only to
-check them (no token, nothing published); ignore the integrity lines it
-prints. Then run `unset REF M MODE`.
+It must finish green. `MODE=check` runs install, audit, lint, typecheck,
+tests with Redis, build and smoke, and packs or compares no npm package, so
+it does not depend on whether `packages/*` changed since their last release.
+The npm integrity check against the registry (#92) belongs to the packages
+release and its [dry run](#dry-run-qa) only. Then run `unset REF M MODE`.
 
 ### R3. Check the image (no credential)
 
