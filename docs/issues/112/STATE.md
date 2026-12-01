@@ -1,12 +1,12 @@
 # State: #112 test: make multi-cluster redis tests stable under load
 - Path: fast
-- Phase: ready-to-merge
+- Phase: merged (PR #121 merged 2026-12-01 as 42fb47a)
 - Branch: test/112-multi-cluster-stall-tolerance
 - PR: #121
 - Plan approved by user: yes
 - Security-sensitive: no
 - Review rounds: 1
-- Last updated by: orchestrator
+- Last updated by: pm
 ## Model log
 - pm groom: sonnet (default) → DONE
 - architect plan: opus (default; NEXT_MODEL) → DONE (resumed twice after usage-limit stops)

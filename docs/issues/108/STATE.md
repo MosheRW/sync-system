@@ -1,12 +1,12 @@
 # State: #108 fix(release): check that sync-release runs the pinned buildkit before the ghcr push
 - Path: fast
-- Phase: validation
+- Phase: merged (PR #133 merged 2026-12-01 as fb100a8)
 - Branch: fix/108-pinned-buildkit-check
 - PR: #133
 - Plan approved by user: yes
 - Security-sensitive: yes
 - Review rounds: 1
-- Last updated by: qa
+- Last updated by: pm
 ## Model log
 - pm groom: opus (rule: sonnet out of quota until Dec 2) → DONE
 - architect plan: opus (rule: security-sensitive; NEXT_MODEL) → DONE

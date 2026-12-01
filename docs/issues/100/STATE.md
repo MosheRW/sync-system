@@ -1,6 +1,6 @@
 # State: #100 docs(release): explain integrity-mismatch failure in reader release step R2
 - Path: fast
-- Phase: folded into #128 (user decision at Gate 2, 2026-12-01)
+- Phase: merged (folded into #128; PR #140 merged 2026-12-01 as 22264c6; draft PR #135 closed)
 - Branch: docs/100-r2-integrity-mismatch (docs carried onto fix/128-reader-r2-check-mode)
 - PR: #135 (draft, not shipped; the user closes it)
 - Plan approved by user: no (folded instead)

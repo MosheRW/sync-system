@@ -1,12 +1,12 @@
 # State: #126 test(server): close the last gaps in the operator-guide secret check
 - Path: fast
-- Phase: ready-to-merge
+- Phase: merged (PR #136 merged 2026-12-01 as 0743d25)
 - Branch: test/126-operator-guide-secret-gaps
 - PR: #136
 - Plan approved by user: yes
 - Security-sensitive: yes (secret detection)
 - Review rounds: 1
-- Last updated by: orchestrator
+- Last updated by: pm
 ## Model log
 - pm grooming: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00, Opus used in its place) → DONE
 - architect plan: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00) → DONE
