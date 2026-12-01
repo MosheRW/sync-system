@@ -23,6 +23,143 @@ the evidence shows is wrong, with an explicit number) and from #103 / #112
 Decisions: none open (no ADR). The user decides two scope points at Gate 2
 (see "Gate 2 questions").
 
+## Revision 1 (2026-12-01): after the engineer's BLOCKED on the stress bar
+Chunks 1-8 are implemented and pushed. The stress bar (7 in-scope tests
+15/15 over 5 iterations of the L2 shape) was not met: take-back 6/15, C15
+3/15, create-if-absent 3/15, multi-timers keep-alive 1/15; multi-parking,
+restart-timers, C14 15/15 (details: [STATE.md](STATE.md), Verification).
+This section re-reads that evidence, adds two targeted injection sets, and
+revises the pass bar and the chunks. Sections further down are the original
+plan; where they differ, this section wins.
+
+### What the stress logs show
+- **The failures are clustered, not spread.** Iterations 2, 4, 5 and the
+  engineer's 4 extra iterations: 0 in-scope failures (7 iterations, 21
+  executions of each test, all 100 % CPU). Iterations 1 and 3: all 13
+  in-scope failures. In iteration 1 the take-back failed in **all three**
+  processes in the same ~20 s window; iteration 3 failed 15 tests in the
+  background run, including non-cluster files (`redis-stored-values`: 5 s
+  test timeout; `multi-process`: `server did not start` in 120 s).
+  That is a machine-wide stall episode, not a per-test race.
+- **No wrong outcome anywhere.** No `expect` failed in any in-scope test
+  (never two leaders, never a wrong take-back reply, never a second
+  `pubsub_link_lost`, never a double timer). Every in-scope failure is a
+  close (1001 / 503), a start-up or `converged()` storage error, or a wait
+  bound.
+- **Two of the failures are slow replies on an open socket, below the
+  server's own bound:** C15 `timed out waiting for group.joined` (L383,
+  `groupAcross`, 2 s default) and create-if-absent `timed out waiting for
+  group.created` (L301, 2 s default). `TestClient.next` throws `socket
+  closed ...` when the socket is closed, so these sockets were open. On
+  `STALL_TOLERANT` one step may take the lease wait (3 s) plus a commit (up
+  to the 2 s command timeout), so a 2 s reply bound is below what the server
+  is allowed to take: the same reasoning as chunk 6. C15's reconnect wait
+  (L390-393, 5 s) is likewise below the replacement link's connect deadline
+  (10 s since chunk 2; `connect.ts:412`).
+- **"Redis connection failed (REDIS_URL)" fails in ~0.6 s**, i.e. not the
+  connect deadline: it is the `INFO` start-up check on the default 500 ms
+  command timeout (`connect.ts:262-283`). Redis rejected no connection
+  (`rejected_connections:0`). Only out-of-scope tests on default timings
+  hit it.
+
+### Injection: is the take-back failure a timing issue or a lease/ordering bug?
+Uncommitted scratch copy of the take-back round (deleted afterwards), 6
+rounds, a synchronous busy-wait in round 3 at one point, dumping each
+client's close code and frames and the servers' storage/fence/timer logs.
+CPU 3-28 % before each run, one run at a time.
+
+| Stall | Point | Timings | Wait | Result |
+|---|---|---|---|---|
+| none | - | `STALL_TOLERANT` | 8 s | pass |
+| 2.5 s | after the first `advance(GRACE)` | `STALL_TOLERANT` | 8 s | **fail** L226: both `instance_fenced cause=silence`, members closed 1001 |
+| 3.5 s | same | `STALL_TOLERANT` | 8 s | **fail** L226, same |
+| 3.5 s | same | `STALL_TOLERANT` | **30 s** | **fail** L226, same |
+| 2.5 s | after the resume `send` | `STALL_TOLERANT` | 8 s | pass |
+| 3.5 s | after the resume `send` | `STALL_TOLERANT` | 8 s | **fail** L233: fenced, `storage_unavailable_closed type=group.resume`, back closed 1001 |
+| 3.5 s | after B's leader drops | `STALL_TOLERANT` | 8 s | **fail** L239: fenced, back closed 1001 |
+| 3.5 s | in the race | `STALL_TOLERANT` | 8 s | **fail** reply: `storage_unavailable_closed type=leader.takeBack` |
+| none | - | production windows, 2 s cmd | 12 s | pass (test 10.9 s instead of 1.8 s) |
+| 3.5 s | after the first `advance(GRACE)` | production windows, 2 s cmd | 12 s | **fail** L226, nobody closed: `timer_poll_failed` (the claim timed out) |
+| 3.5 s | after B's leader drops | production windows, 2 s cmd | 12 s | **fail** in `converged()` (10 s bound < 2 x 5 s heartbeat), before the stall |
+| 3.5 s | in the race | production windows, 2 s cmd | 12 s | pass |
+| 3.5 s | after the first `advance(GRACE)` / in the race | production windows, **5 s cmd** | 12 s | pass / pass |
+
+Reading:
+- **Timing, not a lease/ordering bug.** Every stress signature of the
+  take-back (L226, L233, L239, the reply wait, 503) is reproduced by one
+  stall beyond the tolerance, and each of them is the server closing
+  sessions as designed (fence after 3 s of silence, 1001 on an unavailable
+  store). The test's `waitUntil(() => client.received...)` does not notice
+  a closed socket, so a close shows up as `timed out waiting for condition`
+  after the full wait. That is why the take-back reported "8 s waits
+  timing out": **a wider wait cannot help** (30 s fails the same way).
+- **The frozen manual clock makes one more case unrecoverable inside a
+  round.** If the timer claim (`CLAIM_DUE`) runs in Redis but its reply
+  misses the command timeout, the timer stays leased for `TIMER_LEASE_MS`
+  (30 s) **on the test's `ManualScheduler`**, which does not move until the
+  next `advance` (`timers.ts:claimDue`, `group-service.ts:runTimer`). In
+  production the real clock moves and the timer fires 30 s late (ADR 0013:
+  a failed handler runs again after the lease). Not a bug; noted below.
+- **The tolerance is about 2-2.5 s of one stall.** That is what
+  `STALL_TOLERANT` was designed for (#103/#112). Iterations 1 and 3 had
+  longer stalls.
+
+### Can a bigger tolerance (option c) make 15/15 reachable?
+Only by leaving production behaviour:
+- Production windows (self-fence 10 s, lease 10 s, lock wait 5 s) with the
+  production 2 s command timeout still fail a 3.5 s stall (the lost timer
+  claim above), make `converged()` need a longer bound, and add ~9 s per
+  test (2 heartbeats of 5 s). RACE_WAIT_MS would have to grow to
+  lock wait 5 s + commit 2 s + margin.
+- Only a **5 s command timeout** passed every 3.5 s stall. No deployment
+  runs that (production: 2 s). A test that passes only on a configuration
+  nobody runs stops testing the product: a real 3.5 s stall makes a
+  production server close sessions too, by design.
+- And there is no upper bound: iteration 3 failed non-cluster tests with a
+  5 s budget and a child process that could not start in 120 s.
+Rejected.
+
+### Is the 15/15-at-100 %-CPU bar meaningful here?
+No, not as a count. The L2 shape (4 vitest processes, two of them the full
+suites, on 8 threads) holds the CPU at 100 % for ~3 minutes, and in about 2
+iterations out of 9 it produces stalls longer than any timing the product
+uses. In those windows the correct server behaviour is to close sessions,
+so a "pass" would need either a weaker test or a non-production timing.
+The bar the spec asks for ("pass reliably under concurrent load, two suites
+in parallel") is still testable, split in two:
+1. a **count** bar at the spec's literal load (two full suites in parallel),
+   and
+2. a **classification** bar at the heavier L2 shape: failures are allowed
+   only when they are a beyond-tolerance close, never a wrong outcome or a
+   slow reply on an open socket inside the server's bound.
+
+### Decision recommended for Gate 2: (a) + (b), plus diagnostics; not (c)
+- **(b) Widen the remaining 2 s / 5 s waits that sit below the server's own
+  bound** in the in-scope tests on `STALL_TOLERANT` (C15, create-if-absent).
+  Justified by the same arithmetic the user accepted for chunk 6 (lease wait
+  3 s + commit 2 s; connect deadline 10 s). Removes the open-socket timeouts
+  (2 of the 6 C15/create-if-absent failures). Cheap, no behaviour change.
+- **Diagnostics:** the take-back round's waits fail fast with the close code
+  (`socket closed (1001 ...) while waiting for <step>`), and a failing round
+  adds the servers' fence/storage/timer warnings to the error. No assertion
+  changes; it only turns "timed out waiting for condition" into the real
+  reason, so the classification bar can be checked from the log.
+- **(a) A revised bar** (below), recorded honestly in the PR: the residual
+  failures are stalls beyond the product's own tolerance.
+- **Not (c):** see above.
+Trade-off: the PR will not claim "never fails at 100 % CPU". It claims
+"passes at the spec's load; at saturation it fails only by closing sessions
+as designed, and every such failure says so". The alternative that does
+claim more (c with a 5 s command timeout) tests a configuration nobody runs.
+
+### Side finding (not a bug, no change in this PR)
+A timer claim whose reply misses the 2 s command timeout is retried only
+after the 30 s timer lease (ADR 0013 trade-off), so a grace handoff after a
+slow Redis reply can start up to 30 s late in production. Members wait
+longer without a leader; nothing is lost or duplicated. Not security
+relevant. The orchestrator may offer a follow-up issue ("release a timer
+claim whose reply timed out sooner"); not needed for #110.
+
 ## How the evidence was gathered
 2026-12-01, this worktree at `9e1b8d7` (main + spec), Windows 11, 8 threads,
 Vitest 4.1.12, Redis 7 in Docker at `redis://127.0.0.1:56391` (no password;
@@ -230,6 +367,43 @@ naming #110.
    120 s test timeout (rounds took 10.8-17.1 s under L2/L3).
 10. Update the `STALL_TOLERANT` doc comment's list of users.
 
+Added by Revision 1 (only if the user picks (b) and the diagnostics at
+Gate 2):
+
+11. **Take-back diagnostics** (`multi-cluster.redis.test.ts`, take-back test
+    only). A file-local helper, e.g.
+    `untilOpen(clients: TestClient[], condition, step: string)`, that wraps
+    `waitUntil(condition, RACE_WAIT_MS, step)` and, on each poll, throws
+    `socket closed<closeInfo> while waiting for <step>` as soon as one of
+    `clients` is closed (use `isClosed` and a public accessor for the close
+    text if needed; `TestClient.next` already does the same). Use it for
+    every wait of the round, with the clients whose close would make the
+    step impossible (members for L222/L226; `back` for L233/L239/reply;
+    `back` and `other` for "a leader"). Wrap the round body in a
+    `try/catch` that rethrows the error with, appended, the round number
+    and the events `instance_fenced`, `fence_closed`,
+    `storage_unavailable_closed`, `storage_busy_closed`, `timer_poll_failed`,
+    `timer_error` from `a.ts.logs` and `b.ts.logs` (event names and
+    counts only, no payloads). Bounds, order of steps, every `expect` and
+    the 120 s test timeout stay the same; `back.terminate()` /
+    `other.terminate()` stay where they are. A test that passed still
+    passes; one that failed now fails earlier, with its reason.
+12. **Reply waits below the server's bound** (option (b)):
+    - `multi-delivery.redis.test.ts`: the file's `groupAcross` gets an
+      optional last parameter `waitMs = 2_000` (default unchanged for the
+      other callers), C15 calls it with `REPLY_WAIT_MS`; C15's
+      `again.next('group.joined')` and `again.next('position.updated')` take
+      `REPLY_WAIT_MS`; the reconnect `waitUntil` (L390-393) goes 5 s →
+      `12_000` with a comment (the replacement link's connect deadline is
+      10 s since chunk 2). `const REPLY_WAIT_MS = 8_000` file-local, comment:
+      on `STALL_TOLERANT` a step may take the lease wait (3 s) plus a commit
+      (2 s), with margin (#110).
+    - `multi-cluster.redis.test.ts` create-if-absent L301:
+      `leader.next('group.created', RACE_WAIT_MS)`; rename nothing, but
+      update the `RACE_WAIT_MS` comment to say it also bounds that reply.
+    - Nothing else: the other 2 s / 5 s waits of these files belong to
+      tests on the default timings (out of scope, #150).
+
 Measured with exactly these changes (scratch copies, L3): all 31 tests of the
 five files passed in 4/4 loaded executions, and every injection that failed
 on the original timings passed.
@@ -271,6 +445,24 @@ on the original timings passed.
 2. Open a follow-up issue for the other multi-delivery tests (same cause,
    reproduced in L2/L3)? Recommendation: yes; not done in this PR.
 
+Both answered at the first Gate 2 (accepted; follow-up #150).
+
+### Revision 1 questions (second Gate 2)
+3. **Remaining stress failures: (a) + (b) + diagnostics, not (c)?**
+   Recommendation: yes (see "Revision 1"). (b) widens C15's
+   `group.created` / `group.joined` / `position.updated` waits 2 s → 8 s and
+   its reconnect wait 5 s → 12 s, and create-if-absent's `group.created`
+   wait 2 s → 8 s. (c) is rejected because only a non-production 5 s
+   command timeout survives the observed stalls.
+4. **Revised pass bar** (Test plan step 4 below): a 15/15 count at the
+   spec's load (two full suites in parallel), and a classification bar at
+   the heavier L2 shape (beyond-tolerance closes allowed and listed; no
+   wrong outcome, no open-socket timeout inside the server's bound).
+   Recommendation: accept.
+5. Optional: a follow-up issue for the 30 s late timer after a timed-out
+   claim (side finding, not a bug). Recommendation: the user's call; low
+   priority.
+
 ## Files to modify
 - `apps/sync-server/test/helpers/cluster.ts`: export `STALL_TOLERANT`; connect deadline `'10'`.
 - `apps/sync-server/test/multi-cluster.redis.test.ts`: import `STALL_TOLERANT` (local copy removed); C14 and create-if-absent on it; take-back `RACE_WAIT_MS` and `groupAcross` `waitMs` param; comment.
@@ -278,6 +470,7 @@ on the original timings passed.
 - `apps/sync-server/test/multi-timers.redis.test.ts`: `threeInstances()` on `STALL_TOLERANT`.
 - `apps/sync-server/test/multi-parking.redis.test.ts`: `startCluster(STALL_TOLERANT)`.
 - `apps/sync-server/test/restart-timers.redis.test.ts`: `testTimeout: 30_000`.
+- Revision 1: `multi-cluster.redis.test.ts` (take-back `untilOpen` and failure context; create-if-absent `group.created` wait) and `multi-delivery.redis.test.ts` (C15 reply waits 8 s, reconnect wait 12 s, `groupAcross` `waitMs`). Possibly `test/helpers/test-client.ts`: a read-only `closeReason` getter if `closeInfo` is needed outside the class.
 
 Data model changes: none. Contracts: none. Docker impact: none.
 Docs impact: none (test-only; no setup, config, API or protocol change).
@@ -303,9 +496,19 @@ Security-sensitive: no
 Test-only changes in six test files (helpers included). No product code,
 endpoints, message handlers, schema, secrets, crypto or dependencies. No
 product bug was found that would need a fix.
+Revision 1: still `no`. The stress failures and the new injections show only
+designed closes; the side finding (a timer up to 30 s late after a
+timed-out claim) is latency within ADR 0013, with nothing lost, duplicated
+or exposed. Chunks 9-10 are test-only.
 
 ## Implementer model
-Implementer model: sonnet
+Implementer model: opus
+Revision 1: the engineer continues after `BLOCKED`, and continuations are
+Opus by rule; the verification needs judgment (classifying each stress
+failure from its log). The code part (chunks 9-10) is small and fully
+specified.
+
+Original (chunks 1-8): `sonnet`
 Six test files but each change is an option swap, a constant move or a wait
 bound with exact values given here; it follows `STALL_TOLERANT` in
 `multi-cluster.redis.test.ts:18-36` and #112's 8 s waits; no open design
@@ -347,6 +550,27 @@ CPU before and the peak during. Never commit a scratch or injection file.
    iteration on the unchanged files first** (before the first commit, or on
    `main`) and record its failures, so the PR shows before/after at the same
    load. Failures in other tests are listed, not blocking.
+   **Revision 1: this 15/15 bar is replaced** by step 4R (the evidence is in
+   "Revision 1"; the first run's numbers stay in STATE.md as recorded).
+4R. **Revised stress bar** (after chunks 9-10; CPU gating as above, one
+   load run at a time):
+   - **Count bar, the spec's load, N = 5:** each iteration runs the full
+     `apps/sync-server` `npx vitest run` and the full `apps/reader`
+     `npx vitest run` in parallel (nothing else). Pass: the 7 in-scope tests
+     pass in 5/5 iterations. Record CPU before and peak.
+   - **Classification bar, the L2 shape, N = 5** (same command shape as
+     step 4): every in-scope failure must be one of: a close
+     (`socket closed (1001 ...)`, `unexpected response 503`), a start-up
+     or `converged()` storage error (`StorageStartError`,
+     `StorageUnavailableError`, `Redis connection failed`), or, for the
+     take-back, an error whose appended context shows `instance_fenced`,
+     `storage_*_closed` or `timer_poll_failed`. **Not allowed** (any one is
+     `BLOCKED` and goes back to the architect): an `expect` failure, or a
+     `timed out waiting for ...` with every relevant socket open and no
+     such server event. Record the per-test counts and, per iteration,
+     whether non-cluster tests also failed (stall episode marker).
+   - Iterations 2/4/5-style clean runs are expected; the rate is recorded,
+     not gated.
 5. **AC "no assertion weakened, no skips"**: `git diff main...` shows no
    removed or changed `expect`, no `.skip/.todo/.only`; only `startCluster`
    options, waits, one `testTimeout`, the connect deadline, the constant
@@ -368,3 +592,10 @@ CPU before and the peak during. Never commit a scratch or injection file.
    carries the evidence)
 
 (No docs chunk for project docs: `Docs impact: none`.)
+
+Revision 1 (chunks 1-8 are done and pushed; add only after the second
+Gate 2):
+9. `test(server): report closes and storage events in AC18 take-back waits`
+10. `test(server): widen C15 and create-if-absent reply waits to 8 s`
+11. `docs(state): record #110 revised verification` (STATE.md; then update
+    the PR body's Verification and mark the PR ready if the 4R bar holds)

@@ -1,16 +1,17 @@
 # State: #110 test(sync-server): more redis tests flaky under concurrent load (follow-up to #87)
 - Path: fast
-- Phase: implementation
+- Phase: architecture
 - Branch: test/110-redis-load-flakes
 - PR: #149
-- Plan approved by user: yes
+- Plan approved by user: no (Revision 1 awaits the second Gate 2; chunks 1-8 were approved)
 - Security-sensitive: no
 - Review rounds: 0
-- Last updated by: engineer
+- Last updated by: architect
 ## Model log
 - pm groom: opus (rule: Sonnet quota exhausted until 2026-12-02) → DONE
 - architect plan: opus (rule: default for open investigation) → DONE
 - engineer implement: opus (rule: Sonnet quota exhausted; architect Implementer model sonnet) → BLOCKED (chunks 1-7 pushed; stress pass bar not met, see Verification)
+- architect revise: opus (rule: engineer BLOCKED, plan revision) → DONE
 ## Gate 2 decisions (user, 2026-12-01)
 - The take-back waits 2 s / 5 s → 8 s, the restart-timers 30 s `testTimeout` and the cluster connect deadline 2 s → 10 s are justified timeout increases, not weakened assertions (same reading as #112).
 - A follow-up issue for multi-delivery's other tests is opened separately by the pm; not in this PR.
@@ -63,8 +64,17 @@ vitest/pnpm run going (only the user's reader `pnpm start`).
 ## Open questions
 - (resolved, orchestrator 2026-12-01) multi-cluster AC22 / AC25: observed only, not in scope, not blocking.
 - (resolved, Gate 2) wait/timeout increases accepted; follow-up issue for multi-delivery's other tests (pm).
-- **Stress pass bar not met** (take-back 6/15, C15 3/15, create-if-absent 3/15, keep-alive 1/15). The architect's L3 (4/4) did not hold over 15 executions here. The remaining failures are 8 s waits timing out, 2 s default reply waits (`groupAcross`, `group.created`) not covered by the plan, and 1001 / 503 / start-up errors beyond the ~2 s stall tolerance. The plan says not to widen anything not listed: needs the architect and the user (accept a lower bar, widen the 2 s default reply waits in these tests, or a bigger tolerance).
+- (Revision 1, for the second Gate 2) Pick (a) + (b) + diagnostics, not (c)? Accept the revised bar 4R? Optional follow-up for the 30 s late timer after a timed-out claim (side finding, not a bug). See architecture.md "Revision 1" and "Revision 1 questions".
+- (answered by Revision 1) **Stress pass bar not met** (take-back 6/15, C15 3/15, create-if-absent 3/15, keep-alive 1/15). The architect's L3 (4/4) did not hold over 15 executions here. The remaining failures are 8 s waits timing out, 2 s default reply waits (`groupAcross`, `group.created`) not covered by the plan, and 1001 / 503 / start-up errors beyond the ~2 s stall tolerance. The plan says not to widen anything not listed: needs the architect and the user (accept a lower bar, widen the 2 s default reply waits in these tests, or a bigger tolerance).
 ## Deviations from plan
+- Revision 1 (architect, 2026-12-01): the 15/15 stress bar is replaced by
+  architecture.md test plan step 4R (count bar at two full suites in
+  parallel; classification bar at the L2 shape). Chunks 9-10 added
+  (take-back close/storage diagnostics; C15 and create-if-absent reply
+  waits 8 s, C15 reconnect wait 12 s). Evidence: architecture.md
+  "Revision 1" (take-back stall injections: every stress signature is a
+  designed close beyond the ~2-2.5 s tolerance; a 30 s wait fails the same
+  way; only a non-production 5 s command timeout survives a 3.5 s stall).
 - `STALL_TOLERANT` typed with `satisfies ClusterOptions` (keeps `STALL_TOLERANT.redisTimings` / `.commandTimeoutMs` non-optional for the existing spreads).
 - Its doc comment's list of users was updated per chunk (chunks 1, 3, 4, 5) instead of in a separate step.
 - Chunk 5's planned subject is 87 characters (over the 72-character rule); kept as planned, pushed, not amended.
