@@ -2,7 +2,7 @@
 - Path: fast
 - Phase: architecture
 - Branch: test/110-redis-load-flakes
-- PR: none
+- PR: #149
 - Plan approved by user: no
 - Security-sensitive: no
 - Review rounds: 0
