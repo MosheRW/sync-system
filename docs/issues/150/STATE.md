@@ -1,16 +1,17 @@
 # State: #150 test(sync-server): remaining multi-delivery redis tests flaky under concurrent load (follow-up to #110)
 - Path: fast
-- Phase: implementation
+- Phase: validation
 - Branch: test/150-multi-delivery-load-flakes
 - PR: #158
 - Plan approved by user: yes (2026-12-01, Gate 2): Q1 = A
 - Security-sensitive: no
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1 (QA round 1: FAIL, stress bar: C15 failed 2 of 15; 9/9 AC met)
+- Last updated by: qa
 ## Model log
 - pm grooming: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00) → DONE
 - architect plan: opus (default) → DONE
 - engineer implement: opus (architect Implementer model; Sonnet unavailable) → DONE
+- qa review r1: opus (rule: Sonnet unavailable) → FAIL
 ## Open questions
 - Q1. If a test only passes with windows beyond `STALL_TOLERANT`, is a per-test override acceptable, or should it go back to the user? (Default: ask at Gate 2.) Architect recommendation: no per-test override in this PR (none needed, 60/60 under load); a later stress failure on STALL_TOLERANT goes back to the user as BLOCKED. Answered at Gate 2 (2026-12-01): A, no per-test override.
 ## Architect evidence (2026-12-01)
@@ -27,3 +28,10 @@
 - AC9: `pnpm lint`, `pnpm typecheck`, `pnpm build` pass; `pnpm test` (quiet gate, CPU 7 %) passes: protocol 215, sync-server 2481 (+4 skipped), client 581, react 227, reader 1101.
 ## Deviations from plan
 - Verification only: the failure dump `afterEach` was applied uncommitted to the real multi-delivery file (all four slots) instead of a separate scratch copy in the foreground slots, so the background run also carried it; reverted after the stress bar. Runs used each package's own `node_modules/vitest/vitest.mjs` (what `npx vitest` resolves to) by absolute path, so the quiet watcher could tell this session's processes from others'.
+## QA verification, round 1 (2026-12-01)
+- Verdict: FAIL. Head `83651f8`. Quiet gate, marker and foreign-process watcher (10 s) on every run; no run discarded.
+- `pnpm lint`, `pnpm typecheck`, `pnpm build` pass; `pnpm test` (CPU 11 %) passes: protocol 215, sync-server 2530 (+4 skipped), client 581, react 227, reader 1101, release scripts 175.
+- Quiet N = 10 (CPU before 21/9/10/10/11/9/8/12/11/10 %): `Tests 10 passed (10)` in 10/10.
+- Stress N = 5 (CPU before 9/20/12/16/23 %): the nine listed tests 15/15 each; **C15 13/15** (it. 4, fg-a and fg-b: `expected position.updated, got leader.offline (cause disconnected)` at `multi-delivery.redis.test.ts:420`, after the resume on B). Bg stall markers: it. 3 multi-cluster AC18 create-if-absent, multi-liveness AC3/S4, multi-sweep partition, restart-timers AC29, restart C1; it. 4 door-budget x2, outage Q-B5, outage AC26; it. 5 multi-liveness AC1/AC2. AC22/AC25 did not fail. Reader 1101/1101 every time.
+- Per Gate 2 Q1 = A: stop with diagnostics, no timing change. No failure dump ran in the QA runs; the next step is the plan's dump rerun and a user decision (residual #110 flake to #152 / follow-up, or root-cause fix).
+- Attribution: all 9 non-merge commits carry no Co-Authored-By trailers (orchestrator directive); listed in the review comment.
