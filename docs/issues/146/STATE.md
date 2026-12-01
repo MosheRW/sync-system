@@ -2,7 +2,7 @@
 - Path: fast
 - Phase: architecture
 - Branch: fix/146-148-release-test-tidy
-- PR: none
+- PR: #154
 - Plan approved by user: no
 - Security-sensitive: no
 - Review rounds: 0
