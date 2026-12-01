@@ -1,0 +1,32 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { computeFingerprint } from '../src/content/fingerprint.js';
+import { parseContentText } from '../src/content/parse.js';
+
+/**
+ * The v1 samples' fingerprints as computed on `main` before content schema v2
+ * (#123 AC2, security C1). They must never change: a v1 file fingerprints
+ * exactly as before, whatever later schema versions add. Cross-checked with
+ * Python `json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False)`
+ * + SHA-256.
+ */
+const PINNED: Record<string, string> = {
+  'mixed-en-he.json': '1798421e49cbfffe2ac113f4d45b47e472a3904c1be69619749ca593a0999f8f',
+  'mixed-he-en.json': '53cc0519508b6d752d75fd3312fa89ec1908d192fd8c199626ca9d5852eb4190',
+  'pride-and-prejudice-en.json': '2ed2b26e5e8d56d39541519e6ae343586a0bd85923dab819879ebd2c02fac9c7',
+  'psalms-he.json': '90d2fb2605455ff12e691d6fd36d9aaf07e2e7481efdacf5985535749ae35658',
+  'untitled.json': '88d5eb4ec69f62a9712533388192a8d7eb420a60d36a13050903b720820a24e0',
+};
+
+const samples = join(import.meta.dirname, '..', 'content', 'samples');
+
+describe('v1 sample fingerprints (#123 AC2)', () => {
+  it.each(Object.entries(PINNED))('%s keeps its fingerprint', async (file, expected) => {
+    const result = parseContentText(readFileSync(join(samples, file), 'utf8'));
+    if (!result.ok) throw new Error(JSON.stringify(result.error));
+    expect(result.document.schemaVersion).toBe(1);
+    expect(await computeFingerprint(result.document)).toBe(expected);
+  });
+});
