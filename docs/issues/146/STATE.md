@@ -13,6 +13,7 @@
 - Grouped run: also covers #148 (test(release): select the step 6 push block
   by --push in the #90 empty-REL test). The PR closes both: `Closes #146`,
   `Closes #148`.
+- Advisories: all open low advisories ACCEPTED by the user at Gate 3 (2026-12-01)
 ## Model log
 - pm groom: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00) → DONE
 - architect plan: opus (rule: Sonnet quota exhausted; NEXT_MODEL was sonnet) → DONE
