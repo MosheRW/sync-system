@@ -1469,7 +1469,7 @@ describe('RELEASING.md reader image release (#77, ADR 0023, security.md controls
     const next = doc.slice(at + 4).search(/\n##+ /);
     const step2 = doc.slice(at, at + 4 + next);
     // MODE is validated on the host before anything is created.
-    const allow = step2.indexOf(`case "$MODE" in release|dry-run|check)`);
+    const allow = step2.indexOf(`case "$MODE" in release|dry-run|check|image-bump)`);
     expect(allow).toBeGreaterThan(-1);
     expect(allow).toBeLessThan(step2.indexOf('git bundle create'));
     // The container script: no other single quote, all checks before the MODE branch.
@@ -1534,6 +1534,61 @@ describe('RELEASING.md reader image release (#77, ADR 0023, security.md controls
     for (const banned of ['docker login -p', 'set -x', 'echo $T', 'echo "$T"', 'npm publish']) {
       expect(reader, banned).not.toContain(banned);
     }
+  });
+});
+
+describe('Node image bump mode (#139, ADR 0029, security C7, C8)', () => {
+  const doc = read('RELEASING.md');
+  /** From `\n<level> <heading>` up to the next heading of that level or higher. */
+  const section = (heading: string, level: '##' | '###'): string => {
+    const start = doc.indexOf(`\n${level} ${heading}`);
+    expect(start, heading).toBeGreaterThanOrEqual(0);
+    const next = doc.slice(start + 1).search(new RegExp(`\\n#{2,${level.length}} `));
+    return next === -1 ? doc.slice(start) : doc.slice(start, start + 1 + next);
+  };
+  const step2 = section('2. Build container', '###');
+  const open = step2.indexOf("bash -c '") + "bash -c '".length;
+  const script = step2.slice(open, step2.indexOf("' >/dev/null", open));
+
+  it('allows exactly release, dry-run, check and image-bump, release by default (C7)', () => {
+    const cases = [...step2.matchAll(/case "\$MODE" in ([^)]*)\)/g)].map((m) => m[1]);
+    expect(cases).toEqual(['release|dry-run|check|image-bump']);
+    expect(step2.indexOf('case "$MODE" in')).toBeLessThan(step2.indexOf('git bundle create'));
+    expect(step2.indexOf('case "$MODE" in')).toBeLessThan(step2.indexOf('rm -rf'));
+    expect(step2).toContain('MODE="${MODE:-release}"');
+  });
+
+  it('gives image-bump the release commands, never the #92 path (C7)', () => {
+    // Exactly three branches: check, dry-run, and the final else (release and image-bump).
+    expect(script).not.toContain('image-bump');
+    expect([...script.matchAll(/\b(?:el)?if \[/g)].map((m) => m[0])).toEqual(['if [', 'elif [']);
+    expect(script).toContain('if [ "$MODE" = check ]; then');
+    const elif = script.indexOf('elif [ "$MODE" = dry-run ]; then');
+    const otherwise = script.indexOf('else', elif + 'elif'.length);
+    expect(elif).toBeGreaterThan(-1);
+    expect(otherwise).toBeGreaterThan(elif);
+    const dryRun = script.slice(elif, otherwise);
+    const release = script.slice(otherwise, script.lastIndexOf('fi'));
+    expect(dryRun).toContain('pnpm release:dry-run');
+    expect(script.split('pnpm release:dry-run')).toHaveLength(2);
+    expect(release).toContain('pnpm pack:check --out /out');
+    expect(release).not.toContain('release:dry-run');
+    expect(script).not.toContain('npm publish');
+  });
+
+  it('says only the Node image bump sets image-bump (C8)', () => {
+    const flat = step2.slice(step2.indexOf('`MODE` is `release`')).replace(/\s+/g, ' ');
+    expect(flat).toContain('`image-bump`');
+    expect(flat).toContain('Only the Node image bump in [Before you start](#before-you-start)');
+    expect(flat).toContain('no registry lookup');
+    expect(flat).toContain('(docs/decisions/0029-node-image-bump-verification.md)');
+    // Outside "Before you start", step 2 and "Known limits", no image-bump at all.
+    let rest = doc;
+    for (const part of [section('Before you start', '##'), step2, section('Known limits', '##')]) {
+      rest = rest.replace(part, '');
+    }
+    expect(rest).not.toContain('image-bump');
+    expect(section('Dry run (QA)', '##')).toContain('MODE=dry-run');
   });
 });
 

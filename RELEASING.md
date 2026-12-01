@@ -277,7 +277,7 @@ then keeps the three checked tarballs and prints their integrity lines
   NODE_IMAGE='node:24@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496'
   REDIS_IMAGE='redis:7.2.17-alpine@sha256:2f66de68111e64c3927859f158f8e666066dae2b97d9f82770a6f37a5aa1c335'
   REF="${REF:-v$V}"; MODE="${MODE:-release}"
-  case "$MODE" in release|dry-run|check) ;; *) echo 'MODE must be release, dry-run or check'; exit 1 ;; esac
+  case "$MODE" in release|dry-run|check|image-bump) ;; *) echo 'MODE must be release, dry-run, check or image-bump'; exit 1 ;; esac
   [[ "$M" =~ ^[0-9a-f]{40}$ ]] || { echo 'set M (step 1)'; exit 1; }
   H="$REL"; if command -v cygpath >/dev/null; then H="$(cygpath -m "$REL")"; fi
   rm -rf "$H/out" "$H/release.bundle"
@@ -330,9 +330,15 @@ then keeps the three checked tarballs and prints their integrity lines
 skipped. Keep the three printed `sha512-...` lines.
 
 `MODE` is `release` (the default, this step of Phase B), `dry-run`
-([Dry run (QA)](#dry-run-qa) and the Node image bump) or `check` (reader
+([Dry run (QA)](#dry-run-qa): the #92 registry comparison), `image-bump`
+or `check` (reader
 [R2](#r2-checks-in-the-build-container-no-credential): all checks, no npm
-package packed or compared). Any other value stops the block at once.
+package packed or compared). Only the Node image bump in
+[Before you start](#before-you-start) sets `image-bump`: it runs the same
+commands as `release` (`pnpm pack:check`, no registry lookup, no
+`npm publish --dry-run`), so a value left over in a Phase B shell changes
+nothing ([ADR 0029](docs/decisions/0029-node-image-bump-verification.md)).
+Any other value stops the block at once.
 
 The build container needs a Docker engine with at least 2 GB of memory and
 nothing else heavy running in it. `pnpm lint` lints one workspace directory at
