@@ -78,11 +78,11 @@ Scope of items 7-9 is taken from the PRD ("Product 1: the reading app", "Deliver
 - #127 `test(sync-server): heartbeat 'keeps a client that answers pings' flaky under load` (seen during #59): done (PR #147 merged 2026-12-01 as ab8cee7): `docs/issues/127/`.
 - #128 `fix(release): run reader R2 checks without the npm packages dry run (follow-up to #77)`: done (PR #140 merged 2026-12-01 as 22264c6, first PR of GitHub stack #144); #100 was folded into it: `docs/issues/128/`. Follow-up #139 is open.
 - #129 `chore(release): release the unreleased client changes as 1.0.1`: open. The client on main differs from the published 1.0.0 (the #9 fix), so the #92 guard fails `pnpm release:dry-run` (#128).
-- #131 `test(server): drop scripting and keyspace-scan commands from the userWithoutGet ACL user` (follow-up to #113, security low 1): done (PR #137 merged 2026-12-01 as 4f476f2): `docs/issues/131/`. Follow-up #142 (security M1) is open.
+- #131 `test(server): drop scripting and keyspace-scan commands from the userWithoutGet ACL user` (follow-up to #113, security low 1): done (PR #137 merged 2026-12-01 as 4f476f2): `docs/issues/131/`. Follow-up #142 (security M1) is done.
 - #134 `test(server): close secrets-context gap and add CODEOWNERS for the ci.yml guard (follow-up to #56)`: done (PR #138 merged 2026-12-01 as ca89e93): `docs/issues/134/`. Follow-up #141 is open.
 - #139 `fix(release): Node image bump dry run can fail the #92 integrity check on a new image digest` (found by #100's architect): open.
 - #141 `test(server): apply the workflow policy to every workflow file, not just ci.yml (follow-up to #134)`: open.
-- #142 `build(deps): bump cross-spawn to >=7.1.0 (GHSA-ghv9-86vm-4v8m)` (follow-up to #131, security M1; also blocks the `pnpm audit` line of `RELEASING.md` step 2, seen in #128): open, in progress (branch `build/142-cross-spawn`): `docs/issues/142/`.
+- #142 `build(deps): bump cross-spawn to >=7.1.0 (GHSA-ghv9-86vm-4v8m)` (follow-up to #131, security M1; also blocks the `pnpm audit` line of `RELEASING.md` step 2, seen in #128): done (PR #155 merged 2026-12-01 as 529b018): `docs/issues/142/`.
 - #145 `fix(release): re-check the builder image right before docker buildx build` (follow-up to #108 / #122): open.
 - #146 `fix(release): include ignored files in the R3/R4 reader clean-tree checks` (follow-up to #108 / #122): open.
 - #148 `test(release): select the step 6 push block by --push in the #90 empty-REL test` (found in #122, PR #143): open.
