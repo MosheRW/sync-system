@@ -1,17 +1,16 @@
 # State: #122 fix(release): tighten step 6 REL/IMG guards (hand-set REL, symlinks)
 - Path: fast
-- Phase: grooming
+- Phase: architecture
 - Branch: fix/122-step6-rel-img-guards (stacked on #128 / PR #140, from `origin/fix/128-reader-r2-check-mode` at 3b7b30f; retarget or rebase after #140 merges)
-- PR: none
+- PR: #143 (draft, base fix/128-reader-r2-check-mode; retarget to main after #140 merges)
 - Plan approved by user: no
-- Security-sensitive: tbd (architect decides)
+- Security-sensitive: yes
 - Review rounds: 0
-- Last updated by: pm
+- Last updated by: architect
 ## Model log
 - pm grooming: opus (rule: Sonnet quota exhausted; default sonnet) → DONE
+- architect plan: opus (default) → DONE
 ## Open questions
-- Apply the tightened guard to step 6's push block too? (PM recommends yes, per #108 security review.)
-- Is `MODE=dry-run` alone enough to accept a non-release `REL`, or should dry-run also require a temp-dir `REL`?
-- Gate 2 optional items from #108 security review: L-2 builder re-check before build, L-3 context vs endpoint, R3/R4 clean-tree `--ignored`.
+- Gate 2: Q1 push block guard (recommend A: yes, strict), Q2 dry-run REL (recommend B: MODE=dry-run plus a mktemp -d folder), L-3 prose (recommend fold in), L-2 and R3/R4 --ignored (recommend follow-up issues). See architecture.md.
 ## Deviations from plan
 - none
