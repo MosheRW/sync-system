@@ -26,11 +26,12 @@ export const FAST_TIMINGS: Partial<ClusterTimings> = {
 
 /**
  * Timings that survive a load stall of up to ~2 s without closing the
- * sessions (#103, #112, #110). Production command timeout (2 s); real-time
+ * sessions (#103, #112, #110, #150). Production command timeout (2 s); real-time
  * windows 3x FAST_TIMINGS, same ratios. For the tests that do not assert on
  * the short windows themselves: multi-cluster AC6, AC16, AC18 take-back and
  * last slot, AC18 create-if-absent, AC19, C11, C14 (AC24 takes only the
- * command timeout); multi-timers; multi-parking; multi-delivery C15.
+ * command timeout); multi-timers; multi-parking; all of multi-delivery
+ * (C15 since #110, the rest since #150).
  */
 export const STALL_TOLERANT = {
   commandTimeoutMs: 2_000,
@@ -109,7 +110,9 @@ export async function startCluster(options: ClusterOptions = {}): Promise<TestCl
         REDIS_KEY_PREFIX: prefix,
         REDIS_COMMAND_TIMEOUT_MS: String(commandTimeoutMs),
         // The production default: a healthy Redis under load can take over
-        // 2 s to connect (#110). Only a deadline on a reachable Redis.
+        // 2 s to connect (#110). Only a deadline on a reachable Redis. The
+        // start-up INFO checks after the connect run on the command timeout
+        // above, so only a longer command timeout covers a stall there (#150).
         REDIS_CONNECT_TIMEOUT_SECONDS: '10',
       })!,
       { logger: createLogger({ level: 'silent' }), nodeEnv: 'test' },
