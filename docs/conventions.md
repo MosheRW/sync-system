@@ -31,7 +31,26 @@ parses `ci.yml` with `yaml` 2.9.1 (an exact-pinned dev dependency of
 directives, anchors, aliases, merge keys or tags, triggers and the
 `contents: read` token checked on the parsed values, and no job-level
 `permissions`, `uses` or `secrets`
-([0026](decisions/0026-workflow-yaml-parser.md)).
+([0026](decisions/0026-workflow-yaml-parser.md)). It also rejects the
+`secrets` context in any expression, in any form or case (`secrets.X`,
+`secrets['X']`, `toJSON(secrets)`): every string scalar is scanned from
+its first `${{` to its end, and every `if:` value as a whole (#134).
+
+`.github/CODEOWNERS` assigns `.github/` (the workflows and CODEOWNERS
+itself), the policy helper and its tests, and the sync-server vitest
+config to the owner, so one PR can't weaken `ci.yml` and its guard
+unreviewed (#134). It only blocks merges once branch protection enforces
+it, which is a manual repo setting:
+
+- `main` currently has **no branch protection**, so CODEOWNERS only
+  requests a review.
+- It is enforced only when a branch protection rule or ruleset on `main`
+  has both "Require a pull request before merging" and "Require review
+  from Code Owners".
+- All agents use the owner's account, and GitHub doesn't let a PR author
+  approve their own PR, so the owner's own PRs then need the admin bypass,
+  which "Do not allow bypassing" turns off. The rule mainly guards PRs
+  from other accounts.
 
 Commit scopes in use: `protocol`, `server`, `client`, `react`, `reader`,
 `adr`, `spec`, `design`, `architecture`, `security`, `state`, `docs`,
