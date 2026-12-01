@@ -618,9 +618,12 @@ macOS `docker-credential-osxkeychain list`. Look at
 `~/.docker/config.json` too.
 
 Then push. The block checks the clone again (a resumed terminal must not
-push a stale one). The registry logins use a temporary `DOCKER_CONFIG`
-(never under `$REL`), and the `trap` is set before the first login so both
-logouts and the removal of the config run on every exit:
+push a stale one), and that `REL` is the release folder of `V` and neither
+`REL` nor `IMG` is a symlink, so the image is built only from your own
+`chmod 700` folder (a dry run's `REL` never reaches the push). The registry
+logins use a temporary `DOCKER_CONFIG` (never under `$REL`), and the `trap`
+is set before the first login so both logouts and the removal of the config
+run on every exit:
 
 ```sh
 ( set -euo pipefail
@@ -629,6 +632,8 @@ logouts and the removal of the config run on every exit:
   [[ "$V" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+$ ]] || { echo 'set V=X.Y.Z'; exit 1; }
   MAJOR="${BASH_REMATCH[1]}"; MINOR="${BASH_REMATCH[2]}"
   [ -n "${REL:-}" ] && [ "${IMG:-}" = "$REL/image" ] || { echo 'set REL and IMG (Phase B setup)'; exit 1; }
+  [ "${REL:-}" = "$HOME/sync-release-$V" ] || { echo 'REL is not the release folder of V (Phase B setup)'; exit 1; }
+  [ -d "$REL" ] && [ ! -L "$REL" ] && [ ! -L "$IMG" ] || { echo 'REL is not a folder, or REL or IMG is a symlink (Phase B setup)'; exit 1; }
   D="$IMG"; if command -v cygpath >/dev/null; then D="$(cygpath -m "$IMG")"; fi
   [ "$(git -C "$D/src" rev-parse HEAD)" = "$M" ] || { echo 'the clone is not the release commit: run the check block again'; exit 1; }
   [ -z "$(git -C "$D/src" status --porcelain --ignored)" ] || { echo 'the clone is not clean: run the check block again'; exit 1; }
