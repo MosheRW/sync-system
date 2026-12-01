@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { FAST_TIMINGS, type TestCluster, startCluster } from './helpers/cluster.js';
+import { STALL_TOLERANT, type TestCluster, startCluster } from './helpers/cluster.js';
 import { type TestGroup, codesOf } from './helpers/groups.js';
 import { ManualScheduler } from './helpers/manual-scheduler.js';
 import { describeRedis, inspector } from './helpers/redis.js';
@@ -372,13 +372,12 @@ describeRedis('effects across instances over pub/sub (#35 AC17, architecture 12.
   });
 
   it('a stalled subscriber link is found by its probe and replaced (C15, F20)', async () => {
-    // Production's ratios (heartbeat : self-fence : liveness = 1 : 2 : 3), so
-    // the probe interval is three times the 500 ms command timeout and at most
-    // one probe is in flight. With the 150 ms heartbeat, stale probe results
-    // replaced the new link again under load (#80).
-    cluster = await startCluster({
-      redisTimings: { ...FAST_TIMINGS, heartbeatMs: 1_500, selfFenceMs: 3_000, livenessMs: 4_500 },
-    });
+    // Stall-tolerant timings: under load the 500 ms command timeout and 1 s
+    // windows failed the start-up and converged() (#110). Since #86, a probe
+    // tick while one is in flight is skipped and a stale result is ignored,
+    // so a 500 ms probe interval below the 2 s command timeout is safe; the
+    // exactly-one-pubsub_link_lost check below keeps checking that (#80).
+    cluster = await startCluster(STALL_TOLERANT);
     await cluster.converged();
     const [a, b] = cluster.nodes;
     const group = await groupAcross(a!.ts, [b!.ts]);
