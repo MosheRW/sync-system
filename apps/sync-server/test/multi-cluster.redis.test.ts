@@ -16,9 +16,11 @@ const ROUNDS = 20;
 const KEEP = [':inst:', ':insts', ':ig:', ':seq', ':lock:'];
 
 /**
- * Timings for the 20-round take-back race (#103): a load stall of up to ~2 s
- * must not close the sessions. Production command timeout (2 s); real-time
- * windows 3x FAST_TIMINGS, same ratios. The race runs on the manual clock.
+ * Timings that survive a load stall of up to ~2 s without closing the
+ * sessions (#103, #112). Production command timeout (2 s); real-time windows
+ * 3x FAST_TIMINGS, same ratios. Used by the tests that do not assert on the
+ * short windows themselves (AC6, AC16, AC18 take-back and last slot, AC19,
+ * C11; AC24 takes only the command timeout).
  */
 const STALL_TOLERANT = {
   commandTimeoutMs: 2_000,
@@ -116,7 +118,7 @@ describeRedis(
     }
 
     it('three instances start at once and serve one group together (AC6)', async () => {
-      cluster = await startCluster({ size: 0 });
+      cluster = await startCluster({ size: 0, ...STALL_TOLERANT });
       await Promise.all([cluster.add(), cluster.add(), cluster.add()]);
       const [a, b, c] = cluster.nodes;
       for (const node of cluster.nodes) {
@@ -138,6 +140,7 @@ describeRedis(
       cluster = await startCluster({
         apps: [{ namespace: 'app-a', apiKey: KEY_A, joinMethods: ['A', 'C', 'D'] }],
         codeRandom,
+        ...STALL_TOLERANT,
       });
       const [a, b] = cluster.nodes;
       const leader = await a!.ts.connectReady();
@@ -164,7 +167,7 @@ describeRedis(
       );
       for (const l of leaders)
         l.send({ type: 'group.create', metadata: {}, joinMethods: ['A', 'C'] });
-      const replies = await Promise.all(leaders.map((l) => l.next()));
+      const replies = await Promise.all(leaders.map((l) => l.next(undefined, 8_000)));
       const groups = replies.filter((r) => r.type === 'group.created');
       expect(groups.length).toBeGreaterThan(0);
       const holders = new Map<string, string>();
@@ -189,13 +192,14 @@ describeRedis(
     it('exactly one wins the last slot and the same leader token on two instances (AC18)', async () => {
       cluster = await startCluster({
         apps: [{ namespace: 'app-a', apiKey: KEY_A, maxGroupSize: 2 }],
+        ...STALL_TOLERANT,
       });
       const [a, b] = cluster.nodes;
       for (let round = 0; round < ROUNDS; round++) {
         const group = await groupAcross(a!.ts, []);
         const joiners = await Promise.all([a!.ts.connectReady(), b!.ts.connectReady()]);
         for (const j of joiners) j.send({ type: 'group.joinByCode', ...group.join });
-        const replies = await Promise.all(joiners.map((j) => j.next()));
+        const replies = await Promise.all(joiners.map((j) => j.next(undefined, 8_000)));
         expect(replies.filter((r) => r.type === 'group.joined')).toHaveLength(1);
         expect(replies.filter((r) => r.type === 'error' && r.code === 'GROUP_FULL')).toHaveLength(
           1,
@@ -204,11 +208,11 @@ describeRedis(
         group.leader.terminate();
         const resumers = await Promise.all([a!.ts.connectReady(), b!.ts.connectReady()]);
         for (const r of resumers) r.send({ type: 'group.resume', token: group.leaderToken });
-        await Promise.all(resumers.map((r) => r.next('group.resumed')));
-        await sleep(200);
-        const replaced = resumers.filter((r) =>
-          r.received.some((f) => f.type === 'group.ended' && f.reason === 'replaced'),
-        );
+        await Promise.all(resumers.map((r) => r.next('group.resumed', 8_000)));
+        const isReplaced = (r: (typeof resumers)[number]): boolean =>
+          r.received.some((f) => f.type === 'group.ended' && f.reason === 'replaced');
+        await waitUntil(() => resumers.some(isReplaced), 8_000, 'the replaced leader');
+        const replaced = resumers.filter(isReplaced);
         expect(replaced).toHaveLength(1);
         const stored = await doc(group.groupId);
         expect(stored?.record.leaderOnline).toBe(true);
@@ -217,7 +221,7 @@ describeRedis(
         ) as Registry;
         expect(Object.keys(reg.a)).toContain(group.leaderId);
       }
-    });
+    }, 120_000);
 
     it('a take-back on A racing a grace handoff fired on B leaves exactly one leader (AC18)', async () => {
       const scheduler = new ManualScheduler();
@@ -403,14 +407,8 @@ describeRedis(
         size: 3,
         scheduler,
         apps: [{ namespace: 'app-a', apiKey: KEY_A, maxSessionMinutes: 5 }],
-        redisTimings: {
-          ...FAST_TIMINGS,
-          timerLeaseMs: 10_000,
-          leaseMs: 300,
-          renewMs: 100,
-          maxHoldMs: 150,
-          waitMs: 3_000,
-        },
+        commandTimeoutMs: STALL_TOLERANT.commandTimeoutMs,
+        redisTimings: { ...STALL_TOLERANT.redisTimings, timerLeaseMs: 10_000, waitMs: 6_000 },
         perNode: (index) => ({
           beforeCommit: async () => {
             if (!stall) return;
@@ -495,6 +493,7 @@ describeRedis(
             approvalTimeoutSeconds: 60,
           },
         ],
+        commandTimeoutMs: STALL_TOLERANT.commandTimeoutMs,
       });
       const [a, b] = cluster.nodes;
       const leader = await a!.ts.connectReady();
@@ -598,8 +597,14 @@ describeRedis(
     it('an instance paused past its self-fence takes no lease and writes nothing as its old ID (C11)', async () => {
       let clock = 0;
       cluster = await startCluster({
-        perNode: (index) => (index === 0 ? { monotonic: () => clock } : {}),
-        redisTimings: { ...FAST_TIMINGS, heartbeatMs: 60_000 },
+        ...STALL_TOLERANT,
+        perNode: (index) =>
+          index === 0
+            ? {
+                monotonic: () => clock,
+                redisTimings: { ...STALL_TOLERANT.redisTimings, heartbeatMs: 60_000 },
+              }
+            : {},
       });
       const [a, b] = cluster.nodes;
       const group = await groupAcross(b!.ts, []);
