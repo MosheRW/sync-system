@@ -499,6 +499,13 @@ While Redis is unreachable (or answers nothing for `REDIS_COMMAND_TIMEOUT_MS`):
   answers again, it replays the disconnects it could not store, runs the
   timers that came due, and accepts connections again. Redis errors that
   are not outages are `INTERNAL_ERROR` to the one request.
+- A timer whose claim reply was lost (a stall of the instance or of Redis
+  longer than `REDIS_COMMAND_TIMEOUT_MS`, after the claim had run) fires
+  about one poll (1 s at most) after this instance's Redis link answers
+  again. If the instance never reconnects (it crashed or stays cut off),
+  another instance fires it after the 30 s timer lease, as before
+  ([ADR 0030](decisions/0030-release-timed-out-timer-claims.md),
+  [ADR 0013](decisions/0013-persistent-group-timers.md)).
 
 Limits stay per instance: `MAX_CONNECTIONS`, the per-app connection cap, the
 token-check budget and the leader update rate are counted by the process, as

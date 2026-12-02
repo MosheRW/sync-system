@@ -303,7 +303,11 @@ export const REDIS_RECONNECT_MAX_MS = 5_000;
 /** Safety poll of the Redis timer due set (#35 ADR 0013). */
 export const TIMER_POLL_MS = 1_000;
 
-/** How long a claimed Redis timer is leased to the claiming instance (#35 ADR 0013). */
+/**
+ * How long a claimed Redis timer is leased to the claiming instance (#35 ADR
+ * 0013). A claim whose reply was lost is released sooner, once the link
+ * answers again (#151 ADR 0030); the lease stays the bound when it never does.
+ */
 export const TIMER_LEASE_MS = 30_000;
 
 /**
