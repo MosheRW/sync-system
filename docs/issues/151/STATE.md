@@ -2,7 +2,7 @@
 - Path: full (switched from fast by the architect: behaviour and stored timer hash change, ADR 0030; combined Gate 1/2)
 - Phase: architecture
 - Branch: fix/151-timer-late-fire
-- PR: PR_PLACEHOLDER
+- PR: #162 (draft, base test/152-default-timing-load-flakes; linked into stack #161)
 - Plan approved by user: no
 - Security-sensitive: yes (exactly-once timer firing across instances, new Lua script and hash field on group data)
 - Review rounds: 0
