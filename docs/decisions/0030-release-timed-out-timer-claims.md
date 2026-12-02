@@ -1,6 +1,6 @@
 # 0030. Release a timer claim whose reply was lost
 
-- Status: Proposed
+- Status: Accepted (Gate 1/2, 2026-12-02: user chose the recommended option 5)
 - Date: 2026-12-02
 - Issue: #151
 - Amends: [0013](0013-persistent-group-timers.md) (adds a mechanism; poll
@@ -75,16 +75,31 @@ rolling upgrade keep working.
 
 ## Decision
 
-Proposed: **option 5**, lease 30 s and poll 1 s unchanged.
+**Option 5**, lease 30 s and poll 1 s unchanged.
 
 Why it is exactly once: the dropped connection can never deliver the lost
 reply, so the claimer has fired none of those timers; the token guarantees
 the release touches only them; restoring the stored `at` returns each one to
 its state before the claim (a re-armed timer keeps its new time, a cleared
 one is gone and is skipped). One claimer then claims it atomically, as
-before. If the release itself fails, it is retried at the next poll (it is
-idempotent); once `leaseEnd` has passed it is dropped and ADR 0013's lease
-expiry takes over, as today.
+before.
+
+Details from the security plan review (`docs/issues/151/security.md`,
+RC1-RC11), part of this decision:
+
+- Only a failed `CLAIM_DUE` call itself is remembered; nothing after a
+  received reply is.
+- If the release fails because the link is down, it is retried at the next
+  poll (it is idempotent). Any other release error drops the entry (that
+  claim falls back to the ADR 0013 lease) and the poll claims as usual, so
+  one bad value never stops this instance's timers. Once `leaseEnd` has
+  passed the entry is dropped without a call: ADR 0013's lease expiry takes
+  over, as today.
+- `RELEASE_CLAIM` restores only a valid stored `at` (an integer between 0
+  and 2^53) and never raises on invalid data; it looks at a bounded number
+  of members.
+- `CLAIM_DUE` writes the token before the lease, and an arm deletes a
+  stale token of its kind.
 
 ## Consequences
 
