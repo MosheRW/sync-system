@@ -400,4 +400,6 @@ export const he: Messages = {
   takingBack: 'מחזירים את ההובלה…',
   takeBackNo: 'להמשיך לעקוב',
   announceTakeBack: 'אפשר לחזור להוביל. יש לבחור "לחזור להוביל" או "להמשיך לעקוב".',
+  // #123 verses (design 7.4)
+  instructionPrefix: 'הוראה:',
 };

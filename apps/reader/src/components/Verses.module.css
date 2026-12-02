@@ -1,0 +1,72 @@
+/* Verse and instruction blocks (#123 design 4.1-4.7). The shared block rules
+   (pre-line, start alignment, body size) come from ReadingScreen's `.block`. */
+
+/* Quote glyphs by the verse's effective language (design 4.4, ADR 0028 D3). */
+.verse {
+  quotes: '\201C' '\201D';
+}
+
+.verse:lang(he),
+.verse:lang(yi) {
+  quotes: '\201E' '\201D';
+}
+
+.verse:lang(ar) {
+  quotes: '\00AB' '\00BB';
+}
+
+/* Label and first word: accent colour plus weight, so they stand out in
+   greyscale too (design 4.2, 4.3, AC24). */
+.label,
+.firstWord {
+  color: var(--color-accent);
+  font-weight: var(--weight-strong);
+}
+
+.separator {
+  color: var(--color-text-muted);
+}
+
+/* Quote marks are generated, never in the text or the copy (AC8). */
+.quoted::before {
+  content: open-quote;
+  color: var(--color-text-muted);
+  font-weight: normal;
+}
+
+.quoted::after {
+  content: close-quote;
+  color: var(--color-text-muted);
+  font-weight: normal;
+}
+
+/* Justified verses at every width (design 4.5, U2); the last line keeps to
+   the verse's start side in both directions. */
+.justify {
+  text-align: justify;
+  text-align-last: start;
+  text-justify: inter-word;
+  hyphens: manual;
+}
+
+/* Instruction line (design 4.7): never justified, never italic. */
+.instruction {
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+  color: var(--color-text-muted);
+  text-align: start;
+  border-inline-start: var(--space-1) solid var(--color-border);
+  padding-inline-start: var(--space-3);
+}
+
+.prefix {
+  user-select: none;
+}
+
+/* Verse runs read as one stanza (design 4.5): consecutive verses, and a
+   verse after an instruction, sit closer than other neighbours. Two classes
+   outweigh the page's one-class neighbour rule whatever the CSS order. */
+.verse + .verse,
+.instruction + .verse {
+  margin-block-start: var(--space-2);
+}

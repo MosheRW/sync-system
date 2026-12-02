@@ -404,6 +404,8 @@ export const en = {
   takingBack: 'Taking the lead…',
   takeBackNo: 'Keep following',
   announceTakeBack: 'You can take the lead back. Use Take the lead or Keep following.',
+  // #123 verses (design 7.4)
+  instructionPrefix: 'Instruction:',
 };
 
 export type Messages = { readonly [K in keyof typeof en]: string };
