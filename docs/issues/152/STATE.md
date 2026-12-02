@@ -1,12 +1,12 @@
 # State: #152 test(sync-server): remaining default-timing redis tests flaky at CPU saturation (follow-up to #110)
 - Path: fast
-- Phase: validation (QA round 1: PASS)
+- Phase: ready-to-merge (QA r1 PASS, security r1 PASS; part of stack #161, Gate 3 with the whole stack)
 - Branch: test/152-default-timing-load-flakes
 - PR: #160 (ready for review, base test/150-multi-delivery-load-flakes)
 - Plan approved by user: yes (2026-12-02, Gate 2): Q1-Q4 = A
 - Security-sensitive: no
 - Review rounds: 1
-- Last updated by: qa
+- Last updated by: orchestrator
 - Stacked on #150 / PR #158 (branch test/150-multi-delivery-load-flakes); merge bottom-up
 - Part of stack #161.
 ## Model log
@@ -15,6 +15,7 @@
 - engineer implement: opus (architect Implementer model) → BLOCKED (classification bar: AC18 fence failure outside the classes; AC19 3 allowed-class failures > 2)
 - engineer implement (resumed after Q5/Q6): opus (architect Implementer model) → DONE
 - qa review r1: opus (NEXT_MODEL) → PASS
+- security code r1: opus (rule) → PASS (0 critical/high/medium; 3 low: local paths in architecture.md, fixed by the orchestrator; ws GHSA-37g9-w4hg-h9qr and eslint>minimatch GHSA-cf2h-pxjq-68xw already on base)
 ## Architect evidence (2026-12-02)
 - Quiet gate, marker and foreign-process watcher on every run; no run discarded; diagnostics uncommitted and reverted, scratch test deleted. Details in architecture.md.
 - Base quiet N=5 (CPU 7/8/9/14/6 %): six files 52/52 every run. Base stress N=3 (CPU 7/6/6 %): 23 fg failures in the six files; listed tests failed: C8 x2, Q-B5 x1, AC26 x2, C13 x3 (expect: leaderOnline, A stall probe + resync), AC18 fence x1, approvals AC24 x1 (start-up), door-code pause x2 (already STALL_TOLERANT, >2 s stall).

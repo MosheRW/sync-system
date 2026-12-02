@@ -310,7 +310,7 @@ and no other session's vitest/pnpm test/lint/typecheck (by command line and
 parent chain; run vitest by absolute path,
 `<worktree>/apps/sync-server/node_modules/vitest/vitest.mjs`, so your own
 processes are recognisable). If busy, wait and poll. Marker file
-`C:\Users\Dell\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\side-session-notes\local_95f0d63a-c19b-4943-af66-d8e6d6a08fea\redis-load-RUNNING`
+`<notes-dir>/redis-load-RUNNING`
 while running, deleted after. A watcher samples other sessions' processes
 every 10 s during each run; an overlapped run is discarded and rerun (list
 them in STATE.md). Redis: container `redis-load-150`,
@@ -342,7 +342,7 @@ AC22/AC25 and multi-sweep "partitioned": record only.
    the uncommitted failure dump (`test/setup.ts` global `afterEach` +
    `LogCapture` registry line in `test/helpers/test-server.ts`; reusable
    script, not in the repo:
-   `node C:\Users\Dell\AppData\Local\Temp\claude\33e31bec027d5d78\3acb5c01-eed3-424c-a5a7-f0a9a41d3925\scratchpad\a152\diag.cjs apply|revert apps/sync-server`,
+   `node <scratchpad>/a152/diag.cjs apply|revert apps/sync-server`,
    with `DIAG_DIR` set to an output folder; revert after). An S failure is allowed only if the same iteration's background run
    also failed another file (stall-episode marker) **and** it is:
    1. a close or start-up error (`socket closed (1001 ...)`,
