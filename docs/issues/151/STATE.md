@@ -1,12 +1,12 @@
 # State: #151 fix(sync-server): timer may fire up to 30 s late after a timed-out claim
 - Path: full (switched from fast by the architect: behaviour and stored timer hash change, ADR 0030; combined Gate 1/2)
-- Phase: implementation
+- Phase: validation
 - Branch: fix/151-timer-late-fire
 - PR: #162 (draft, base test/152-default-timing-load-flakes; linked into stack #161)
 - Plan approved by user: yes (2026-12-02, Gate 1/2): ADR 0030 = option 5
 - Security-sensitive: yes (exactly-once timer firing across instances, new Lua script and hash field on group data)
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
 - Stacked on #152 / PR #160 (branch test/152-default-timing-load-flakes); merge bottom-up
 - Part of stack #161
 ## Model log
@@ -14,6 +14,7 @@
 - architect plan: opus (default) → DONE
 - security plan r1: opus (rule) → PASS
 - engineer implement: opus (architect Implementer model; security-sensitive) → DONE
+- qa review r1: opus (NEXT_MODEL) → PASS
 ## Architect evidence (2026-12-02)
 - Scratch reproduction (uncommitted, deleted from the repo; copy at `<scratchpad>/a151/zz151-repro.redis.test.ts`), real link to `redis-load-150`, quiet gate before every run (CPU 6-12 %), marker and foreign-process watcher: no overlap, no run discarded.
 - Event-loop stall right after the claim is written (900/2500/3500 ms vs 500/2000/2000 ms command timeout), 3 runs x 3: claim ran (score = lease end), reply dropped, link back 25-37 ms after the stall, timer fired at deadline + 30 000 ms, once, every time.
@@ -49,6 +50,17 @@ repo (`<scratchpad>/a151/verify.sh`). No run overlapped; none discarded.
     itself was not seen.
   - **No double firing and no early firing** in any run.
 - `pnpm lint`, `pnpm typecheck`, `pnpm build`: pass.
+## QA review r1 (2026-12-02): PASS
+- Review comment on PR #162. Quiet gate before every Redis run, marker and
+  foreign-process watcher; no overlap, nothing discarded.
+- `pnpm lint`, `pnpm typecheck`, `pnpm build`: pass.
+- Quiet bar N = 5 (7 plan files): 193/193 in 5/5 (CPU before 9 % each).
+- Full `pnpm test`: all pass (CPU before 8 %).
+- Load bar N = 3 (full sync-server + full reader in parallel): 3/3 fully
+  green, server 2561 (+4 skipped), reader 1101 (CPU before 14, 10, 9 %).
+- No double or early firing. AC 1-4 and 6 met, AC5 n/a (option a);
+  RC1-RC11 implemented and tested. CI is `workflow_dispatch` only (no checks).
+- Commits carry no co-author trailers (system instruction; not a finding).
 ## Open questions
 - none (Gate 1/2 2026-12-02: spec approved as written, plan approved, ADR 0030 = option 5)
 ## Deviations from plan
