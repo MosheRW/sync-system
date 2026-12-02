@@ -1,17 +1,23 @@
 # State: #151 fix(sync-server): timer may fire up to 30 s late after a timed-out claim
-- Path: fast (may become full)
-- Phase: grooming
+- Path: full (switched from fast by the architect: behaviour and stored timer hash change, ADR 0030; combined Gate 1/2)
+- Phase: architecture
 - Branch: fix/151-timer-late-fire
-- PR: none
+- PR: PR_PLACEHOLDER
 - Plan approved by user: no
-- Security-sensitive: no (tbd by architect)
+- Security-sensitive: yes (exactly-once timer firing across instances, new Lua script and hash field on group data)
 - Review rounds: 0
-- Last updated by: pm
+- Last updated by: architect
 - Stacked on #152 / PR #160 (branch test/152-default-timing-load-flakes); merge bottom-up
-- Part of stack #161 (to be added when the PR opens)
+- Part of stack #161
 ## Model log
 - pm grooming: sonnet (default) → DONE
+- architect plan: opus (default) → DONE
+## Architect evidence (2026-12-02)
+- Scratch reproduction (uncommitted, deleted from the repo; copy at `<scratchpad>/a151/zz151-repro.redis.test.ts`), real link to `redis-load-150`, quiet gate before every run (CPU 6-12 %), marker and foreign-process watcher: no overlap, no run discarded.
+- Event-loop stall right after the claim is written (900/2500/3500 ms vs 500/2000/2000 ms command timeout), 3 runs x 3: claim ran (score = lease end), reply dropped, link back 25-37 ms after the stall, timer fired at deadline + 30 000 ms, once, every time.
+- Same with a simulated release after reconnect, 2 runs x 3: fired at the next poll (deadline +0), once, due set empty.
+- Redis busy (Lua loop) 2 runs x 2 and proxy stall 7 runs: the claim did not run (no lease left), fired at the next poll after reconnect.
 ## Open questions
-- See docs/issues/151/spec.md (4 questions, incl. option (a) vs (b)).
+- Gate 2: ADR 0030 (recommended: option 5, release with an ownership token) vs (b) keep and document. Spec questions 1-4 answered in architecture.md.
 ## Deviations from plan
 - none
