@@ -202,7 +202,7 @@ stress iteration, CPU average below 35 % over about 30 s
 and no other session's `vitest`/`pnpm -r test`/lint/typecheck running
 (`powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Select ProcessId,CommandLine"`).
 If busy, wait and poll, never run alongside. Create the marker file
-`C:\Users\Dell\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\side-session-notes\local_95f0d63a-c19b-4943-af66-d8e6d6a08fea\redis-load-RUNNING`
+`<notes-dir>/redis-load-RUNNING`
 while running and delete it after. Any run that overlapped another session's
 checks is discarded and rerun; list discarded runs in STATE.md. Redis: the
 `redis-load-150` container, `SYNC_TEST_REDIS_URL=redis://127.0.0.1:6390`
