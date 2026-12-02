@@ -356,7 +356,7 @@ AC22/AC25 and multi-sweep "partitioned": record only.
    Anything else is `BLOCKED` back to the architect with the dump: in
    particular any AC18 fence `group_lease_lost` miss, any AC24 leftover key,
    any C13 `leaderOnline` failure, and more than 2 allowed failures of one
-   test in the 15 executions.
+   test in the 15 executions. (Amended by Revision 1 below.)
 5. **AC6, AC7**: `git diff <base>... -- apps` shows only `startCluster`/
    `start()` options, the AC24 precondition, imports and comments: no
    `expect` line removed or changed, no `.skip`/`.todo`/`.only`.
@@ -384,3 +384,22 @@ AC22/AC25 and multi-sweep "partitioned": record only.
    evidence and the bars' results)
 
 No project docs chunk: `Docs impact: none`.
+
+## Revision 1 (Gate decision 2026-12-02)
+
+The engineer's classification bar stopped at iteration 1 (one heavy stall
+episode, both instances fencing on silence); see STATE.md "Engineer
+verification". The user decided (A for both):
+
+- **Q5 = A, per-episode counting.** Failures of one test in the same stall
+  episode (the same iteration, at the same moment across the background and
+  foreground runs) count as **one** against the limit of 2 allowed failures
+  per test in the 15 executions. AC19's 3 simultaneous start-up failures in
+  iteration 1 count as one.
+- **Q6 = A, a new allowed type for AC18 fence.** `expected group.left, got
+  leader.offline` is allowed when the dump shows B's own lease lapsed
+  (`group_lease_lost` or `storage_unavailable_closed` on B): B's leave
+  overran the asserted lease windows in the stall, and A's `leader.offline`
+  arrived first. A missing `group_lease_lost` on A is still `BLOCKED`.
+
+With these, the classification bar is met. No test or window changes.

@@ -6,13 +6,14 @@
 - Plan approved by user: yes (2026-12-02, Gate 2): Q1-Q4 = A
 - Security-sensitive: no
 - Review rounds: 0
-- Last updated by: engineer (BLOCKED at the classification bar)
+- Last updated by: engineer
 - Stacked on #150 / PR #158 (branch test/150-multi-delivery-load-flakes); merge bottom-up
 - Part of stack #161.
 ## Model log
 - pm grooming: opus (rule: Sonnet quota exhausted until 2026-12-02 17:00) → DONE
 - architect plan: opus (default) → DONE (4 Gate 2 questions, recommendations in architecture.md)
 - engineer implement: opus (architect Implementer model) → BLOCKED (classification bar: AC18 fence failure outside the classes; AC19 3 allowed-class failures > 2)
+- engineer implement (resumed after Q5/Q6): opus (architect Implementer model) → DONE
 ## Architect evidence (2026-12-02)
 - Quiet gate, marker and foreign-process watcher on every run; no run discarded; diagnostics uncommitted and reverted, scratch test deleted. Details in architecture.md.
 - Base quiet N=5 (CPU 7/8/9/14/6 %): six files 52/52 every run. Base stress N=3 (CPU 7/6/6 %): 23 fg failures in the six files; listed tests failed: C8 x2, Q-B5 x1, AC26 x2, C13 x3 (expect: leaderOnline, A stall probe + resync), AC18 fence x1, approvals AC24 x1 (start-up), door-code pause x2 (already STALL_TOLERANT, >2 s stall).
@@ -33,6 +34,8 @@
 - Q1 = A: outage C4 and multi-approvals AC20 come in via the file-level changes; redis-storage-contracts LiveGroups and redis-stored-values record only.
 - Q2 = A: no per-test overrides beyond STALL_TOLERANT, no wider asserted windows (AC18 fence, outage); a failure outside the classification bar is BLOCKED with diagnostics.
 - Q3 = A: fold in multi-sweep clean stop, AC21 and C12; record only multi-sweep partitioned, multi-liveness AC1-AC4, lease-lock renews while held, redis-privacy AC25.
+- Q5 = A (user, 2026-12-02, after the engineer's BLOCKED): failures of one test in one stall episode count as one against the 2-per-test limit; AC19's 3 simultaneous start-up failures in iteration 1 are allowed. Recorded as architecture.md "Revision 1".
+- Q6 = A (user, 2026-12-02): AC18 fence `leader.offline` before `group.left`, with B's lease lapsed (`group_lease_lost` / `storage_unavailable_closed` on B) in the dump, is an allowed failure type. With Q5/Q6 the classification bar is met.
 - Q4 = A: the 1 s latency checks in multi-delivery stay unchanged; an overshoot with no close/fence/resync is an allowed class of the classification bar. Chunk 5 not done.
 ## Open questions (resolved at Gate 2, see above)
 - Q1 (issue): add outage C4, multi-approvals AC20, redis-storage-contracts LiveGroups, redis-stored-values to scope, or only record if they fail again? Architect recommendation: A, outage C4 and AC20 are in via the file-level changes; LiveGroups and stored-values record only.
