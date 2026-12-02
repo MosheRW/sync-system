@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { ConfirmDialog } from '../src/components/group/ConfirmDialog.js';
-import { Dialog } from '../src/components/group/Dialog.js';
+import { Dialog } from '../src/components/Dialog.js';
 import { I18nProvider } from '../src/i18n/index.js';
 
 function Opener({ esc }: { esc: boolean }) {
@@ -33,6 +33,8 @@ describe('Dialog (#24 D2, architecture 7.7, AC52)', () => {
     expect(dialog.tagName).toBe('DIALOG');
     expect(dialog.hasAttribute('open')).toBe(true);
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Title' }));
+    // Outside styles (group danger buttons) tell a dialog from a sheet by this (#123 D2).
+    expect(dialog.getAttribute('data-dialog-variant')).toBe('dialog');
   });
 
   it('closes on Esc and returns focus to the opener', () => {
