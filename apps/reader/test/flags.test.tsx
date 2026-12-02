@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ReadingScreen } from '../src/components/ReadingScreen.js';
 import { type FlagStore, createFlagStore } from '../src/flags/flag-store.js';
 import { I18nProvider, type UiLanguage } from '../src/i18n/index.js';
+import { anchorDelta, pickAnchor } from '../src/navigation/use-scroll-anchor.js';
 import { readingReady } from './helpers/app.js';
 import { createAsLeader, renderGroupApp } from './helpers/group.js';
 import { loaded } from './helpers/render.js';
@@ -280,5 +281,144 @@ describe('flags stay on this device (#123 AC19, security C11)', () => {
     expect(everything).not.toContain('Morning');
     expect(flagStorage.getItem(KEY)).toBe('{"v":1,"on":["morning"]}');
     expect(window.location.href).not.toContain('morning');
+  });
+});
+
+/** Page 1 plain, page 2 only for morning, page 3 for morning or evening. */
+function hiddenDoc(): Record<string, unknown> {
+  return {
+    ...flagDoc(),
+    pages: [
+      { blocks: [{ text: 'Plain page' }] },
+      {
+        blocks: [
+          { text: 'Morning A', when: 'morning' },
+          { type: 'verse', text: 'Morning B', when: 'morning' },
+        ],
+      },
+      {
+        blocks: [
+          { text: 'Morning C', when: 'morning' },
+          { text: 'Evening C', when: 'evening' },
+        ],
+      },
+    ],
+  };
+}
+
+function politeRegion(): HTMLElement {
+  return screen.getAllByRole('status').find((el) => el.getAttribute('aria-live') === 'polite')!;
+}
+
+const NOTICE = { name: 'Nothing to show on this page' };
+
+describe('all-hidden notice (#123 AC17, design 6.3, 8.2)', () => {
+  it('shows the notice on a page whose blocks are all hidden; the page still counts', () => {
+    renderFlags({ doc: hiddenDoc() });
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    expect(screen.getByText('2 / 3')).toBeDefined();
+    const notice = screen.getByRole('region', NOTICE);
+    expect(notice.textContent).toContain('This page is only for: Morning.');
+    expect(notice.querySelector('bdi')!.getAttribute('dir')).toBe('ltr');
+    expect(document.activeElement).not.toBe(within(notice).getByRole('button'));
+  });
+
+  it('announces the all-hidden page instead of the plain page announcement', () => {
+    renderFlags({ doc: hiddenDoc() });
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    expect(politeRegion().textContent).toBe('Page 2 of 3. Nothing to show on this page.');
+    fireEvent.keyDown(document, { key: 'ArrowLeft' });
+    expect(politeRegion().textContent).toBe('Page 1 of 3');
+  });
+
+  it('with one flag, Show "<label>" turns it on and moves focus to the article', () => {
+    renderFlags({ doc: hiddenDoc() });
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    fireEvent.click(screen.getByRole('button', { name: 'Show "Morning"' }));
+    expect(screen.queryByRole('region', NOTICE)).toBeNull();
+    expect(texts()).toEqual(['Morning A', 'Morning B']);
+    expect(document.activeElement).toBe(screen.getByRole('article'));
+  });
+
+  it('with several flags, Choose what to show opens the sheet; focus goes to the article once the notice is gone', () => {
+    renderFlags({ doc: hiddenDoc() });
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    const notice = screen.getByRole('region', NOTICE);
+    expect(notice.textContent).toContain('This page is only for: Morning, Evening.');
+    const choose = within(notice).getByRole('button', { name: 'Choose what to show' });
+    choose.focus();
+    fireEvent.click(choose);
+    const sheet = screen.getByRole('dialog', { name: 'What to show' });
+    fireEvent.click(within(sheet).getByRole('switch', { name: 'Evening' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }));
+    expect(texts()).toEqual(['Evening C']);
+    expect(document.activeElement).toBe(screen.getByRole('article'));
+  });
+
+  it('returns focus to the notice button when nothing was turned on', () => {
+    renderFlags({ doc: hiddenDoc() });
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    const choose = screen.getByRole('button', { name: 'Choose what to show' });
+    choose.focus();
+    fireEvent.click(choose);
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(document.activeElement).toBe(choose);
+  });
+
+  it('adds the group line in a group, in the interface language', () => {
+    renderFlags({ doc: hiddenDoc(), inGroup: true, lang: 'he' });
+    // An LTR book: ArrowRight is next, whatever the interface direction.
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    const notice = screen.getByRole('region', { name: 'אין מה להציג בעמוד הזה' });
+    expect(notice.getAttribute('lang')).toBe('he');
+    expect(notice.getAttribute('dir')).toBe('rtl');
+    expect(notice.textContent).toContain('ייתכן שהקבוצה קוראת חלק שמוסתר אצלך.');
+  });
+});
+
+describe('scroll anchoring (#123 D5, security C9)', () => {
+  it('picks the first block below the sticky header and measures the shift', () => {
+    const boxes = [
+      { index: 0, top: -200, bottom: -20 },
+      { index: 3, top: 30, bottom: 300 },
+      { index: 5, top: 310, bottom: 500 },
+    ];
+    expect(pickAnchor(boxes, 48)).toEqual({ index: 3, top: 30 });
+    expect(pickAnchor(boxes, 600)).toBeNull();
+    expect(anchorDelta({ index: 3, top: 30 }, 130)).toBe(100);
+    expect(anchorDelta({ index: 3, top: 30 }, null)).toBe(0);
+  });
+
+  it('scrolls by the anchor block shift when a flag shows blocks above it', () => {
+    const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => undefined);
+    // Shown blocks are 100 px apart; the first one has scrolled off above the header.
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const article = this.closest('article');
+        if (article === null || !this.hasAttribute('data-block-index')) {
+          return new DOMRect(0, 0, 0, 0);
+        }
+        const shown = Array.from(article.querySelectorAll('[data-block-index]'));
+        const top = this.dataset['blockIndex'] === '0' ? -500 : shown.indexOf(this) * 100;
+        return new DOMRect(0, top, 100, 90);
+      });
+    try {
+      renderFlags();
+      const sheet = openSheet();
+      // Shown: 'Always' (0, off screen) and 'Also always' (3, top 100): the anchor is block 3.
+      // Evening shows the verse (2) above it: block 3 moves to 200, so scroll by 100.
+      fireEvent.click(within(sheet).getByRole('switch', { name: 'Evening' }));
+      expect(scrollBy).toHaveBeenCalledTimes(1);
+      expect(scrollBy).toHaveBeenCalledWith(0, 100);
+      // Turning it off: the anchor is now the verse itself, which goes; nothing to keep.
+      fireEvent.click(within(sheet).getByRole('switch', { name: 'Evening' }));
+      expect(scrollBy).toHaveBeenCalledTimes(1);
+    } finally {
+      scrollBy.mockRestore();
+      rect.mockRestore();
+    }
   });
 });

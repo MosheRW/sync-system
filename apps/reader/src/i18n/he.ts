@@ -415,4 +415,11 @@ export const he: Messages = {
   done: 'סיום',
   flagsRemembered: 'הבחירה נשמרת במכשיר הזה. הסתרת הכול מוחקת אותה.',
   flagsNotSaved: 'אי אפשר לשמור את הבחירות במכשיר הזה. הן יתאפסו כשהדף ייסגר.',
+  // #123 all-hidden notice and announcement (design 7.3)
+  allHiddenHeading: 'אין מה להציג בעמוד הזה',
+  allHiddenBody: 'העמוד הזה מיועד רק עבור: {labels}.',
+  allHiddenGroup: 'ייתכן שהקבוצה קוראת חלק שמוסתר אצלך.',
+  allHiddenShowOne: 'הצגת "{label}"',
+  allHiddenChoose: 'בחירה מה להציג',
+  pageAnnouncementAllHidden: 'עמוד {n} מתוך {total}. אין מה להציג בעמוד הזה.',
 };

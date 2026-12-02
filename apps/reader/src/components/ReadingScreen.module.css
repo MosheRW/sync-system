@@ -115,6 +115,9 @@
 .page {
   display: flex;
   flex-direction: column;
+  /* Scroll anchoring is done by the app in every browser (#123 D5), so the
+     browser's own never corrects a second time. */
+  overflow-anchor: none;
 }
 
 /* One element per block: alignment follows the block's own direction;

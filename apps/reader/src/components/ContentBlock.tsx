@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { Block, ContentDocument, Page } from '../content/schema.js';
 import { blockDir } from '../direction/effective.js';
 import { InstructionBlock } from './InstructionBlock.js';
@@ -77,16 +78,22 @@ export function PageView({
   doc,
   page,
   on = NONE,
+  allHidden = null,
 }: {
   doc: ContentDocument;
   page: Page;
   on?: ReadonlySet<string>;
+  /** Shown instead when every block of the page is hidden (design 6.3). */
+  allHidden?: ReactNode;
 }) {
+  const shown = visibleBlocks(page, on);
   return (
     <div className={styles.page} lang={page.lang}>
-      {visibleBlocks(page, on).map(({ block, index }) => (
-        <ContentBlock key={index} doc={doc} page={page} block={block} index={index} />
-      ))}
+      {shown.length === 0
+        ? allHidden
+        : shown.map(({ block, index }) => (
+            <ContentBlock key={index} doc={doc} page={page} block={block} index={index} />
+          ))}
     </div>
   );
 }

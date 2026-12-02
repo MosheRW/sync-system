@@ -419,6 +419,13 @@ export const en = {
   done: 'Done',
   flagsRemembered: 'Remembered on this device. Hide all clears it.',
   flagsNotSaved: "These choices can't be saved on this device. They reset when you close it.",
+  // #123 all-hidden notice and announcement (design 7.3)
+  allHiddenHeading: 'Nothing to show on this page',
+  allHiddenBody: 'This page is only for: {labels}.',
+  allHiddenGroup: "The group may be reading a part you've hidden.",
+  allHiddenShowOne: 'Show "{label}"',
+  allHiddenChoose: 'Choose what to show',
+  pageAnnouncementAllHidden: 'Page {n} of {total}. Nothing to show on this page.',
 };
 
 export type Messages = { readonly [K in keyof typeof en]: string };

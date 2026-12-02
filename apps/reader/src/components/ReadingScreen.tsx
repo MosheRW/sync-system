@@ -2,10 +2,12 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { LoadedContent } from '../content/loader.js';
 import { documentDir } from '../direction/effective.js';
 import { type FlagStore, createFlagStore } from '../flags/flag-store.js';
-import { useFlags } from '../flags/use-flags.js';
+import { type Flags, useFlags } from '../flags/use-flags.js';
 import { useI18n } from '../i18n/index.js';
 import { type MoveSource, usePageNavigation } from '../navigation/use-page-navigation.js';
-import { PageView } from './ContentBlock.js';
+import { useScrollAnchor } from '../navigation/use-scroll-anchor.js';
+import { AllHiddenNotice, pageFlags } from './AllHiddenNotice.js';
+import { PageView, visibleBlocks } from './ContentBlock.js';
 import { LiveAnnouncer } from './LiveAnnouncer.js';
 import { PageNav } from './PageNav.js';
 import { ReaderHeader } from './ReaderHeader.js';
@@ -99,8 +101,32 @@ export function ReadingScreen({
   const [assertive, setAssertive] = useState('');
   const page = doc.pages[nav.index] ?? doc.pages[0]!;
   // The reader's own flags (#123): never sent, never in the page index (AC16, AC19).
-  const flags = useFlags(doc, flagStore ?? MEMORY_FLAGS);
+  const stored = useFlags(doc, flagStore ?? MEMORY_FLAGS);
   const [sheetOpen, setSheetOpen] = useState(false);
+  // Keep the top block the reader sees in place when blocks appear or go (D5).
+  const anchor = useScrollAnchor(
+    articleRef,
+    () => screenRef.current?.querySelector('header')?.getBoundingClientRect().bottom ?? 0,
+    stored.on,
+  );
+  const flags: Flags = {
+    ...stored,
+    toggle: (id) => {
+      anchor.capture();
+      stored.toggle(id);
+    },
+    set: (id, on) => {
+      anchor.capture();
+      stored.set(id, on);
+    },
+    hideAll: () => {
+      anchor.capture();
+      stored.hideAll();
+    },
+  };
+  const allHidden = visibleBlocks(page, flags.on).length === 0;
+  const allHiddenRef = useRef(allHidden);
+  allHiddenRef.current = allHidden;
   const screenRef = useRef<HTMLDivElement>(null);
 
   // The banner sticks under the sticky header, whose height changes with the
@@ -132,9 +158,11 @@ export function ReadingScreen({
   useEffect(() => {
     if (nav.lastMove !== null) {
       pageAnnouncedAt.current = Date.now();
-      setAnnouncement(format(t.pageAnnouncement, { n: nav.index + 1, total }));
+      // A page with every block hidden says so (#123 design 8.2).
+      const template = allHiddenRef.current ? t.pageAnnouncementAllHidden : t.pageAnnouncement;
+      setAnnouncement(format(template, { n: nav.index + 1, total }));
     }
-  }, [nav.index, nav.lastMove, total, format, t.pageAnnouncement]);
+  }, [nav.index, nav.lastMove, total, format, t.pageAnnouncement, t.pageAnnouncementAllHidden]);
 
   // One polite region for pages and group messages; a group message that
   // arrives with a page turn doesn't replace "Page n of N" (design 9).
@@ -206,7 +234,25 @@ export function ReadingScreen({
             key={`${nav.index}-${nav.endNudge?.count ?? 0}`}
             className={`${styles.pageFrame} ${enterFrom} ${nudge}`}
           >
-            <PageView doc={doc} page={page} on={flags.on} />
+            <PageView
+              doc={doc}
+              page={page}
+              on={flags.on}
+              allHidden={
+                <AllHiddenNotice
+                  flags={pageFlags(page, flags.declared)}
+                  docDir={docDir}
+                  docLang={doc.lang}
+                  inGroup={inGroup}
+                  onShow={(id) => {
+                    flags.set(id, true);
+                    // The notice goes; a screen reader starts at the first block.
+                    articleRef.current?.focus();
+                  }}
+                  onChoose={() => setSheetOpen(true)}
+                />
+              }
+            />
           </div>
         </article>
         <div className={styles.overlay}>{overlay}</div>
@@ -250,6 +296,8 @@ export function ReadingScreen({
           docLang={doc.lang}
           inGroup={inGroup}
           onClose={() => setSheetOpen(false)}
+          // From the notice: back to the article when the notice is gone.
+          returnFocus={() => articleRef.current}
         />
       ) : null}
       <LiveAnnouncer message={announcement} assertive={assertive} />
