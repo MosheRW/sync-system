@@ -5,8 +5,9 @@
 - PR: #130
 - Plan approved by user: yes
 - Security-sensitive: yes
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
+- QA verdict: PASS (round 1, review comment on PR #130)
 ## Model log
 - pm groom: sonnet (default) → DONE
 - pm gate1-update: sonnet (default) → DONE
@@ -14,11 +15,12 @@
 - architect plan: opus (default) → DONE
 - security plan: opus (rule) → PASS
 - engineer continue: opus (rule) → DONE (housekeeping: ADR renumbered to 0028, origin/main merged; chunks 3-11 done; reader lint, typecheck, 1325 tests, build and 17 e2e pass)
+- qa validate (round 1): opus (orchestrator: NEXT_MODEL) → PASS (lint, typecheck, 1325 tests, build, 17 e2e; 24/24 ACs, AC24 screen-reader pass and Safari scroll anchoring left as manual checks; unsigned 1fd77ed, d5f4bc5 listed)
 ## Open questions
 - Engineer: the shared stash entry f4c5721 ("chunk3-wip") was not dropped: besides
   the chunk 3 work it holds untracked `deploy/compose.yaml`, `deploy/nginx.conf`
   and a `.gitignore` line that are not part of #123; left for their owner.
-- Engineer: `architecture.md` section 9 still describes the sample as first
+- Resolved by d5f4bc5 (QA): `architecture.md` section 9 still described the sample as first
   planned; the sample follows the Gate 2 deviation above. Edit it or leave it?
 - Gate 1: none (resolved)
 - Design U1: resolved 2026-11-30 by the user: no marker on partly hidden pages
