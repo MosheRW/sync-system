@@ -87,6 +87,7 @@ describe('buildLibraryIndex (AC38, AC39, ADR 0005 D1)', () => {
       'samples/pride-and-prejudice-en',
       'samples/psalms-he',
       'samples/untitled',
+      'samples/verses-he',
     ]);
     expect(entries.find((e) => e.contentId === 'samples/psalms-he')).toMatchObject({
       lang: 'he',
@@ -95,6 +96,18 @@ describe('buildLibraryIndex (AC38, AC39, ADR 0005 D1)', () => {
     expect(entries.find((e) => e.contentId === 'samples/untitled')).toEqual({
       contentId: 'samples/untitled',
       dir: 'ltr',
+    });
+  });
+});
+
+describe('the verse sample (#123 AC20)', () => {
+  it('is a valid v2 book, listed with its language and direction', () => {
+    const { entries } = buildLibraryIndex(samples);
+    expect(entries.find((e) => e.contentId === 'samples/verses-he')).toEqual({
+      contentId: 'samples/verses-he',
+      title: 'תהילים: פסוקים',
+      lang: 'he',
+      dir: 'rtl',
     });
   });
 });

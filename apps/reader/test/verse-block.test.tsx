@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { VERSE_SEPARATOR, splitFirstWord } from '../src/components/VerseBlock.js';
-import { loaded, renderReading } from './helpers/render.js';
+import { loaded, renderReading, sampleText } from './helpers/render.js';
 
 type Json = Record<string, unknown>;
 
@@ -281,5 +281,17 @@ describe('v1 pages are unchanged (AC2)', () => {
     expect(p!.tagName).toBe('P');
     expect(p!.className).toBe('block');
     expect(p!.children).toHaveLength(0);
+  });
+});
+
+describe('the verse sample (#123 AC20)', () => {
+  it('renders an instruction and a two-part verse whose part A ends in "?"', () => {
+    renderReading(loaded(sampleText('verses-he')));
+    const article = screen.getByRole('article');
+    expect(article.getAttribute('dir')).toBe('rtl');
+    expect(article.querySelector('.instruction')!.textContent).toBe('Instruction: קוראים בקול:');
+    const twoPart = article.querySelector('.separator')!.closest('p')!;
+    expect(body(twoPart).firstElementChild!.textContent.endsWith('?')).toBe(true);
+    expect(body(twoPart).classList.contains('quoted')).toBe(true);
   });
 });
