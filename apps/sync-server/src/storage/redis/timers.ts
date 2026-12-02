@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   TIMER_KINDS,
   type TimerBackend,
@@ -17,6 +18,9 @@ import type { CommitPlan, PlanGroups, RedisContext, RedisWorkSource } from './un
  * CLAIM_DUE call at most. A full batch of either runs the poll again.
  */
 const CLAIM_BATCH = 64;
+
+/** The hash field holding the token of the claim that leased a timer (ADR 0030). */
+const claimField = (kind: TimerKind): string => `claim:${kind}`;
 
 type Fire = TimerFire;
 
@@ -97,6 +101,8 @@ export class RedisTimerBackend implements TimerBackend {
         return;
       }
       plan.hset(keys.timers(namespace, groupId), kind, value);
+      // A token of an earlier claim of this kind is stale now (ADR 0030, security L1).
+      plan.hdel(keys.timers(namespace, groupId), claimField(kind));
       plan.keep(keys.timers(namespace, groupId), end);
       plan.zadd(keys.due(), at, keys.dueMember(namespace, groupId, kind));
       plan.extend(keys.due(), end);
@@ -107,6 +113,7 @@ export class RedisTimerBackend implements TimerBackend {
     const { keys } = this.ctx;
     this.write((plan) => {
       plan.hdel(keys.timers(namespace, groupId), kind);
+      plan.hdel(keys.timers(namespace, groupId), claimField(kind));
       plan.zrem(keys.due(), keys.dueMember(namespace, groupId, kind));
     });
   }
@@ -211,10 +218,19 @@ export class RedisTimerBackend implements TimerBackend {
     const { keys } = this.ctx;
     const now = this.ctx.now();
     const leaseEnd = now + this.leaseMs;
+    // Marks this call's leases as its own (ADR 0030); uniqueness only, not a secret.
+    const token = randomBytes(6).toString('base64url');
     const reply = await this.ctx.link.script(
       CLAIM_DUE,
       [keys.due(), keys.live()],
-      [`${keys.base}:t:`, String(now), String(leaseEnd), String(CLAIM_BATCH), `${keys.base}:lg:`],
+      [
+        `${keys.base}:t:`,
+        String(now),
+        String(leaseEnd),
+        String(CLAIM_BATCH),
+        `${keys.base}:lg:`,
+        token,
+      ],
     );
     const items = Array.isArray(reply) ? (reply as unknown[]) : [];
     // `{freed, member, timerJson, ...}`: anything else (a script text

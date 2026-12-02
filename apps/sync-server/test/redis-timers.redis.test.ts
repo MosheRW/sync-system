@@ -35,11 +35,19 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
     vi.restoreAllMocks();
   });
 
-  async function setup(logger = createLogger({ level: 'silent' })) {
-    const prefix = randomPrefix();
-    const scheduler = new ManualScheduler(NOW);
+  async function setup(
+    logger = createLogger({ level: 'silent' }),
+    options: {
+      /** Another link for this backend (a faulty wrapper, a short timeout). */
+      link?: RedisLink;
+      /** A second instance on the same prefix, clock and group (ADR 0030 tests). */
+      shared?: { prefix: string; scheduler: ManualScheduler };
+    } = {},
+  ) {
+    const prefix = options.shared?.prefix ?? randomPrefix();
+    const scheduler = options.shared?.scheduler ?? new ManualScheduler(NOW);
     const ctx = redisContext({
-      link,
+      link: options.link ?? link,
       keyPrefix: prefix,
       scheduler,
       logger,
@@ -47,7 +55,7 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
     });
     const work = new RedisWorkSource(ctx);
     const store = new RedisGroupStore(ctx, work);
-    await store.create(record({ id: G, createdAt: NOW }));
+    if (options.shared === undefined) await store.create(record({ id: G, createdAt: NOW }));
     const backend = new RedisTimerBackend(ctx, work, scheduler);
     const timers = new GroupTimers(backend);
     const lock = new GroupLock(work);
@@ -258,4 +266,62 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
       await inspect.flush(prefix);
     });
   }
+
+  it('tags each claimed timer with its claim token and deletes it with the timer (ADR 0030)', async () => {
+    const { prefix, scheduler, timers, inTask, settle } = await setup();
+    const hash = `${prefix}:v1:t:app-a:${G}`;
+    let calls = 0;
+    timers.on('grace', (_ns, _id, _data, claim) => {
+      calls += 1;
+      if (calls === 2) void inTask(() => claim?.());
+    });
+    timers.on('frozenEnd', (_ns, _id, _data, claim) => void inTask(() => claim?.()));
+    await inTask(() => {
+      timers.arm('app-a', G, 'grace', NOW + 10, { term: 1, at: NOW + 10 });
+      timers.arm('app-a', G, 'frozenEnd', NOW + 10);
+    });
+    scheduler.advance(10);
+    await settle();
+    // Consumed: the timer and its token are gone.
+    expect(await inspect.client.hExists(hash, 'frozenEnd')).toBeFalsy();
+    expect(await inspect.client.hExists(hash, 'claim:frozenEnd')).toBeFalsy();
+    // Not consumed (the handler never committed): still leased, with a token.
+    expect(calls).toBe(1);
+    const first = await inspect.client.hGet(hash, 'claim:grace');
+    expect(first).toMatch(/^[A-Za-z0-9_-]{8}$/);
+    expect(await inspect.client.zScore(`${prefix}:v1:due`, `app-a:${G}:grace`)).toBe(
+      NOW + 10 + 30_000,
+    );
+    // Claimed again after the lease: a new token, then consumed with the timer.
+    scheduler.time += 30_000;
+    await settle();
+    expect(calls).toBe(2);
+    expect(await inspect.client.hGetAll(hash)).toEqual({});
+    expect(await inspect.client.zCard(`${prefix}:v1:due`)).toBe(0);
+    await inspect.flush(prefix);
+  });
+
+  it('deletes the claim token on clear and on a new arm (ADR 0030, security L1)', async () => {
+    const { prefix, scheduler, timers, inTask, settle } = await setup();
+    const hash = `${prefix}:v1:t:app-a:${G}`;
+    timers.on('grace', () => undefined); // never commits: the lease stays
+    timers.on('frozenEnd', () => undefined);
+    await inTask(() => {
+      timers.arm('app-a', G, 'grace', NOW + 10, { term: 1, at: NOW + 10 });
+      timers.arm('app-a', G, 'frozenEnd', NOW + 10);
+    });
+    scheduler.advance(10);
+    await settle();
+    expect(await inspect.client.hExists(hash, 'claim:grace')).toBeTruthy();
+    expect(await inspect.client.hExists(hash, 'claim:frozenEnd')).toBeTruthy();
+    await inTask(() => {
+      timers.clear('app-a', G, 'grace');
+      timers.arm('app-a', G, 'frozenEnd', NOW + 60_000);
+    });
+    expect(await inspect.client.hKeys(hash)).toEqual(['frozenEnd']);
+    expect(await inspect.client.zScore(`${prefix}:v1:due`, `app-a:${G}:frozenEnd`)).toBe(
+      NOW + 60_000,
+    );
+    await inspect.flush(prefix);
+  });
 });

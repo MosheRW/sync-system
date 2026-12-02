@@ -127,7 +127,8 @@ end
  * while the score is still `s`), `keep` (PEXPIRE if the key exists),
  * `extend` (a shared key's expiry only moves later; a key without one gets
  * it), `remember` (an ended group, see ENDED_FUNCTIONS), `consume` (a fired
- * timer: removed from the due set and its hash only while still leased),
+ * timer: removed from the due set and its hash, with its claim token, only
+ * while still leased, ADR 0030),
  * `hw` (a group's high-water mark for an instance: HSET field `f` to this
  * commit's sequence) and `pub` (#35 architecture 12.7: PUBLISH
  * `{"v":1,"s":<seq>,"effects":<v>}` on the channel `k`).
@@ -222,7 +223,7 @@ for _, w in ipairs(spec.w) do
     local s = redis.call('ZSCORE', k, w.m)
     if s and tonumber(s) == tonumber(w.s) then
       redis.call('ZREM', k, w.m)
-      redis.call('HDEL', KEYS[w.h], w.f)
+      redis.call('HDEL', KEYS[w.h], w.f, 'claim:' .. w.f)
     end
   elseif o == 'hw' then
     redis.call('HSET', k, w.f, seq)
@@ -295,14 +296,18 @@ return dropped
  * their app's live-group set (#12). The batch size bounds both: at most
  * `limit` expired live members are freed per call (#47), each removed from
  * `live` whatever its shape, so a backlog is drained over several short
- * calls and no member can stall it. KEYS: due, live; ARGV: timer hash key
- * base, now, lease end, batch size, live-group set key base. Returns
- * `{freed, member, timerJson, ...}`. Hash and set keys are built from
- * members of the due and live sets, which only ever hold checked members.
+ * calls and no member can stall it. Each claimed timer gets this call's
+ * token in its hash (`claim:<kind>`, ADR 0030), written before the lease, so
+ * a claim whose reply was lost can be released by RELEASE_CLAIM; it is only
+ * written where the hash exists, so no key without a TTL is created.
+ * KEYS: due, live; ARGV: timer hash key base, now, lease end, batch size,
+ * live-group set key base, token. Returns `{freed, member, timerJson, ...}`.
+ * Hash and set keys are built from members of the due and live sets, which
+ * only ever hold checked members.
  */
 export const CLAIM_DUE = new LuaScript(`
 local due, live = KEYS[1], KEYS[2]
-local tp, now, lease, limit, lgp = ARGV[1], ARGV[2], ARGV[3], tonumber(ARGV[4]), ARGV[5]
+local tp, now, lease, limit, lgp, token = ARGV[1], ARGV[2], ARGV[3], tonumber(ARGV[4]), ARGV[5], ARGV[6]
 local expired = redis.call('ZRANGEBYSCORE', live, '-inf', '(' .. now, 'LIMIT', 0, limit)
 for _, m in ipairs(expired) do
   local i = string.find(m, ':', 1, true)
@@ -315,10 +320,12 @@ for _, m in ipairs(redis.call('ZRANGEBYSCORE', due, '-inf', now, 'LIMIT', 0, lim
   if i == nil then
     redis.call('ZREM', due, m)
   else
-    local data = redis.call('HGET', tp .. string.sub(m, 1, i - 1), string.sub(m, i + 1))
+    local h, kind = tp .. string.sub(m, 1, i - 1), string.sub(m, i + 1)
+    local data = redis.call('HGET', h, kind)
     if not data then
       redis.call('ZREM', due, m)
     else
+      redis.call('HSET', h, 'claim:' .. kind, token)
       redis.call('ZADD', due, 'XX', lease, m)
       table.insert(out, m)
       table.insert(out, data)
