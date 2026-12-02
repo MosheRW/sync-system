@@ -3,7 +3,7 @@ import { GroupLock } from '../src/groups/group-lock.js';
 import { GroupTimers } from '../src/groups/group-timers.js';
 import { type Logger, createLogger } from '../src/logging/logger.js';
 import { StorageReplyError } from '../src/storage/errors.js';
-import { LuaScript, type RedisLink } from '../src/storage/redis/connect.js';
+import { LuaScript, type RedisLink, connectRedis } from '../src/storage/redis/connect.js';
 import { RedisGroupStore } from '../src/storage/redis/group-store.js';
 import { redisContext } from '../src/storage/redis/redis-storage.js';
 import { CLAIM_DUE, RELEASE_CLAIM } from '../src/storage/redis/scripts.js';
@@ -14,7 +14,14 @@ import { timerBackendContract } from './contracts/timers.js';
 import { faultyLink } from './helpers/faulty-link.js';
 import { LogCapture } from './helpers/log-capture.js';
 import { ManualScheduler } from './helpers/manual-scheduler.js';
-import { describeRedis, inspector, randomPrefix, testLink } from './helpers/redis.js';
+import {
+  describeRedis,
+  inspector,
+  randomPrefix,
+  testLink,
+  testRedisSettings,
+} from './helpers/redis.js';
+import { waitUntil } from './helpers/wait.js';
 
 const G = 'T'.repeat(43);
 const NOW = 1_767_225_600_000;
@@ -760,5 +767,73 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
       expect(faulty.count(RELEASE_CLAIM)).toBe(0);
       await inspect.flush(s.prefix);
     });
+
+    it('fires a timer once at the next poll after a real stall dropped its claim reply (C4)', async () => {
+      // A real link with a 500 ms command timeout; this process stalls for
+      // 900 ms right after the claim was written (architecture "Evidence" B).
+      const prefix = randomPrefix();
+      const capture = new LogCapture();
+      const logger = createLogger({ level: 'warn', destination: capture });
+      const connected = await connectRedis(
+        testRedisSettings(prefix, { REDIS_COMMAND_TIMEOUT_MS: '500' }),
+        { logger, nodeEnv: 'test' },
+      );
+      if (!connected.ok) throw new Error(connected.message);
+      const real = connected.link;
+      // The script is cached, so the claim is one command (no NOSCRIPT round trip).
+      await inspect.client.scriptLoad(CLAIM_DUE.source);
+      let stall = false;
+      const stalling: RedisLink = {
+        send: (args) => real.send(args),
+        script(script, keys, args) {
+          const reply = real.script(script, keys, args);
+          if (stall && script === CLAIM_DUE) {
+            stall = false;
+            process.nextTick(() => {
+              const end = Date.now() + 900;
+              while (Date.now() < end) {
+                // the event loop is blocked
+              }
+            });
+          }
+          return reply;
+        },
+        get state() {
+          return real.state;
+        },
+        onState: (listener) => real.onState(listener),
+        close: () => real.close(),
+      };
+      try {
+        const s = await setup(logger, { link: stalling });
+        const due = `${s.prefix}:v1:due`;
+        const fired: number[] = [];
+        s.timers.on('grace', (_ns, _id, _data, claim) => {
+          fired.push(s.scheduler.now());
+          void s.inTask(() => claim?.());
+        });
+        await s.inTask(() =>
+          s.timers.arm('app-a', G, 'grace', NOW + 10, { term: 1, at: NOW + 10 }),
+        );
+        stall = true;
+        s.scheduler.time = NOW + 10;
+        await s.backend.runDue();
+        expect(fired).toEqual([]);
+        expect(capture.events()).toEqual(['redis_unreachable', 'timer_poll_failed']);
+        // The claim ran in Redis: the timer is leased.
+        expect(await inspect.client.zScore(due, `app-a:${G}:grace`)).toBe(LEASE_END);
+        await waitUntil(() => real.state === 'connected', 10_000, 'the link to answer again');
+        // One poll after the link is back, at the same (manual) time.
+        await s.settle();
+        expect(fired).toEqual([NOW + 10]);
+        expect(await inspect.client.zCard(due)).toBe(0);
+        s.scheduler.time = LEASE_END + 60_000;
+        await s.settle();
+        expect(fired).toEqual([NOW + 10]);
+        await inspect.flush(s.prefix);
+      } finally {
+        await real.close();
+      }
+    }, 20_000);
   });
 });
