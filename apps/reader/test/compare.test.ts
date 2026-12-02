@@ -31,12 +31,23 @@ describe('compareContent (AC15-AC17)', () => {
     ).toEqual({ result: 'different-content', outcome: 'block' });
   });
 
-  it('unsupported-schema blocks, even with the same fingerprint (AC16, AC17)', () => {
+  it('a v2 leader is in range (#123 AC1)', () => {
     expect(compareContent(local, { ...local, schemaVersion: 2 })).toEqual({
+      result: 'match',
+      outcome: 'none',
+    });
+    expect(compareContent(local, { ...local, schemaVersion: 2 }, { min: 1, max: 1 })).toEqual({
       result: 'unsupported-schema',
       outcome: 'block',
     });
-    expect(compareContent(local, { ...local, fingerprint: fp('b'), schemaVersion: 2 })).toEqual({
+  });
+
+  it('unsupported-schema blocks, even with the same fingerprint (AC16, AC17)', () => {
+    expect(compareContent(local, { ...local, schemaVersion: 3 })).toEqual({
+      result: 'unsupported-schema',
+      outcome: 'block',
+    });
+    expect(compareContent(local, { ...local, fingerprint: fp('b'), schemaVersion: 3 })).toEqual({
       result: 'unsupported-schema',
       outcome: 'block',
     });

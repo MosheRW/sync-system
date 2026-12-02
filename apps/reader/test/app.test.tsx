@@ -90,8 +90,8 @@ describe('app routing (AC25-AC29, AC37, AC40)', () => {
 });
 
 describe('refused files render nothing from the file (AC3, AC4, AC16, AC31)', () => {
-  const v2 = JSON.stringify({
-    schemaVersion: 2,
+  const v3 = JSON.stringify({
+    schemaVersion: 3,
     contentId: 'evil/title',
     title: 'SHOULD NOT RENDER',
     pages: [{ blocks: [{ text: 'SHOULD NOT RENDER' }] }],
@@ -104,7 +104,7 @@ describe('refused files render nothing from the file (AC3, AC4, AC16, AC31)', ()
   });
 
   it.each([
-    ['too new', v2, 'This text needs a newer app'],
+    ['too new', v3, 'This text needs a newer app'],
     ['invalid', broken, "This file can't be opened"],
     ['not JSON', '<html>', "This file can't be opened"],
   ])('%s: blocked screen with Back to library', async (_name, body, heading) => {
@@ -117,7 +117,7 @@ describe('refused files render nothing from the file (AC3, AC4, AC16, AC31)', ()
   });
 
   it('no Back to library when the library is off', async () => {
-    const fetchImpl: FetchLike = () => Promise.resolve(new Response(v2));
+    const fetchImpl: FetchLike = () => Promise.resolve(new Response(v3));
     renderApp({ config: testConfig('error', 'off'), location: { search: SRC }, fetchImpl });
     expect(await heading1()).toBe('This text needs a newer app');
     expect(screen.queryByRole('link')).toBeNull();

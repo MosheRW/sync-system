@@ -42,14 +42,39 @@ describe('parseContentText: schema version gate (AC3, AC16)', () => {
 
   it('refuses a too-new version before validating the rest (P2)', () => {
     const text = withChange((d) => {
-      d['schemaVersion'] = 2;
-      d['newField'] = 'v2 only';
+      d['schemaVersion'] = 3;
+      d['newField'] = 'v3 only';
     });
     expect(errorOf(text)).toEqual({
+      kind: 'schema-version-unsupported',
+      version: 3,
+      min: 1,
+      max: 2,
+    });
+  });
+
+  it('accepts schema version 2 (#123 AC1)', () => {
+    const text = withChange((d) => (d['schemaVersion'] = 2));
+    expect(parseContentText(text)).toMatchObject({ ok: true, document: { schemaVersion: 2 } });
+  });
+
+  it('reports version 2 as needing a newer app for a 1..1 range (#123 AC3)', () => {
+    const text = withChange((d) => (d['schemaVersion'] = 2));
+    expect(errorOf(text, { min: 1, max: 1 })).toEqual({
       kind: 'schema-version-unsupported',
       version: 2,
       min: 1,
       max: 1,
+    });
+  });
+
+  it('never falls through to a schema for a version it has none for (C2)', () => {
+    const text = withChange((d) => (d['schemaVersion'] = 3));
+    expect(errorOf(text, { min: 1, max: 5 })).toEqual({
+      kind: 'schema-version-unsupported',
+      version: 3,
+      min: 1,
+      max: 5,
     });
   });
 
@@ -167,6 +192,8 @@ describe('error helpers', () => {
   it('labels paths', () => {
     expect(pathLabel(['pages', 2, 'blocks', 1, 'dir'])).toBe('Page 3, block 2');
     expect(pathLabel(['contentId'])).toBe('');
+    expect(pathLabel(['flags', 0, 'id'])).toBe('flag 1');
+    expect(pathLabel(['pages', 0, 'blocks', 2, 'parts', 1])).toBe('Page 1, block 3');
   });
 
   it('truncates without splitting surrogate pairs', () => {

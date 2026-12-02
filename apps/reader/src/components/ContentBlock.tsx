@@ -22,7 +22,8 @@ export interface ContentBlockProps {
 export function ContentBlock({ doc, page, block }: ContentBlockProps) {
   const dir = blockDir(doc, page, block);
   const lang = block.lang ?? page.lang;
-  const text = normaliseLineBreaks(block.text);
+  // Verse and instruction blocks get their own components (#123 chunk 5).
+  const text = normaliseLineBreaks(block.text ?? '');
   if (block.type === 'heading') {
     return (
       <h2 className={`${styles.block} ${styles.heading}`} dir={dir} lang={lang}>
