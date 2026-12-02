@@ -1,6 +1,6 @@
 # State: #145 fix(release): re-check the builder image right before docker buildx build
 - Path: fast
-- Phase: ready-to-merge
+- Phase: merged (PR #156 merged 2026-12-01 as 504f288, release stack #154/#156/#157)
 - Branch: fix/145-builder-recheck (stacked on #154, base fix/146-148-release-test-tidy)
 - PR: #156 (ready for review, base fix/146-148-release-test-tidy). Stacked on #154, merge bottom-up (#154 first, then #156)
 - Plan approved by user: yes (Gate 2, 2026-12-01; Q1 = Option B)

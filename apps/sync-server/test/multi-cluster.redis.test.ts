@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { type TestCluster, FAST_TIMINGS, STALL_TOLERANT, startCluster } from './helpers/cluster.js';
+import { type TestCluster, STALL_TOLERANT, startCluster } from './helpers/cluster.js';
 import { type TestGroup, codesOf } from './helpers/groups.js';
 import { ManualScheduler } from './helpers/manual-scheduler.js';
 import { TEST_REDIS_URL, describeRedis, inspector } from './helpers/redis.js';
@@ -415,9 +415,13 @@ describeRedis(
 
     it("a commit whose lease lapsed aborts; the other instance's write stands (AC18 fence)", async () => {
       let delayNext = false;
+      // The lease windows are the test; the command timeout, heartbeat,
+      // self-fence and liveness survive a stall, so the lapsed lease (not a
+      // commit timeout or a fence) is what aborts A's commit (#152).
       cluster = await startCluster({
+        ...STALL_TOLERANT,
         redisTimings: {
-          ...FAST_TIMINGS,
+          ...STALL_TOLERANT.redisTimings,
           leaseMs: 300,
           renewMs: 100,
           maxHoldMs: 150,

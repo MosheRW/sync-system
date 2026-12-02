@@ -10,6 +10,7 @@ import { RedisDoorBudget } from '../src/storage/redis/door-budget.js';
 import { RedisDoorStates } from '../src/storage/redis/doors.js';
 import { redisContext } from '../src/storage/redis/redis-storage.js';
 import { JOIN_BUDGET } from '../src/storage/redis/scripts.js';
+import { STALL_TOLERANT } from './helpers/cluster.js';
 import { type JoinFields, codesOf } from './helpers/groups.js';
 import {
   TEST_REDIS_URL,
@@ -457,7 +458,10 @@ describeRedis('a door attempt while the door budget fails (#99 ADR 0014, 0025)',
       parseRedisSettings({
         REDIS_URL: url.toString(),
         REDIS_KEY_PREFIX: prefix,
-        REDIS_COMMAND_TIMEOUT_MS: '300',
+        // The production command timeout (#152): the start-up INFO checks and
+        // every commit run on it, so a short one fails a loaded host before the
+        // test starts. The stall under test is a full stall, which any timeout ends.
+        REDIS_COMMAND_TIMEOUT_MS: String(STALL_TOLERANT.commandTimeoutMs),
         // The connect itself is not under test (the stall comes later): room for a loaded host.
         REDIS_CONNECT_TIMEOUT_SECONDS: '5',
       })!,

@@ -68,24 +68,24 @@ Scope of items 7-9 is taken from the PRD ("Product 1: the reading app", "Deliver
 - #101 `fix: release-files test fails on reader release section mktemp (L11)`: done (PR #104 merged 2026-11-29 as b69ec3c): `docs/issues/101/`.
 - #102 `test(server): wrong-password AC4 test fails against a Redis without a password`: done (PR #105 merged 2026-11-29 as cb413ce): `docs/issues/102/`.
 - #103 `test(server): multi-cluster AC18 take-back race times out under load`: done (PR #106 merged 2026-11-29 as 9ba4bbf): `docs/issues/103/`. Follow-up #112 is done.
-- #108 `fix(release): check that sync-release runs the pinned buildkit before the ghcr push` (follow-up to #82, security A-1, low): done (PR #133 merged 2026-12-01 as fb100a8): `docs/issues/108/`. Follow-ups #145 and #146 are open.
+- #108 `fix(release): check that sync-release runs the pinned buildkit before the ghcr push` (follow-up to #82, security A-1, low): done (PR #133 merged 2026-12-01 as fb100a8): `docs/issues/108/`. Follow-ups #145 and #146 are done.
 - #110 `test(sync-server): more redis tests flaky under concurrent load (follow-up to #87)`: done (PR #149 merged 2026-12-01 as a53eba8): `docs/issues/110/`. Its `multi-cluster.redis.test.ts` items moved to #112 and its redis-timers backlog item to #116. Follow-ups #150, #151 and #152 are open.
 - #112 `test: make multi-cluster redis tests stable under load` (follow-up to #103): done (PR #121 merged 2026-12-01 as 42fb47a): `docs/issues/112/`.
 - #113 `test(server): restrict the ACL test user in userWithoutGet to non-admin commands`: done (PR #117 merged 2026-11-30 as 0437454): `docs/issues/113/`. Follow-up #131 is done.
 - #116 `test: stabilize redis-timers backlog tests under concurrent load` (split off from #110): done (PR #118 merged 2026-11-30 as 5613a62): `docs/issues/116/`.
-- #122 `fix(release): tighten step 6 REL/IMG guards (hand-set REL, symlinks)` (follow-up to #90, security, low): done (PR #143 merged 2026-12-01 as 81a6ed2; stacked on PR #140, merged together as GitHub stack #144, #140 first): `docs/issues/122/`. Follow-ups #145, #146 and #148 are open.
+- #122 `fix(release): tighten step 6 REL/IMG guards (hand-set REL, symlinks)` (follow-up to #90, security, low): done (PR #143 merged 2026-12-01 as 81a6ed2; stacked on PR #140, merged together as GitHub stack #144, #140 first): `docs/issues/122/`. Follow-ups #145, #146 and #148 are done.
 - #126 `test(server): close the last gaps in the operator-guide secret check (follow-up to #59)` (security N1-N3, low): done (PR #136 merged 2026-12-01 as 0743d25): `docs/issues/126/`.
 - #127 `test(sync-server): heartbeat 'keeps a client that answers pings' flaky under load` (seen during #59): done (PR #147 merged 2026-12-01 as ab8cee7): `docs/issues/127/`.
-- #128 `fix(release): run reader R2 checks without the npm packages dry run (follow-up to #77)`: done (PR #140 merged 2026-12-01 as 22264c6, first PR of GitHub stack #144); #100 was folded into it: `docs/issues/128/`. Follow-up #139 is open.
+- #128 `fix(release): run reader R2 checks without the npm packages dry run (follow-up to #77)`: done (PR #140 merged 2026-12-01 as 22264c6, first PR of GitHub stack #144); #100 was folded into it: `docs/issues/128/`. Follow-up #139 is done.
 - #129 `chore(release): release the unreleased client changes as 1.0.1`: open. The client on main differs from the published 1.0.0 (the #9 fix), so the #92 guard fails `pnpm release:dry-run` (#128).
-- #131 `test(server): drop scripting and keyspace-scan commands from the userWithoutGet ACL user` (follow-up to #113, security low 1): done (PR #137 merged 2026-12-01 as 4f476f2): `docs/issues/131/`. Follow-up #142 (security M1) is open.
-- #134 `test(server): close secrets-context gap and add CODEOWNERS for the ci.yml guard (follow-up to #56)`: done (PR #138 merged 2026-12-01 as ca89e93): `docs/issues/134/`. Follow-up #141 is open.
-- #139 `fix(release): Node image bump dry run can fail the #92 integrity check on a new image digest` (found by #100's architect): open.
-- #141 `test(server): apply the workflow policy to every workflow file, not just ci.yml (follow-up to #134)`: open.
-- #142 `build(deps): bump cross-spawn to >=7.1.0 (GHSA-ghv9-86vm-4v8m)` (follow-up to #131, security M1; also blocks the `pnpm audit` line of `RELEASING.md` step 2, seen in #128): open, in progress (branch `build/142-cross-spawn`): `docs/issues/142/`.
-- #145 `fix(release): re-check the builder image right before docker buildx build` (follow-up to #108 / #122): open.
-- #146 `fix(release): include ignored files in the R3/R4 reader clean-tree checks` (follow-up to #108 / #122): open.
-- #148 `test(release): select the step 6 push block by --push in the #90 empty-REL test` (found in #122, PR #143): open.
+- #131 `test(server): drop scripting and keyspace-scan commands from the userWithoutGet ACL user` (follow-up to #113, security low 1): done (PR #137 merged 2026-12-01 as 4f476f2): `docs/issues/131/`. Follow-up #142 (security M1) is done.
+- #134 `test(server): close secrets-context gap and add CODEOWNERS for the ci.yml guard (follow-up to #56)`: done (PR #138 merged 2026-12-01 as ca89e93): `docs/issues/134/`. Follow-up #141 is done.
+- #139 `fix(release): Node image bump dry run can fail the #92 integrity check on a new image digest` (found by #100's architect): done (PR #157 merged 2026-12-01 as 504f288, top PR of the release stack #154, #156, #157, merged bottom-up); ADR 0029 accepted: `docs/issues/139/`.
+- #141 `test(server): apply the workflow policy to every workflow file, not just ci.yml (follow-up to #134)`: done (PR #153 merged 2026-12-01 as a971ed2): `docs/issues/141/`.
+- #142 `build(deps): bump cross-spawn to >=7.1.0 (GHSA-ghv9-86vm-4v8m)` (follow-up to #131, security M1; also blocks the `pnpm audit` line of `RELEASING.md` step 2, seen in #128): done (PR #155 merged 2026-12-01 as 529b018): `docs/issues/142/`.
+- #145 `fix(release): re-check the builder image right before docker buildx build` (follow-up to #108 / #122): done (PR #156 merged 2026-12-01 as 504f288, middle PR of the release stack): `docs/issues/145/`.
+- #146 `fix(release): include ignored files in the R3/R4 reader clean-tree checks` (follow-up to #108 / #122): done (PR #154 merged 2026-12-01 as 504f288, bottom PR of the release stack, together with #148): `docs/issues/146/`.
+- #148 `test(release): select the step 6 push block by --push in the #90 empty-REL test` (found in #122, PR #143): done (PR #154 merged 2026-12-01 as 504f288, together with #146): `docs/issues/146/`.
 - #150 `test(sync-server): remaining multi-delivery redis tests flaky under concurrent load (follow-up to #110)`: open.
 - #151 `fix(sync-server): timer may fire up to 30 s late after a timed-out claim` (side finding of #110): open.
 - #152 `test(sync-server): remaining default-timing redis tests flaky at CPU saturation (follow-up to #110)`: open.
@@ -143,7 +143,8 @@ Scope of items 7-9 is taken from the PRD ("Product 1: the reading app", "Deliver
 - ADR 0024 accepted at Gate 2 of #58 (2026-11-25): option 1, secrets can be read from files through `_FILE` variables; ADR 0015 only gains a `Related` line: `docs/decisions/0024-secrets-from-files.md`.
 - ADR 0025 accepted at Gate 2 of #41 (2026-11-26): option 1, a join attempt while Redis is unreachable closes with `1001`, with no in-memory fallback budget: `docs/decisions/0025-join-budget-while-redis-is-unreachable.md`.
 - ADR 0026 accepted at Gate 2 of #56 (2026-11-29): option 2, the repo-hygiene test parses `ci.yml` with `yaml` 2.9.1 (exact pin, sync-server devDependency) instead of matching lines with regexes: `docs/decisions/0026-workflow-yaml-parser.md`.
-- ADR numbers 0027 and 0028 are reserved for #123 (content schema v2, on its branch); the next free number is 0029.
+- ADR 0029 accepted at Gate 2 of #139 (2026-12-01): a Node image digest bump runs step 2 with `MODE=image-bump` (no registry comparison), once on the old digest and twice on the new one, plus an offline same-content check of the old and new tarballs: `docs/decisions/0029-node-image-bump-verification.md`.
+- ADR numbers 0027 and 0028 are reserved for #123 (content schema v2, on its branch); the next free number is 0030.
 - `pnpm lint` runs one ESLint process per workspace directory (`scripts/release/lint.ts`) so it fits a 2 GB Docker engine; recorded in `docs/conventions.md`, no ADR (#91): `docs/issues/91/`.
 
 ## Inherited by item 8b (#25): done

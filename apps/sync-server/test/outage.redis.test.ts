@@ -4,6 +4,7 @@ import { createLogger } from '../src/logging/logger.js';
 import { StorageReplyError, StorageUnavailableError } from '../src/storage/errors.js';
 import { type RedisLink, connectRedis } from '../src/storage/redis/connect.js';
 import { COMMIT } from '../src/storage/redis/scripts.js';
+import { STALL_TOLERANT } from './helpers/cluster.js';
 import { createGroupWithMembers, resumeWith } from './helpers/groups.js';
 import { LogCapture } from './helpers/log-capture.js';
 import { TEST_REDIS_URL, describeRedis, inspector, randomPrefix } from './helpers/redis.js';
@@ -49,8 +50,13 @@ describeRedis('while Redis is unreachable (#35 AC26, AC27, ADR 0014, security C4
       parseRedisSettings({
         REDIS_URL: url.toString(),
         REDIS_KEY_PREFIX: prefix,
-        REDIS_COMMAND_TIMEOUT_MS: '300',
-        REDIS_CONNECT_TIMEOUT_SECONDS: '1',
+        // The production command timeout and startCluster's connect deadline
+        // (#152): the start-up INFO checks and every commit run on the command
+        // timeout, so a short one fails a loaded host before the test starts.
+        // The outages under test are a cut or a full stall, which any timeout
+        // ends; Q-B5's fence windows stay its own (redisTimings).
+        REDIS_COMMAND_TIMEOUT_MS: String(STALL_TOLERANT.commandTimeoutMs),
+        REDIS_CONNECT_TIMEOUT_SECONDS: '10',
       })!,
       { logger: createLogger({ level: 'trace', destination: logs }), nodeEnv: 'test' },
     );

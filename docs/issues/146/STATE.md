@@ -1,6 +1,6 @@
 # State: #146 fix(release): include ignored files in the R3/R4 reader clean-tree checks
 - Path: fast
-- Phase: ready-to-merge
+- Phase: merged (PR #154 merged 2026-12-01 as 504f288, with #148; release stack #154/#156/#157)
 - Branch: fix/146-148-release-test-tidy
 - PR: #154
 - Plan approved by user: yes (Gate 2, 2026-12-01, no changes)
