@@ -17,7 +17,7 @@
 - Gate 1: none (resolved)
 - Design U1: resolved 2026-11-30 by the user: no marker on partly hidden pages
 - Design U2: resolved 2026-11-30 by the user: justify verses at every width
-- Gate 2: resolved 2026-11-30 by the user: plan approved; ADR 0026 (A1/B1/C1/D1) and ADR 0027 (`localStorage`) accepted; v2 limits accepted as written
+- Gate 2: resolved 2026-11-30 by the user: plan approved; ADR 0028 (A1/B1/C1/D1) and ADR 0027 (`localStorage`) accepted; v2 limits accepted as written
 ## Deviations from plan
 - Gate 2 (user): the sample book (architecture section 9) has no Hanukkah
   content. It uses public-domain Psalms (23, 121, 136; 136 as the two-part
@@ -35,3 +35,7 @@
   `when` <= 32 checked before lookup; `Object.hasOwn`/`Map`/`switch` lookups
   in `parse.ts`.
 - Gate 2 (user, security L5): accepted as is, recorded in ADR 0027.
+- Housekeeping (engineer continue): the schema ADR was renumbered from 0026
+  to 0028, since `main` already has `0026-workflow-yaml-parser.md`; every
+  reference on this branch follows. Chunk 1 was committed as "accept 0026"
+  before the rename.
