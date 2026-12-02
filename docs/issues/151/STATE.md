@@ -63,6 +63,7 @@ repo (`<scratchpad>/a151/verify.sh`). No run overlapped; none discarded.
   RC1-RC11 implemented and tested. CI is `workflow_dispatch` only (no checks).
 - Commits carry no co-author trailers (system instruction; not a finding).
 ## Open questions
+- Gate 3 (2026-12-02, stack #161): Q1 = C, security A1 (redis.pcall for the HGETs in RELEASE_CLAIM) accepted as is; Q2 = A, ws GHSA-37g9-w4hg-h9qr to a follow-up issue; Q3 = A, minimatch / sync-throwing handler / parseTimer at < 0 grouped into one follow-up issue.
 - none (Gate 1/2 2026-12-02: spec approved as written, plan approved, ADR 0030 = option 5)
 ## Deviations from plan
 - Fault injection for tests 1-6 and RC11 lives in a new helper
