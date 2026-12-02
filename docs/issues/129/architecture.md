@@ -1,7 +1,7 @@
 # Architecture: #129 chore(release): version the fixed group for the next release
 
-Path: fast. Branch `chore/129-release-next`, stacked on `chore/164-review-findings`
-(#164), which is stacked on `build/163-ws` (#163). Merge bottom-up.
+Path: fast. Branch `chore/129-release-next` (PR #167), stacked on
+`chore/164-review-findings` (#164, PR #165), which is stacked on `build/163-ws` (#163). Merge bottom-up.
 
 The plan works for either version. `V` below is the Gate 2 choice:
 `1.1.0` (recommended) or `1.0.1`.

@@ -2,7 +2,7 @@
 - Path: fast
 - Phase: architecture
 - Branch: chore/129-release-next
-- PR: none
+- PR: #167 (draft, base `chore/164-review-findings` / #165)
 - Plan approved by user: no
 - Security-sensitive: no
 - Review rounds: 0
