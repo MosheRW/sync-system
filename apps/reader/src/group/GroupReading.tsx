@@ -229,15 +229,16 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
   const isLeader = group?.status === 'active' && group.role === 'leader';
   const isMember = group?.status === 'active' && group.role === 'member';
   const vice = useViceLeader();
+  const inGroup =
+    group !== null &&
+    (group.status === 'active' || group.status === 'rejoining' || group.status === 'waiting');
   // The banner slot (#25 architecture 6): one banner, dropped when no longer true.
   const banners = useBannerSlot(
     {
       isLeader,
       isVice: vice.isVice,
       locked: group?.status === 'active' && group.locked,
-      inGroup:
-        group !== null &&
-        (group.status === 'active' || group.status === 'rejoining' || group.status === 'waiting'),
+      inGroup,
     },
     announce,
   );
@@ -1111,6 +1112,7 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
     <>
       <ReadingScreen
         {...props}
+        inGroup={inGroup}
         onPageChange={pageChanged}
         announce={announcement}
         announceAssertive={assertiveAnnouncement}

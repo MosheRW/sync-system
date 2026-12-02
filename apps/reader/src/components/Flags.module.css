@@ -1,0 +1,192 @@
+/* Flags (#123 design 5.1, 6.2, 6.3): the Sections button, the What to show
+   sheet's rows and switch, and the all-hidden notice. Tokens only. */
+
+/* ---- Sections button (5.1): the Group pill's look ---- */
+.sectionsButton {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--size-target);
+  padding-inline: var(--space-3);
+  border: var(--hairline) solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+  font-weight: var(--weight-strong);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--easing);
+}
+
+.sectionsButton:hover,
+.sectionsButton:active,
+.sectionsButton[aria-expanded='true'] {
+  background: var(--color-surface-2);
+}
+
+.sectionsButton:focus-visible {
+  outline: var(--focus-ring) solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.sectionsIcon {
+  flex: none;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+}
+
+/* Below 640 px: icon plus the count only. */
+.narrow {
+  display: none;
+}
+
+@media (max-width: 639px) {
+  .wide {
+    display: none;
+  }
+
+  .narrow {
+    display: inline;
+  }
+}
+
+/* ---- What to show sheet (6.2) ---- */
+.sheetText {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+  color: var(--color-text-muted);
+}
+
+.switchList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.switchList > li + li {
+  border-block-start: var(--hairline) solid var(--color-border);
+}
+
+.switchRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  inline-size: 100%;
+  min-block-size: var(--size-row);
+  padding: var(--space-3) var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-body);
+  line-height: var(--text-body-lh);
+  text-align: start;
+  cursor: pointer;
+}
+
+.switchRow:hover {
+  background: var(--color-surface);
+}
+
+.switchRow:active {
+  background: var(--color-surface-2);
+}
+
+/* The ring goes around the track; the row gets the hover background. */
+.switchRow:focus-visible {
+  outline: none;
+  background: var(--color-surface);
+}
+
+.switchRow:focus-visible .track {
+  outline: var(--focus-ring) solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* Long labels wrap; never truncated. */
+.switchLabel {
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.stateWord {
+  flex: none;
+  font-size: var(--text-sm);
+  line-height: var(--size-switch-h);
+  color: var(--color-text-muted);
+}
+
+.track {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  inline-size: var(--size-switch-w);
+  block-size: var(--size-switch-h);
+  border: var(--hairline) solid var(--color-text-muted);
+  border-radius: var(--radius-pill);
+  background: var(--color-bg);
+}
+
+.thumb {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: var(--space-1);
+  inline-size: calc(var(--size-switch-h) - 2 * var(--space-1));
+  block-size: calc(var(--size-switch-h) - 2 * var(--space-1));
+  margin-block-start: calc((var(--size-switch-h) - 2 * var(--space-1)) / -2);
+  border-radius: 50%;
+  background: var(--color-text-muted);
+  transition: inset-inline-start var(--duration-fast) var(--easing);
+}
+
+.switchRow[aria-checked='true'] .track {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+}
+
+/* "On" is the inline end, in both directions. */
+.switchRow[aria-checked='true'] .thumb {
+  inset-inline-start: calc(var(--size-switch-w) - var(--size-switch-h) + var(--space-1));
+  background: var(--color-on-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thumb {
+    transition: none;
+  }
+}
+
+/* Footer: Hide all at the inline start, Done at the end. */
+.hideAll,
+.done {
+  min-block-size: var(--size-target);
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-weight: var(--weight-strong);
+  cursor: pointer;
+}
+
+.hideAll {
+  margin-inline-end: auto;
+  padding-inline: var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+}
+
+.done {
+  border: var(--hairline) solid var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.done:hover {
+  background: var(--color-accent-hover);
+}

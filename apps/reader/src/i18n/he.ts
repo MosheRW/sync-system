@@ -402,4 +402,17 @@ export const he: Messages = {
   announceTakeBack: 'אפשר לחזור להוביל. יש לבחור "לחזור להוביל" או "להמשיך לעקוב".',
   // #123 verses (design 7.4)
   instructionPrefix: 'הוראה:',
+  // #123 sections control and what-to-show sheet (design 7.1, 7.2; Gate 2 L6)
+  sectionsButton: 'קטעים',
+  sectionsButtonOn: 'קטעים · {n}',
+  sectionsButtonName: 'קטעים, מוצגים: {n}',
+  whatToShowTitle: 'מה להציג',
+  whatToShowIntro: 'אפשר להציג את החלקים שמתאימים עכשיו. השינוי חל רק על המכשיר הזה.',
+  whatToShowGroup: 'הבחירה הזו לא משותפת עם הקבוצה.',
+  flagShown: 'מוצג',
+  flagHidden: 'מוסתר',
+  hideAll: 'הסתרת הכול',
+  done: 'סיום',
+  flagsRemembered: 'הבחירה נשמרת במכשיר הזה. הסתרת הכול מוחקת אותה.',
+  flagsNotSaved: 'אי אפשר לשמור את הבחירות במכשיר הזה. הן יתאפסו כשהדף ייסגר.',
 };

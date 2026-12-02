@@ -8,6 +8,7 @@ export interface InstructionBlockProps {
   block: InstructionBlockV2;
   dir: Direction;
   lang: string | undefined;
+  index?: number | undefined;
 }
 
 /**
@@ -16,10 +17,15 @@ export interface InstructionBlockProps {
  * (its own `lang` and `dir`) tells screen-reader users it is an instruction.
  * No display option applies, whatever the page or document says.
  */
-export function InstructionBlock({ block, dir, lang }: InstructionBlockProps) {
+export function InstructionBlock({ block, dir, lang, index }: InstructionBlockProps) {
   const i18n = useI18n();
   return (
-    <p className={`${readingStyles.block} ${styles.instruction}`} dir={dir} lang={lang}>
+    <p
+      className={`${readingStyles.block} ${styles.instruction}`}
+      dir={dir}
+      lang={lang}
+      data-block-index={index}
+    >
       <span className={`visually-hidden ${styles.prefix}`} lang={i18n.lang} dir={i18n.dir}>
         {`${i18n.t.instructionPrefix} `}
       </span>

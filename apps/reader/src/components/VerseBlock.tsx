@@ -43,6 +43,7 @@ export interface VerseBlockProps {
   block: VerseBlockV2;
   dir: Direction;
   lang: string | undefined;
+  index?: number | undefined;
 }
 
 /**
@@ -51,7 +52,7 @@ export interface VerseBlockProps {
  * direction. Every value is a React text child (AC13); quote marks come from
  * CSS only, so they are not in the text (AC8).
  */
-export function VerseBlock({ doc: document, page, block, dir, lang }: VerseBlockProps) {
+export function VerseBlock({ doc: document, page, block, dir, lang, index }: VerseBlockProps) {
   // A verse only exists in a v2 document; a v1 one has no display options.
   const doc = document as DisplayOptions;
   const quoted = effectiveOption(doc, page, block, 'quoteMarks');
@@ -65,7 +66,7 @@ export function VerseBlock({ doc: document, page, block, dir, lang }: VerseBlock
     .join(' ');
 
   return (
-    <p className={className} dir={dir} lang={lang}>
+    <p className={className} dir={dir} lang={lang} data-block-index={index}>
       {hasLabel ? (
         <>
           <bdi className={styles.label} dir={dir}>

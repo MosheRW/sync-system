@@ -406,6 +406,19 @@ export const en = {
   announceTakeBack: 'You can take the lead back. Use Take the lead or Keep following.',
   // #123 verses (design 7.4)
   instructionPrefix: 'Instruction:',
+  // #123 sections control and what-to-show sheet (design 7.1, 7.2; Gate 2 L6)
+  sectionsButton: 'Sections',
+  sectionsButtonOn: 'Sections · {n}',
+  sectionsButtonName: 'Sections, {n} shown',
+  whatToShowTitle: 'What to show',
+  whatToShowIntro: 'Turn on the parts that apply now. Only this device changes.',
+  whatToShowGroup: "This choice isn't shared with the group.",
+  flagShown: 'Shown',
+  flagHidden: 'Hidden',
+  hideAll: 'Hide all',
+  done: 'Done',
+  flagsRemembered: 'Remembered on this device. Hide all clears it.',
+  flagsNotSaved: "These choices can't be saved on this device. They reset when you close it.",
 };
 
 export type Messages = { readonly [K in keyof typeof en]: string };

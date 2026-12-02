@@ -1,6 +1,8 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { LoadedContent } from '../content/loader.js';
 import { documentDir } from '../direction/effective.js';
+import { type FlagStore, createFlagStore } from '../flags/flag-store.js';
+import { useFlags } from '../flags/use-flags.js';
 import { useI18n } from '../i18n/index.js';
 import { type MoveSource, usePageNavigation } from '../navigation/use-page-navigation.js';
 import { PageView } from './ContentBlock.js';
@@ -8,6 +10,8 @@ import { LiveAnnouncer } from './LiveAnnouncer.js';
 import { PageNav } from './PageNav.js';
 import { ReaderHeader } from './ReaderHeader.js';
 import styles from './ReadingScreen.module.css';
+import { SectionsButton } from './SectionsButton.js';
+import { WhatToShowSheet } from './WhatToShowSheet.js';
 
 export interface ReadingScreenProps {
   content: LoadedContent;
@@ -40,7 +44,17 @@ export interface ReadingScreenProps {
   announceAssertive?: { readonly text: string; readonly id: number } | null;
   /** The app moves the page (a group move): `goTo(index, 'app')` once per `id`. */
   jumpRequest?: { readonly index: number; readonly id: number } | null;
+  /**
+   * Where the reader's flag choices are kept (ADR 0027). Absent or `null`:
+   * in memory only, and the sheet says they can't be saved.
+   */
+  flagStore?: FlagStore | null;
+  /** In a group: the sheet says the choice isn't shared (#123 design F4). */
+  inGroup?: boolean;
 }
+
+/** No storage: choices last until the page closes. */
+const MEMORY_FLAGS = createFlagStore(null);
 
 /** The article's ID, so group prompts can return focus to it (design 9). */
 export const ARTICLE_ID = 'reader-article';
@@ -65,6 +79,8 @@ export function ReadingScreen({
   announce = null,
   announceAssertive = null,
   jumpRequest = null,
+  flagStore = null,
+  inGroup = false,
 }: ReadingScreenProps) {
   const { t, format } = useI18n();
   const { document: doc } = content;
@@ -82,6 +98,9 @@ export function ReadingScreen({
   const [announcement, setAnnouncement] = useState('');
   const [assertive, setAssertive] = useState('');
   const page = doc.pages[nav.index] ?? doc.pages[0]!;
+  // The reader's own flags (#123): never sent, never in the page index (AC16, AC19).
+  const flags = useFlags(doc, flagStore ?? MEMORY_FLAGS);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const screenRef = useRef<HTMLDivElement>(null);
 
   // The banner sticks under the sticky header, whose height changes with the
@@ -187,7 +206,7 @@ export function ReadingScreen({
             key={`${nav.index}-${nav.endNudge?.count ?? 0}`}
             className={`${styles.pageFrame} ${enterFrom} ${nudge}`}
           >
-            <PageView doc={doc} page={page} />
+            <PageView doc={doc} page={page} on={flags.on} />
           </div>
         </article>
         <div className={styles.overlay}>{overlay}</div>
@@ -204,6 +223,15 @@ export function ReadingScreen({
         docLang={doc.lang}
         index={nav.index}
         total={total}
+        sectionsSlot={
+          flags.declared.length > 0 ? (
+            <SectionsButton
+              count={flags.on.size}
+              expanded={sheetOpen}
+              onOpen={() => setSheetOpen(true)}
+            />
+          ) : null
+        }
         endSlot={headerEndSlot}
         below={belowHeader}
       />
@@ -215,6 +243,15 @@ export function ReadingScreen({
       ) : (
         column
       )}
+      {sheetOpen ? (
+        <WhatToShowSheet
+          flags={flags}
+          docDir={docDir}
+          docLang={doc.lang}
+          inGroup={inGroup}
+          onClose={() => setSheetOpen(false)}
+        />
+      ) : null}
       <LiveAnnouncer message={announcement} assertive={assertive} />
     </div>
   );
