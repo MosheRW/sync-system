@@ -6,10 +6,11 @@
 - Plan approved by user: no
 - Security-sensitive: yes
 - Review rounds: 0
-- Last updated by: architect
+- Last updated by: security
 ## Model log
 - pm groom: sonnet (default) → DONE
 - architect plan: opus (default) → DONE
+- security plan: opus (rule: security always opus) → PASS
 ## Open questions
 - none
 ## Deviations from plan
