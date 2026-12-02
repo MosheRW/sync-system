@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   TIMER_KINDS,
   type TimerBackend,
@@ -8,8 +9,9 @@ import {
 import { TIMER_LEASE_MS, TIMER_POLL_MS } from '../../limits/constants.js';
 import { safeErr } from '../../logging/logger.js';
 import type { Cancel, Scheduler } from '../../time/scheduler.js';
+import { StorageUnavailableError } from '../errors.js';
 import { parseMember } from './keys.js';
-import { CLAIM_DUE } from './scripts.js';
+import { CLAIM_DUE, RELEASE_CLAIM } from './scripts.js';
 import type { CommitPlan, PlanGroups, RedisContext, RedisWorkSource } from './unit-of-work.js';
 
 /**
@@ -17,6 +19,24 @@ import type { CommitPlan, PlanGroups, RedisContext, RedisWorkSource } from './un
  * CLAIM_DUE call at most. A full batch of either runs the poll again.
  */
 const CLAIM_BATCH = 64;
+
+/**
+ * Claims whose reply was lost, remembered for their release (ADR 0030): at
+ * most this many, the oldest dropped first (it then waits for its lease).
+ */
+const UNANSWERED_CAP = 16;
+
+/** Members one RELEASE_CLAIM call looks at (#151 security L2), well above a batch. */
+const RELEASE_SCAN = 4 * CLAIM_BATCH;
+
+/** A claim whose reply never came: its token and the lease end it sent. */
+interface Unanswered {
+  readonly token: string;
+  readonly leaseEnd: number;
+}
+
+/** The hash field holding the token of the claim that leased a timer (ADR 0030). */
+const claimField = (kind: TimerKind): string => `claim:${kind}`;
 
 type Fire = TimerFire;
 
@@ -54,6 +74,14 @@ function parseTimer(raw: unknown): { data: TimerData | undefined } | undefined {
  * lease (Lua) and fires them; the handler's commit removes the timer unless
  * it was armed again. A timer whose handler failed runs again after the
  * lease. Each poll also drops members of groups that are gone (F13).
+ *
+ * A claim whose reply was lost (a command timeout: the connection is
+ * dropped, so the reply is never delivered and nothing of it was fired) is
+ * remembered with its token, and the next poll with the link connected
+ * moves its leases back to their due times before it claims (#151 ADR
+ * 0030), so those timers fire about one poll after the link is back
+ * instead of after the lease. If the link never answers again within the
+ * lease, the lease applies (ADR 0013).
  */
 export class RedisTimerBackend implements TimerBackend {
   private fire: Fire | undefined;
@@ -62,6 +90,8 @@ export class RedisTimerBackend implements TimerBackend {
   private polling: Promise<void> | undefined;
   private again = false;
   private stopped = false;
+  /** Claims whose reply was lost, oldest first (ADR 0030); only `pollLoop` uses it. */
+  private readonly unanswered: Unanswered[] = [];
 
   constructor(
     private readonly ctx: RedisContext,
@@ -97,6 +127,8 @@ export class RedisTimerBackend implements TimerBackend {
         return;
       }
       plan.hset(keys.timers(namespace, groupId), kind, value);
+      // A token of an earlier claim of this kind is stale now (ADR 0030, security L1).
+      plan.hdel(keys.timers(namespace, groupId), claimField(kind));
       plan.keep(keys.timers(namespace, groupId), end);
       plan.zadd(keys.due(), at, keys.dueMember(namespace, groupId, kind));
       plan.extend(keys.due(), end);
@@ -107,6 +139,7 @@ export class RedisTimerBackend implements TimerBackend {
     const { keys } = this.ctx;
     this.write((plan) => {
       plan.hdel(keys.timers(namespace, groupId), kind);
+      plan.hdel(keys.timers(namespace, groupId), claimField(kind));
       plan.zrem(keys.due(), keys.dueMember(namespace, groupId, kind));
     });
   }
@@ -189,6 +222,7 @@ export class RedisTimerBackend implements TimerBackend {
       this.again = false;
       if (this.stopped && this.interval === undefined && this.fire === undefined) return;
       if (this.ctx.link.state !== 'connected') return;
+      if (!(await this.releaseUnanswered())) return;
       let result: { claimed: number; freed: number };
       try {
         result = await this.claimDue();
@@ -204,6 +238,61 @@ export class RedisTimerBackend implements TimerBackend {
   }
 
   /**
+   * Moves the leases of claims whose reply was lost back to their due times
+   * (ADR 0030), before this poll claims. An entry whose lease already ended
+   * is dropped without a call (the lease made it due again). Returns false
+   * when the link is down: the entry is kept, `timer_poll_failed` is logged
+   * and the poll stops (the release is idempotent, the next poll retries).
+   * Any other error drops the entry, so that claim waits for its lease and
+   * this poll still claims (#151 security S1).
+   */
+  private async releaseUnanswered(): Promise<boolean> {
+    if (this.unanswered.length === 0) return true;
+    const { keys } = this.ctx;
+    const now = this.ctx.now();
+    let moved = 0;
+    for (const entry of [...this.unanswered]) {
+      if (entry.leaseEnd > now) {
+        try {
+          const reply = await this.ctx.link.script(
+            RELEASE_CLAIM,
+            [keys.due()],
+            [`${keys.base}:t:`, String(entry.leaseEnd), entry.token, String(RELEASE_SCAN)],
+          );
+          const count = Number(reply);
+          if (Number.isSafeInteger(count) && count > 0) moved += count;
+        } catch (err) {
+          if (err instanceof StorageUnavailableError) {
+            this.ctx.logger.warn(
+              { event: 'timer_poll_failed', err: safeErr(err) },
+              'timer poll failed',
+            );
+            return false;
+          }
+          this.ctx.logger.warn(
+            { event: 'timer_release_failed', err: safeErr(err) },
+            'timer claim release failed',
+          );
+        }
+      }
+      this.unanswered.splice(this.unanswered.indexOf(entry), 1);
+    }
+    if (moved > 0) {
+      this.ctx.logger.debug(
+        { event: 'timer_claim_released', count: moved },
+        'timer claim released',
+      );
+    }
+    return true;
+  }
+
+  /** Remembers a claim whose reply was lost (ADR 0030), the oldest dropped beyond the cap. */
+  private rememberUnanswered(entry: Unanswered): void {
+    this.unanswered.push(entry);
+    if (this.unanswered.length > UNANSWERED_CAP) this.unanswered.shift();
+  }
+
+  /**
    * Claims due timers with a lease and fires each. Returns how many were
    * claimed, and how many expired live-group members the call freed.
    */
@@ -211,11 +300,28 @@ export class RedisTimerBackend implements TimerBackend {
     const { keys } = this.ctx;
     const now = this.ctx.now();
     const leaseEnd = now + this.leaseMs;
-    const reply = await this.ctx.link.script(
-      CLAIM_DUE,
-      [keys.due(), keys.live()],
-      [`${keys.base}:t:`, String(now), String(leaseEnd), String(CLAIM_BATCH), `${keys.base}:lg:`],
-    );
+    // Marks this call's leases as its own (ADR 0030); uniqueness only, not a secret.
+    const token = randomBytes(6).toString('base64url');
+    let reply: unknown;
+    try {
+      reply = await this.ctx.link.script(
+        CLAIM_DUE,
+        [keys.due(), keys.live()],
+        [
+          `${keys.base}:t:`,
+          String(now),
+          String(leaseEnd),
+          String(CLAIM_BATCH),
+          `${keys.base}:lg:`,
+          token,
+        ],
+      );
+    } catch (err) {
+      // The reply, and so the claim, is unknown; none of it was fired.
+      // Only this call is remembered, nothing after a reply (#151 RC1).
+      this.rememberUnanswered({ token, leaseEnd });
+      throw err;
+    }
     const items = Array.isArray(reply) ? (reply as unknown[]) : [];
     // `{freed, member, timerJson, ...}`: anything else (a script text
     // mismatch) would shift every pair, so nothing of it is used (#47 L2).
@@ -231,7 +337,16 @@ export class RedisTimerBackend implements TimerBackend {
       if (parsed?.kind === undefined || timer === undefined) {
         // Invalid timer data: drop the timer, keep the group (C1).
         this.ctx.logger.error({ event: 'store_document_invalid' }, 'stored timer is invalid');
-        await this.ctx.link.send(['ZREM', keys.due(), member]);
+        try {
+          await this.ctx.link.send(['ZREM', keys.due(), member]);
+        } catch (err) {
+          // The rest of the batch still fires (#151); this member is
+          // claimed and dropped again after its lease.
+          this.ctx.logger.warn(
+            { event: 'timer_drop_failed', err: safeErr(err) },
+            'invalid timer drop failed',
+          );
+        }
         continue;
       }
       const { namespace, groupId, kind } = parsed;

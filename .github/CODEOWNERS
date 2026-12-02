@@ -1,0 +1,9 @@
+# Changes to the CI workflow and to the tests that guard it need the
+# owner's review (#134). Takes effect only with "Require review from
+# Code Owners" on in branch protection, a manual setting (see
+# docs/conventions.md). /.github/ covers the workflows and this file.
+/.github/                                         @MosheRW
+/apps/sync-server/test/helpers/workflow-policy.ts @MosheRW
+/apps/sync-server/test/workflow-policy.test.ts    @MosheRW
+/apps/sync-server/test/repo-hygiene.test.ts       @MosheRW
+/apps/sync-server/vitest.config.*                 @MosheRW

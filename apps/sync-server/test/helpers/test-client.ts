@@ -143,6 +143,11 @@ export class TestClient {
     }
   }
 
+  /** ` (<code> <reason>)` once the socket closed, `''` before. */
+  get closeReason(): string {
+    return this.closeInfo;
+  }
+
   /** Number of buffered, unread messages. */
   get pending(): number {
     return this.queue.length;

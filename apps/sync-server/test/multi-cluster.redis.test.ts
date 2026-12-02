@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { type TestCluster, FAST_TIMINGS, startCluster } from './helpers/cluster.js';
+import { type TestCluster, STALL_TOLERANT, startCluster } from './helpers/cluster.js';
 import { type TestGroup, codesOf } from './helpers/groups.js';
 import { ManualScheduler } from './helpers/manual-scheduler.js';
 import { TEST_REDIS_URL, describeRedis, inspector } from './helpers/redis.js';
@@ -14,25 +14,60 @@ const GRACE = 31_000;
 const ROUNDS = 20;
 /** Instance metadata that survives a loss of the group data (as in multi-parking). */
 const KEEP = [':inst:', ':insts', ':ig:', ':seq', ':lock:'];
+/**
+ * Every wait of an AC18 take-back round, and create-if-absent's
+ * `group.created` reply: one step can take the lease wait (3 s) plus a
+ * commit (up to the 2 s command timeout), with margin (#110).
+ */
+const RACE_WAIT_MS = 8_000;
+
+/** Server events behind a designed close or a lost timer claim under a stall (#110). */
+const STALL_EVENTS = [
+  'instance_fenced',
+  'fence_closed',
+  'storage_unavailable_closed',
+  'storage_busy_closed',
+  'timer_poll_failed',
+  'timer_error',
+];
+
+/** `STALL_EVENTS` this instance logged after log line `from`: names and counts only. */
+function stallEvents(ts: TestServer, from: number): string {
+  const counts = new Map<string, number>();
+  for (const line of ts.logs.lines.slice(from)) {
+    const event = (JSON.parse(line) as { event?: unknown }).event;
+    if (typeof event === 'string' && STALL_EVENTS.includes(event)) {
+      counts.set(event, (counts.get(event) ?? 0) + 1);
+    }
+  }
+  return counts.size === 0
+    ? 'none'
+    : [...counts].map(([event, count]) => `${event} x${count}`).join(', ');
+}
 
 /**
- * Timings for the 20-round take-back race (#103): a load stall of up to ~2 s
- * must not close the sessions. Production command timeout (2 s); real-time
- * windows 3x FAST_TIMINGS, same ratios. The race runs on the manual clock.
+ * `waitUntil(condition, RACE_WAIT_MS, step)` that fails as soon as one of
+ * `clients` is closed, with its close code, instead of after the full wait:
+ * a close makes the step impossible (#110).
  */
-const STALL_TOLERANT = {
-  commandTimeoutMs: 2_000,
-  redisTimings: {
-    ...FAST_TIMINGS,
-    livenessMs: 4_500,
-    heartbeatMs: 500,
-    selfFenceMs: 3_000,
-    leaseMs: 3_000,
-    renewMs: 900,
-    maxHoldMs: 9_000,
-    waitMs: 3_000,
-  },
-};
+async function untilOpen(
+  clients: TestClient[],
+  condition: () => boolean | Promise<boolean>,
+  step: string,
+): Promise<void> {
+  await waitUntil(
+    async () => {
+      if (await condition()) return true;
+      const closed = clients.find((c) => c.isClosed);
+      if (closed !== undefined) {
+        throw new Error(`socket closed${closed.closeReason} while waiting for ${step}`);
+      }
+      return false;
+    },
+    RACE_WAIT_MS,
+    step,
+  );
+}
 
 /** Grace timers this instance claimed (the `timer_claimed` debug log). */
 function graceClaims(ts: TestServer): number {
@@ -77,10 +112,11 @@ describeRedis(
       leaderOn: TestServer,
       membersOn: TestServer[],
       create: Record<string, unknown> = {},
+      waitMs = 2_000,
     ): Promise<TestGroup> {
       const leader = await leaderOn.connectReady();
       leader.send({ type: 'group.create', metadata: { contentId: 'c' }, ...create });
-      const created = await leader.next('group.created');
+      const created = await leader.next('group.created', waitMs);
       const join = codesOf(created.codes);
       const members: TestClient[] = [];
       const memberTokens: string[] = [];
@@ -88,7 +124,7 @@ describeRedis(
       for (const ts of membersOn) {
         const member = await ts.connectReady();
         member.send({ type: 'group.joinByCode', ...join });
-        const joined = await member.next('group.joined');
+        const joined = await member.next('group.joined', waitMs);
         members.push(member);
         memberTokens.push(joined.token);
         memberIds.push(joined.participantId);
@@ -116,7 +152,7 @@ describeRedis(
     }
 
     it('three instances start at once and serve one group together (AC6)', async () => {
-      cluster = await startCluster({ size: 0 });
+      cluster = await startCluster({ size: 0, ...STALL_TOLERANT });
       await Promise.all([cluster.add(), cluster.add(), cluster.add()]);
       const [a, b, c] = cluster.nodes;
       for (const node of cluster.nodes) {
@@ -138,6 +174,7 @@ describeRedis(
       cluster = await startCluster({
         apps: [{ namespace: 'app-a', apiKey: KEY_A, joinMethods: ['A', 'C', 'D'] }],
         codeRandom,
+        ...STALL_TOLERANT,
       });
       const [a, b] = cluster.nodes;
       const leader = await a!.ts.connectReady();
@@ -164,7 +201,7 @@ describeRedis(
       );
       for (const l of leaders)
         l.send({ type: 'group.create', metadata: {}, joinMethods: ['A', 'C'] });
-      const replies = await Promise.all(leaders.map((l) => l.next()));
+      const replies = await Promise.all(leaders.map((l) => l.next(undefined, 8_000)));
       const groups = replies.filter((r) => r.type === 'group.created');
       expect(groups.length).toBeGreaterThan(0);
       const holders = new Map<string, string>();
@@ -189,13 +226,14 @@ describeRedis(
     it('exactly one wins the last slot and the same leader token on two instances (AC18)', async () => {
       cluster = await startCluster({
         apps: [{ namespace: 'app-a', apiKey: KEY_A, maxGroupSize: 2 }],
+        ...STALL_TOLERANT,
       });
       const [a, b] = cluster.nodes;
       for (let round = 0; round < ROUNDS; round++) {
         const group = await groupAcross(a!.ts, []);
         const joiners = await Promise.all([a!.ts.connectReady(), b!.ts.connectReady()]);
         for (const j of joiners) j.send({ type: 'group.joinByCode', ...group.join });
-        const replies = await Promise.all(joiners.map((j) => j.next()));
+        const replies = await Promise.all(joiners.map((j) => j.next(undefined, 8_000)));
         expect(replies.filter((r) => r.type === 'group.joined')).toHaveLength(1);
         expect(replies.filter((r) => r.type === 'error' && r.code === 'GROUP_FULL')).toHaveLength(
           1,
@@ -204,11 +242,11 @@ describeRedis(
         group.leader.terminate();
         const resumers = await Promise.all([a!.ts.connectReady(), b!.ts.connectReady()]);
         for (const r of resumers) r.send({ type: 'group.resume', token: group.leaderToken });
-        await Promise.all(resumers.map((r) => r.next('group.resumed')));
-        await sleep(200);
-        const replaced = resumers.filter((r) =>
-          r.received.some((f) => f.type === 'group.ended' && f.reason === 'replaced'),
-        );
+        await Promise.all(resumers.map((r) => r.next('group.resumed', 8_000)));
+        const isReplaced = (r: (typeof resumers)[number]): boolean =>
+          r.received.some((f) => f.type === 'group.ended' && f.reason === 'replaced');
+        await waitUntil(() => resumers.some(isReplaced), 8_000, 'the replaced leader');
+        const replaced = resumers.filter(isReplaced);
         expect(replaced).toHaveLength(1);
         const stored = await doc(group.groupId);
         expect(stored?.record.leaderOnline).toBe(true);
@@ -217,7 +255,7 @@ describeRedis(
         ) as Registry;
         expect(Object.keys(reg.a)).toContain(group.leaderId);
       }
-    });
+    }, 120_000);
 
     it('a take-back on A racing a grace handoff fired on B leaves exactly one leader (AC18)', async () => {
       const scheduler = new ManualScheduler();
@@ -226,85 +264,107 @@ describeRedis(
       await cluster.converged();
       const [a, b] = cluster.nodes;
       for (let round = 0; round < ROUNDS; round++) {
-        // The leader on A drops; after the grace a member on B leads.
-        const group = await groupAcross(a!.ts, [b!.ts, b!.ts]);
-        group.leader.terminate();
-        await waitUntil(() =>
-          group.members.every((m) => m.received.some((f) => f.type === 'leader.offline')),
-        );
-        scheduler.advance(GRACE);
-        await waitUntil(() => group.members.some(leads), 5_000);
-        const first = group.members.findIndex(leads);
-        const other = group.members[1 - first]!;
-        const otherId = group.memberIds[1 - first]!;
-        // The displaced leader comes back on A as a member and is offered the lead.
-        const back = await a!.ts.connectReady();
-        back.send({ type: 'group.resume', token: group.leaderToken });
-        await waitUntil(() => back.received.some((f) => f.type === 'takeback.offered'), 5_000);
-        // The new leader on B drops: its grace timer is armed on B.
-        group.members[first]!.terminate();
-        await waitUntil(() => back.received.some((f) => f.type === 'leader.offline'), 5_000);
-        // B's wake-up for that grace end is set (after B's commit).
-        await waitUntil(
-          () => scheduler.nextAt !== undefined && scheduler.nextAt <= scheduler.now() + GRACE,
-          5_000,
-          'the grace wake-up',
-        );
-        // The race, in both orders: the take-back on A, the grace end on B
-        // (in odd rounds the take-back goes once the timer was claimed).
-        if (round % 2 === 0) {
-          back.send({ type: 'leader.takeBack', reqId: 't' });
+        const fromA = a!.ts.logs.lines.length;
+        const fromB = b!.ts.logs.lines.length;
+        try {
+          // The leader on A drops; after the grace a member on B leads.
+          const group = await groupAcross(a!.ts, [b!.ts, b!.ts], {}, RACE_WAIT_MS);
+          group.leader.terminate();
+          await untilOpen(
+            group.members,
+            () => group.members.every((m) => m.received.some((f) => f.type === 'leader.offline')),
+            'leader.offline on the members',
+          );
           scheduler.advance(GRACE);
-        } else {
-          // B's wake-up usually claims it; A's safety poll may be first.
-          const claims = () => graceClaims(a!.ts) + graceClaims(b!.ts);
-          const claimed = claims();
-          scheduler.advance(GRACE);
-          await waitUntil(() => claims() > claimed, 5_000, 'the grace claim');
-          back.send({ type: 'leader.takeBack', reqId: 't' });
+          await untilOpen(group.members, () => group.members.some(leads), 'a member leads');
+          const first = group.members.findIndex(leads);
+          const other = group.members[1 - first]!;
+          const otherId = group.memberIds[1 - first]!;
+          // The displaced leader comes back on A as a member and is offered the lead.
+          const back = await a!.ts.connectReady();
+          back.send({ type: 'group.resume', token: group.leaderToken });
+          await untilOpen(
+            [back],
+            () => back.received.some((f) => f.type === 'takeback.offered'),
+            'takeback.offered',
+          );
+          // The new leader on B drops: its grace timer is armed on B.
+          group.members[first]!.terminate();
+          await untilOpen(
+            [back],
+            () => back.received.some((f) => f.type === 'leader.offline'),
+            'leader.offline on back',
+          );
+          // B's wake-up for that grace end is set (after B's commit).
+          await untilOpen(
+            [back],
+            () => scheduler.nextAt !== undefined && scheduler.nextAt <= scheduler.now() + GRACE,
+            'the grace wake-up',
+          );
+          // The race, in both orders: the take-back on A, the grace end on B
+          // (in odd rounds the take-back goes once the timer was claimed).
+          if (round % 2 === 0) {
+            back.send({ type: 'leader.takeBack', reqId: 't' });
+            scheduler.advance(GRACE);
+          } else {
+            // B's wake-up usually claims it; A's safety poll may be first.
+            const claims = () => graceClaims(a!.ts) + graceClaims(b!.ts);
+            const claimed = claims();
+            scheduler.advance(GRACE);
+            await untilOpen([back], () => claims() > claimed, 'the grace claim');
+            back.send({ type: 'leader.takeBack', reqId: 't' });
+          }
+          // The take-back is answered: the lead, or an error.
+          await untilOpen(
+            [back],
+            () => back.received.some((f) => 'reqId' in f && f.reqId === 't'),
+            'take-back reply',
+          );
+          await untilOpen(
+            [back, other],
+            async () => {
+              const record = (await doc(group.groupId))?.record;
+              return record?.leaderOnline === true && [back, other].some(leads);
+            },
+            'a leader',
+          );
+          await sleep(200);
+          const leaders = [back, other].filter(leads);
+          expect(
+            leaders,
+            JSON.stringify([back, other].map((c) => c.received.map((f) => f.type))),
+          ).toHaveLength(1);
+          const record = (await doc(group.groupId))!.record;
+          expect(record.leaderId).toBe(leaders[0] === back ? group.leaderId : otherId);
+          // The take-back's reply matches who won.
+          const reply = back.received.find((f) => 'reqId' in f && f.reqId === 't')!;
+          expect(reply).toMatchObject(
+            leaders[0] === back
+              ? { type: 'leader.granted', reason: 'take_back' }
+              : { type: 'error', code: 'NOT_ALLOWED' },
+          );
+          back.terminate();
+          other.terminate();
+        } catch (err) {
+          // Say why the round failed: a stall beyond the tolerance closes
+          // sessions by design, and these events show it (#110).
+          if (err instanceof Error) {
+            err.message += ` [round ${round}; A: ${stallEvents(a!.ts, fromA)}; B: ${stallEvents(b!.ts, fromB)}]`;
+          }
+          throw err;
         }
-        // The take-back is answered: the lead, or an error.
-        await waitUntil(
-          () => back.received.some((f) => 'reqId' in f && f.reqId === 't'),
-          5_000,
-          'take-back reply',
-        );
-        await waitUntil(
-          async () => {
-            const record = (await doc(group.groupId))?.record;
-            return record?.leaderOnline === true && [back, other].some(leads);
-          },
-          5_000,
-          'a leader',
-        );
-        await sleep(200);
-        const leaders = [back, other].filter(leads);
-        expect(
-          leaders,
-          JSON.stringify([back, other].map((c) => c.received.map((f) => f.type))),
-        ).toHaveLength(1);
-        const record = (await doc(group.groupId))!.record;
-        expect(record.leaderId).toBe(leaders[0] === back ? group.leaderId : otherId);
-        // The take-back's reply matches who won.
-        const reply = back.received.find((f) => 'reqId' in f && f.reqId === 't')!;
-        expect(reply).toMatchObject(
-          leaders[0] === back
-            ? { type: 'leader.granted', reason: 'take_back' }
-            : { type: 'error', code: 'NOT_ALLOWED' },
-        );
-        back.terminate();
-        other.terminate();
       }
     }, 120_000);
 
     it('two recreations of one group on two instances give one group (AC18 create-if-absent)', async () => {
-      cluster = await startCluster();
+      // A load stall fenced both instances (503, 1001) on the default timings (#110).
+      cluster = await startCluster(STALL_TOLERANT);
       const [a, b] = cluster.nodes;
       const groups: Array<{ groupId: string; token: string; leaderId: string }> = [];
       for (let round = 0; round < ROUNDS; round++) {
         const leader = await a!.ts.connectReady();
         leader.send({ type: 'group.create', metadata: { contentId: 'c' } });
-        const created = await leader.next('group.created');
+        const created = await leader.next('group.created', RACE_WAIT_MS);
         groups.push({
           groupId: created.groupId,
           token: created.token,
@@ -355,9 +415,13 @@ describeRedis(
 
     it("a commit whose lease lapsed aborts; the other instance's write stands (AC18 fence)", async () => {
       let delayNext = false;
+      // The lease windows are the test; the command timeout, heartbeat,
+      // self-fence and liveness survive a stall, so the lapsed lease (not a
+      // commit timeout or a fence) is what aborts A's commit (#152).
       cluster = await startCluster({
+        ...STALL_TOLERANT,
         redisTimings: {
-          ...FAST_TIMINGS,
+          ...STALL_TOLERANT.redisTimings,
           leaseMs: 300,
           renewMs: 100,
           maxHoldMs: 150,
@@ -403,14 +467,8 @@ describeRedis(
         size: 3,
         scheduler,
         apps: [{ namespace: 'app-a', apiKey: KEY_A, maxSessionMinutes: 5 }],
-        redisTimings: {
-          ...FAST_TIMINGS,
-          timerLeaseMs: 10_000,
-          leaseMs: 300,
-          renewMs: 100,
-          maxHoldMs: 150,
-          waitMs: 3_000,
-        },
+        commandTimeoutMs: STALL_TOLERANT.commandTimeoutMs,
+        redisTimings: { ...STALL_TOLERANT.redisTimings, timerLeaseMs: 10_000, waitMs: 6_000 },
         perNode: (index) => ({
           beforeCommit: async () => {
             if (!stall) return;
@@ -495,6 +553,7 @@ describeRedis(
             approvalTimeoutSeconds: 60,
           },
         ],
+        commandTimeoutMs: STALL_TOLERANT.commandTimeoutMs,
       });
       const [a, b] = cluster.nodes;
       const leader = await a!.ts.connectReady();
@@ -598,8 +657,14 @@ describeRedis(
     it('an instance paused past its self-fence takes no lease and writes nothing as its old ID (C11)', async () => {
       let clock = 0;
       cluster = await startCluster({
-        perNode: (index) => (index === 0 ? { monotonic: () => clock } : {}),
-        redisTimings: { ...FAST_TIMINGS, heartbeatMs: 60_000 },
+        ...STALL_TOLERANT,
+        perNode: (index) =>
+          index === 0
+            ? {
+                monotonic: () => clock,
+                redisTimings: { ...STALL_TOLERANT.redisTimings, heartbeatMs: 60_000 },
+              }
+            : {},
       });
       const [a, b] = cluster.nodes;
       const group = await groupAcross(b!.ts, []);
@@ -615,9 +680,12 @@ describeRedis(
     });
 
     it('a session replaced elsewhere whose detach was lost acts as nobody (C14, F19)', async () => {
+      // Stall-tolerant command timeout and lease windows: the 500 ms timeout
+      // and 1 s lease wait closed A's resume with 1001 under load (#110).
       cluster = await startCluster({
+        ...STALL_TOLERANT,
         redisTimings: {
-          ...FAST_TIMINGS,
+          ...STALL_TOLERANT.redisTimings,
           heartbeatMs: 60_000,
           livenessMs: 120_000,
           selfFenceMs: 90_000,
