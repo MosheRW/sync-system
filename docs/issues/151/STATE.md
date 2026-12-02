@@ -1,6 +1,6 @@
 # State: #151 fix(sync-server): timer may fire up to 30 s late after a timed-out claim
 - Path: full (switched from fast by the architect: behaviour and stored timer hash change, ADR 0030; combined Gate 1/2)
-- Phase: validation
+- Phase: implementation
 - Branch: fix/151-timer-late-fire
 - PR: #162 (draft, base test/152-default-timing-load-flakes; linked into stack #161)
 - Plan approved by user: yes (2026-12-02, Gate 1/2): ADR 0030 = option 5
