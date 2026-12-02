@@ -12,6 +12,11 @@ export function pageFlags(page: Page, declared: readonly Flag[]): Flag[] {
   return declared.filter((flag) => used.has(flag.id));
 }
 
+/** Line breaks collapsed to spaces, as `PlainText` `singleLine` shows them. */
+function singleLine(text: string): string {
+  return text.replace(/\s*[\r\n]+\s*/g, ' ');
+}
+
 /** Fills the one `{name}` placeholder of `text` with a React node (labels stay isolated). */
 function fill(text: string, name: string, node: ReactNode): ReactNode {
   const parts = text.split(`{${name}}`);
@@ -80,7 +85,13 @@ export function AllHiddenNotice({
       <p className={styles.noticeBody}>{fill(t.allHiddenBody, 'labels', labels)}</p>
       {inGroup ? <p className={styles.noticeBody}>{t.allHiddenGroup}</p> : null}
       {flags.length === 1 && only !== undefined ? (
-        <button type="button" className={styles.noticeAction} onClick={() => onShow(only.id)}>
+        <button
+          type="button"
+          className={styles.noticeAction}
+          // One plain name: browsers pad the isolated label with spaces otherwise.
+          aria-label={i18n.format(t.allHiddenShowOne, { label: singleLine(only.label) })}
+          onClick={() => onShow(only.id)}
+        >
           {fill(t.allHiddenShowOne, 'label', label(only))}
         </button>
       ) : (
