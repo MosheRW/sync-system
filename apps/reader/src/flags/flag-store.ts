@@ -18,10 +18,10 @@ export function flagKey(contentId: string): string {
 }
 
 /**
- * Longest stored value read at all: 32 IDs of 32 characters, quoted and
- * comma-separated, plus the envelope, with room to spare.
+ * Longest stored value parsed at all (security C10: 4 KiB). A valid value is
+ * at most about 1.2 KiB: 32 IDs of 32 characters, quoted, plus the envelope.
  */
-const MAX_STORED_LENGTH = 2048;
+export const MAX_STORED_LENGTH = 4096;
 
 const storedSchema = z.strictObject({
   v: z.literal(1),

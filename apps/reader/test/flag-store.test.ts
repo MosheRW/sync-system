@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { ContentDocument } from '../src/content/schema.js';
-import { createFlagStore, flagKey } from '../src/flags/flag-store.js';
+import { MAX_STORED_LENGTH, createFlagStore, flagKey } from '../src/flags/flag-store.js';
 import { declaredFlags, useFlags } from '../src/flags/use-flags.js';
 import {
   type StorageLike,
@@ -101,6 +101,19 @@ describe('createFlagStore (ADR 0027, #123 AC15)', () => {
   ])('deletes an invalid stored value: %s', (_name, raw) => {
     const memory = new MemoryStorage();
     memory.setItem(KEY, raw);
+    expect(createFlagStore(memory).read('acme/book', DECLARED)).toEqual([]);
+    expect(memory.getItem(KEY)).toBeNull();
+  });
+
+  it('deletes a value over 4 KiB without parsing it, and reads one at the cap', () => {
+    const memory = new MemoryStorage();
+    const value = (length: number) => {
+      const base = '{"v":1,"on":["morning"]}';
+      return base.slice(0, -1) + ' '.repeat(length - base.length) + '}';
+    };
+    memory.setItem(KEY, value(MAX_STORED_LENGTH));
+    expect(createFlagStore(memory).read('acme/book', DECLARED)).toEqual(['morning']);
+    memory.setItem(KEY, value(MAX_STORED_LENGTH + 1));
     expect(createFlagStore(memory).read('acme/book', DECLARED)).toEqual([]);
     expect(memory.getItem(KEY)).toBeNull();
   });
