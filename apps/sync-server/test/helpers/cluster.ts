@@ -26,12 +26,16 @@ export const FAST_TIMINGS: Partial<ClusterTimings> = {
 
 /**
  * Timings that survive a load stall of up to ~2 s without closing the
- * sessions (#103, #112, #110, #150). Production command timeout (2 s); real-time
- * windows 3x FAST_TIMINGS, same ratios. For the tests that do not assert on
- * the short windows themselves: multi-cluster AC6, AC16, AC18 take-back and
- * last slot, AC18 create-if-absent, AC19, C11, C14 (AC24 takes only the
- * command timeout); multi-timers; multi-parking; all of multi-delivery
- * (C15 since #110, the rest since #150).
+ * sessions (#103, #112, #110, #150, #152). Production command timeout (2 s);
+ * real-time windows 3x FAST_TIMINGS, same ratios. For the tests that do not
+ * assert on the short windows themselves: multi-cluster AC6, AC16, AC18
+ * take-back and last slot, AC18 create-if-absent, AC19, C11, C14 (AC24 takes
+ * only the command timeout); multi-timers; multi-parking; all of
+ * multi-delivery (C15 since #110, the rest since #150); all of
+ * multi-approvals; multi-sweep clean stop, AC21 and C12 (#152). With their
+ * own asserted windows on top (#152): multi-cluster AC18 fence (lease),
+ * multi-sweep C13 (liveness, self-fence). Only the command timeout:
+ * door-budget's failure describe and outage (#152).
  */
 export const STALL_TOLERANT = {
   commandTimeoutMs: 2_000,
