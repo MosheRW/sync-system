@@ -298,21 +298,16 @@ two ADRs, a new schema version and ~25 files.
 
 `apps/reader/content/samples/verses-he.json`, `contentId
 "samples/verses-he"`, `schemaVersion: 2`, `lang: "he"`, `dir: "rtl"`. Text:
-public domain only (Hebrew Bible, traditional Hanukkah blessings and *Maoz
-Tzur*, KJV Psalm 23 for English). Flags: `first-night` ("לילה ראשון"),
-`friday` ("ערב שבת"). Pages:
-
-1. Hanukkah lighting: instruction "לפני ההדלקה מברכים:", two blessings as
-   verses, the *Shehecheyanu* verse with `when: "first-night"`, an
-   instruction with `when: "friday"`, a page-level `quoteMarks: true`.
-2. Psalm 30 (or 23) with Hebrew letter labels (`א`, `ב`, ...), two-part
-   verses, `justify: true` at page level, one verse with `justify: false`.
-3. *Maoz Tzur* stanza without labels, `firstWordEmphasis: true`.
-4. Mixed: an LTR KJV verse with label `"1"` and parts, part A ending in
-   `?`; a digits-only label on an RTL verse; an LTR instruction.
-5. A page whose blocks all have `when: "first-night"` (all-hidden notice,
-   one flag), and page 6 with blocks under both flags (notice with "Choose
-   what to show").
+public-domain Psalms only (Hebrew Psalms 23, 121 and 136; KJV Psalm 23 for
+English). Flags: `morning` ("בוקר"), `evening` ("ערב"). Gate 2 (user) set
+this content; see STATE.md "Deviations from plan". The pages keep every
+feature first planned: instructions and verses shown only under a flag, a
+page-level `quoteMarks: true`, Hebrew letter labels, two-part verses (Psalm
+136 with its refrain; Psalm 121:1-2 as question and answer, part A ending in
+`?`), `justify` at page and block level, `firstWordEmphasis: true`, a mixed
+page with an LTR KJV verse and a digits-only label on an RTL verse, a page
+whose blocks all sit under one flag (all-hidden notice) and a page with
+blocks under both flags (notice with "Choose what to show").
 
 ## 10. Test plan
 
