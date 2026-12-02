@@ -1,12 +1,12 @@
 # State: #152 test(sync-server): remaining default-timing redis tests flaky at CPU saturation (follow-up to #110)
 - Path: fast
-- Phase: validation
+- Phase: validation (QA round 1: PASS)
 - Branch: test/152-default-timing-load-flakes
 - PR: #160 (ready for review, base test/150-multi-delivery-load-flakes)
 - Plan approved by user: yes (2026-12-02, Gate 2): Q1-Q4 = A
 - Security-sensitive: no
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
 - Stacked on #150 / PR #158 (branch test/150-multi-delivery-load-flakes); merge bottom-up
 - Part of stack #161.
 ## Model log
@@ -14,6 +14,7 @@
 - architect plan: opus (default) → DONE (4 Gate 2 questions, recommendations in architecture.md)
 - engineer implement: opus (architect Implementer model) → BLOCKED (classification bar: AC18 fence failure outside the classes; AC19 3 allowed-class failures > 2)
 - engineer implement (resumed after Q5/Q6): opus (architect Implementer model) → DONE
+- qa review r1: opus (NEXT_MODEL) → PASS
 ## Architect evidence (2026-12-02)
 - Quiet gate, marker and foreign-process watcher on every run; no run discarded; diagnostics uncommitted and reverted, scratch test deleted. Details in architecture.md.
 - Base quiet N=5 (CPU 7/8/9/14/6 %): six files 52/52 every run. Base stress N=3 (CPU 7/6/6 %): 23 fg failures in the six files; listed tests failed: C8 x2, Q-B5 x1, AC26 x2, C13 x3 (expect: leaderOnline, A stall probe + resync), AC18 fence x1, approvals AC24 x1 (start-up), door-code pause x2 (already STALL_TOLERANT, >2 s stall).
@@ -32,6 +33,12 @@
 - `pnpm lint`, `pnpm typecheck`, `pnpm build`: pass.
 - After Q5/Q6 = A: classification bar met (iteration 1: AC19 counts as one episode; AC18 fence's failure shows B's `group_lease_lost` and `storage_unavailable_closed:group.leave`, the allowed type).
 - Full `pnpm test` (quiet gate, CPU 10 %, `SYNC_TEST_REDIS_URL` set): protocol 215/215, sync-server 2530 passed + 4 skipped (pre-existing), client 581/581, react 227/227, reader 1101/1101, release scripts pass; exit 0. The watcher flagged only this run's own `pnpm test` / `pnpm -r test` processes (their command lines carry no worktree path); no other session's checks, so the run was kept.
+## QA verdict (round 1, 2026-12-02): PASS
+- Checks: lint, typecheck and build pass. Full `pnpm test` (CPU 9 % before) exits 0.
+- Quiet gate, marker and watcher on every run. Discarded runs: none. Failure dump applied for the count and classification bars only, then reverted.
+- Quiet bar N = 10: 52/52 in 10/10. Count bar N = 5: every S test 5/5. Classification bar N = 5: no failure in any slot, in all 5 iterations.
+- Out of S, record only (count it. 4, bg): lease-lock "renews while held" and multi-cluster AC25 (1001, stall episode).
+- Acceptance criteria 12/12 met. No findings. All 10 commits carry no co-author trailers, per the session instruction; the review comment has the attribution table.
 ## Gate 2 decisions (2026-12-02)
 - Q1 = A: outage C4 and multi-approvals AC20 come in via the file-level changes; redis-storage-contracts LiveGroups and redis-stored-values record only.
 - Q2 = A: no per-test overrides beyond STALL_TOLERANT, no wider asserted windows (AC18 fence, outage); a failure outside the classification bar is BLOCKED with diagnostics.
