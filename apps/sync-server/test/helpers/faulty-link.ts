@@ -22,13 +22,18 @@ export interface ScriptCall {
  * A link that loses or fails chosen script calls (#151 ADR 0030). A "lost
  * reply" runs the script in Redis and then throws StorageUnavailableError,
  * like a command timeout whose connection was dropped. Every script call is
- * recorded. `send` and the state are the inner link's.
+ * recorded. The state is the inner link's.
  */
 export function faultyLink(inner: RedisLink) {
   const faults: Fault[] = [];
+  const sendFaults: Array<{ command: string; err: Error }> = [];
   const calls: ScriptCall[] = [];
   const link: RedisLink = {
-    send: (args) => inner.send(args),
+    send(args) {
+      const i = sendFaults.findIndex((f) => f.command === args[0]);
+      if (i < 0) return inner.send(args);
+      return Promise.reject(sendFaults.splice(i, 1)[0]!.err);
+    },
     async script(script, keys, args) {
       calls.push({ script, keys: [...keys], args: [...args] });
       const i = faults.findIndex((f) => f.script === script);
@@ -60,6 +65,10 @@ export function faultyLink(inner: RedisLink) {
     /** The next call of `script` answers normally, after `after` ran. */
     after(script: LuaScript, after: () => Promise<void>): void {
       faults.push({ script, run: true, after });
+    },
+    /** The next `send` of `command` (e.g. `ZREM`) fails with `err` without running. */
+    failSend(command: string, err: Error = new StorageUnavailableError()): void {
+      sendFaults.push({ command, err });
     },
     /** How many times `script` was called. */
     count: (script: LuaScript): number => calls.filter((c) => c.script === script).length,

@@ -337,7 +337,16 @@ export class RedisTimerBackend implements TimerBackend {
       if (parsed?.kind === undefined || timer === undefined) {
         // Invalid timer data: drop the timer, keep the group (C1).
         this.ctx.logger.error({ event: 'store_document_invalid' }, 'stored timer is invalid');
-        await this.ctx.link.send(['ZREM', keys.due(), member]);
+        try {
+          await this.ctx.link.send(['ZREM', keys.due(), member]);
+        } catch (err) {
+          // The rest of the batch still fires (#151); this member is
+          // claimed and dropped again after its lease.
+          this.ctx.logger.warn(
+            { event: 'timer_drop_failed', err: safeErr(err) },
+            'invalid timer drop failed',
+          );
+        }
         continue;
       }
       const { namespace, groupId, kind } = parsed;

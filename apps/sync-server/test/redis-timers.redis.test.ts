@@ -683,5 +683,82 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
       }
       await inspect.flush(s.prefix);
     });
+
+    it('fires the rest of a claimed batch when an invalid timer cannot be dropped', async () => {
+      const faulty = faultyLink(link);
+      const capture = new LogCapture();
+      const logger = createLogger({ level: 'warn', destination: capture });
+      const s = await setup(logger, { link: faulty.link });
+      const hash = `${s.prefix}:v1:t:app-a:${G}`;
+      const fired: string[] = [];
+      s.timers.on('grace', (_ns, _id, _data, claim) => {
+        fired.push(`grace@${s.scheduler.now() - NOW}`);
+        void s.inTask(() => claim?.());
+      });
+      s.timers.on('frozenEnd', () => fired.push('frozenEnd'));
+      await s.inTask(() => {
+        s.timers.arm('app-a', G, 'grace', NOW + 10, { term: 1, at: NOW + 10 });
+        s.timers.arm('app-a', G, 'frozenEnd', NOW + 10);
+      });
+      // frozenEnd comes first in the claimed batch; its data is invalid and its drop fails.
+      await inspect.client.hSet(hash, 'frozenEnd', '{"at":"NaN"}');
+      faulty.failSend('ZREM');
+      s.scheduler.time = NOW + 10;
+      await s.backend.runDue();
+      expect(fired).toEqual(['grace@10']);
+      expect(capture.events()).toEqual(['store_document_invalid', 'timer_drop_failed']);
+      // A reply was received: nothing to release, and nothing fires again.
+      await s.settle();
+      expect(faulty.count(RELEASE_CLAIM)).toBe(0);
+      s.scheduler.time = LEASE_END + 1000;
+      await s.settle();
+      await s.settle();
+      expect(fired).toEqual(['grace@10']);
+      expect(await inspect.client.zCard(`${s.prefix}:v1:due`)).toBe(0);
+      expect(faulty.count(RELEASE_CLAIM)).toBe(0);
+      await inspect.flush(s.prefix);
+    });
+
+    it('records nothing when a handler throws after the claim reply (#151 RC1)', async () => {
+      const faulty = faultyLink(link);
+      const capture = new LogCapture();
+      const logger = createLogger({ level: 'warn', destination: capture });
+      const s = await setup(logger, { link: faulty.link });
+      const fired: string[] = [];
+      let throws = true;
+      s.timers.on('frozenEnd', (_ns, _id, _data, claim) => {
+        fired.push(`frozenEnd@${s.scheduler.now() - NOW}`);
+        if (throws) {
+          throws = false;
+          throw new Error('handler bug');
+        }
+        void s.inTask(() => claim?.());
+      });
+      s.timers.on('grace', (_ns, _id, _data, claim) => {
+        fired.push(`grace@${s.scheduler.now() - NOW}`);
+        void s.inTask(() => claim?.());
+      });
+      await s.inTask(() => {
+        s.timers.arm('app-a', G, 'grace', NOW + 10, { term: 1, at: NOW + 10 });
+        s.timers.arm('app-a', G, 'frozenEnd', NOW + 10);
+      });
+      s.scheduler.time = NOW + 10;
+      await s.backend.runDue();
+      expect(fired).toEqual(['frozenEnd@10']);
+      expect(capture.events()).toEqual(['timer_poll_failed']);
+      // Nothing is released: both stay leased until the lease end (ADR 0013).
+      await s.settle();
+      s.scheduler.time = LEASE_END - 1;
+      await s.settle();
+      expect(faulty.count(RELEASE_CLAIM)).toBe(0);
+      expect(fired).toEqual(['frozenEnd@10']);
+      s.scheduler.time = LEASE_END;
+      await s.settle();
+      s.scheduler.time = LEASE_END + 60_000;
+      await s.settle();
+      expect(fired).toEqual(['frozenEnd@10', 'frozenEnd@30010', 'grace@30010']);
+      expect(faulty.count(RELEASE_CLAIM)).toBe(0);
+      await inspect.flush(s.prefix);
+    });
   });
 });
