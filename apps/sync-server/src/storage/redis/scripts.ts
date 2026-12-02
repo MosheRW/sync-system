@@ -335,6 +335,44 @@ end
 return out
 `);
 
+/**
+ * Releases the leases of one timer claim whose reply was lost (#151 ADR
+ * 0030): every member whose score is still the claim's lease end **and**
+ * whose hash still holds the claim's token gets its stored due time back,
+ * and the token is deleted; nothing else is touched (another instance's
+ * claim in the same millisecond has its own token; a consumed, cleared or
+ * re-armed timer no longer matches). Only a valid stored `at` (an integer
+ * from 0 to 2^53) is restored; anything else is left to its lease, after
+ * which CLAIM_DUE drops it (security C1, #151 S2). Never raises on stored
+ * data. KEYS: due; ARGV: timer hash key base, lease end, token, how many
+ * members to look at. Returns how many members were moved back.
+ */
+export const RELEASE_CLAIM = new LuaScript(`
+local due = KEYS[1]
+local tp, leaseEnd, token, limit = ARGV[1], ARGV[2], ARGV[3], tonumber(ARGV[4])
+local moved = 0
+for _, m in ipairs(redis.call('ZRANGEBYSCORE', due, leaseEnd, leaseEnd, 'LIMIT', 0, limit)) do
+  local i = string.find(m, ':[^:]*$')
+  if i ~= nil then
+    local h, kind = tp .. string.sub(m, 1, i - 1), string.sub(m, i + 1)
+    if redis.call('HGET', h, 'claim:' .. kind) == token then
+      local raw = redis.call('HGET', h, kind)
+      local at = nil
+      if raw then
+        local ok, t = pcall(cjson.decode, raw)
+        if ok and type(t) == 'table' then at = t.at end
+      end
+      if type(at) == 'number' and at == math.floor(at) and at >= 0 and at <= 9007199254740992 then
+        redis.call('ZADD', due, 'XX', string.format('%.0f', at), m)
+        redis.call('HDEL', h, 'claim:' .. kind)
+        moved = moved + 1
+      end
+    end
+  end
+end
+return moved
+`);
+
 /** Redis time in ms, for the instance scripts (instance clocks never decide liveness). */
 const REDIS_NOW = `
 local time = redis.call('TIME')
