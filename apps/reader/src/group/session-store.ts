@@ -20,6 +20,10 @@ function browserSessionStorage(): StorageLike | null {
   return typeof sessionStorage === 'undefined' ? null : sessionStorage;
 }
 
+function browserLocalStorage(): StorageLike | null {
+  return typeof localStorage === 'undefined' ? null : localStorage;
+}
+
 /**
  * A guarded `sessionStorage` (same shape as the sync client's
  * `TokenStorage`), or `null` when it is missing or throws on access. For the
@@ -28,11 +32,33 @@ function browserSessionStorage(): StorageLike | null {
 export function safeSessionStorage(
   lookup: () => StorageLike | null = browserSessionStorage,
 ): StorageLike | null {
+  return safeStorage(lookup);
+}
+
+/**
+ * A guarded `localStorage`, or `null`. Used only for the flag choices
+ * (ADR 0027, `flags/flag-store.ts`); everything else stays per tab.
+ */
+export function safeLocalStorage(
+  lookup: () => StorageLike | null = browserLocalStorage,
+): StorageLike | null {
+  return safeStorage(lookup);
+}
+
+/**
+ * A guarded Web Storage, or `null` when `lookup` finds none or it throws on
+ * access (probed with `probeKey`). Every later call catches: a failed read
+ * is "nothing stored", a failed write or remove is ignored.
+ */
+export function safeStorage(
+  lookup: () => StorageLike | null,
+  probeKey = 'reader:v1:probe',
+): StorageLike | null {
   let storage: StorageLike | null;
   try {
     storage = lookup();
     // Some private modes expose the object but throw on use.
-    storage?.getItem('reader:v1:probe');
+    storage?.getItem(probeKey);
   } catch {
     return null;
   }
