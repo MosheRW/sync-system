@@ -590,6 +590,7 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
       '{"at":1e400}',
       '{"at":1.5}',
       '{"at":-5}',
+      '{"at":9007199254740992}',
       '{"at":9007199254740994}',
       '{"at":{}}',
       '{}',
@@ -765,6 +766,12 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
       // The throwing handler does not stop the batch: grace still fires.
       expect(fired).toEqual(['frozenEnd@10', 'grace@10']);
       expect(capture.events()).toEqual(['timer_fire_failed']);
+      // The line names the kind only: no handler message, group id or token.
+      const token = faulty.calls.find((c) => c.script === CLAIM_DUE)!.args[5]!;
+      expect(capture.find('timer_fire_failed')).toMatchObject({ kind: 'frozenEnd' });
+      expect(capture.text).not.toContain('handler bug');
+      expect(capture.text).not.toContain(G);
+      expect(capture.text).not.toContain(token);
       // The throwing timer is neither released nor acked: it stays leased
       // until the lease end (ADR 0013).
       await s.settle();
@@ -778,6 +785,7 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
       await s.settle();
       expect(fired).toEqual(['frozenEnd@10', 'grace@10', 'frozenEnd@30010']);
       expect(faulty.count(RELEASE_CLAIM)).toBe(0);
+      expect(await inspect.client.zCard(`${s.prefix}:v1:due`)).toBe(0);
       await inspect.flush(s.prefix);
     });
 

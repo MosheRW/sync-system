@@ -342,8 +342,9 @@ return out
  * and the token is deleted; nothing else is touched (another instance's
  * claim in the same millisecond has its own token; a consumed, cleared or
  * re-armed timer no longer matches). Only a valid stored `at` (an integer
- * from 0 to 2^53) is restored; anything else is left to its lease, after
- * which CLAIM_DUE drops it (security C1, #151 S2). Never raises on stored
+ * from 0 to 2^53 - 1, the range parseTimer accepts) is restored; anything
+ * else is left to its lease, after which CLAIM_DUE drops it (security C1,
+ * #151 S2). Never raises on stored
  * data. KEYS: due; ARGV: timer hash key base, lease end, token, how many
  * members to look at. Returns how many members were moved back.
  */
@@ -362,7 +363,7 @@ for _, m in ipairs(redis.call('ZRANGEBYSCORE', due, leaseEnd, leaseEnd, 'LIMIT',
         local ok, t = pcall(cjson.decode, raw)
         if ok and type(t) == 'table' then at = t.at end
       end
-      if type(at) == 'number' and at == math.floor(at) and at >= 0 and at <= 9007199254740992 then
+      if type(at) == 'number' and at == math.floor(at) and at >= 0 and at < 9007199254740992 then
         redis.call('ZADD', due, 'XX', string.format('%.0f', at), m)
         redis.call('HDEL', h, 'claim:' .. kind)
         moved = moved + 1
