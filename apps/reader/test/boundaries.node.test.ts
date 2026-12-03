@@ -140,3 +140,28 @@ describe('ESLint bans HTML sinks and boundary imports in the app (AC18, AC19, se
     60_000,
   );
 });
+
+describe('repeat counts stay in the group (#124 security C9)', () => {
+  const modules = [
+    'content/repeat.ts',
+    'repeat/counts.ts',
+    'repeat/view.ts',
+    'repeat/use-repeat-counts.ts',
+    'repeat/announce-throttle.ts',
+    'group/position.ts',
+    'group/use-group-repeat.ts',
+    'components/RepeatCounter.tsx',
+  ];
+  // Code only: comments may name these.
+  const code = (file: string) =>
+    readFileSync(join(srcDir, file), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(^|[^:])\/\/.*$/gm, '$1');
+
+  it.each(modules)('%s writes no storage, URL, history, log or metadata', (file) => {
+    const text = code(file);
+    expect(text).not.toMatch(
+      /localStorage|sessionStorage|indexedDB|document\.cookie|history\.|location\.|URLSearchParams|console\.|toGroupMetadata|dangerouslySetInnerHTML|innerHTML/,
+    );
+  });
+});

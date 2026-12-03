@@ -57,6 +57,7 @@ import styles from '../components/group/group.module.css';
 import { PlainText } from '../components/PlainText.js';
 import { ARTICLE_ID, ReadingScreen, type ReadingScreenProps } from '../components/ReadingScreen.js';
 import { compareContent } from '../content/compare.js';
+import { buildRepeatTable } from '../content/repeat.js';
 import type { ContentSource } from '../content/loader.js';
 import { parseLeaderMetadata, toGroupMetadata } from '../content/metadata.js';
 import { documentDir } from '../direction/effective.js';
@@ -74,6 +75,7 @@ import { useBannerSlot } from './use-banner-slot.js';
 import { useLeadershipFlow } from './use-leadership-flow.js';
 import type { LeaderError } from './leader-errors.js';
 import { usePreviewMode } from './use-preview-mode.js';
+import { useGroupRepeat } from './use-group-repeat.js';
 import { usePastedLinkNotice } from './pasted-link.js';
 import { countRoster } from './roster-view.js';
 import type { Messages } from '../i18n/en.js';
@@ -354,9 +356,26 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
     onJump: (index) => setJumpRequest((prev) => ({ index, id: (prev?.id ?? 0) + 1 })),
     onMode: (mode) => env.pointers.update({ mode }),
   });
+  // The leader's repeat counts, read by every leader send (#124): set below.
+  const repeatCounts = useRef<() => readonly number[] | null>(() => null);
+  const leaderCounts = useCallback(() => repeatCounts.current(), []);
   // The leader's preview (#25 architecture 7.3): routed by the core's live state.
-  const previewMode = usePreviewMode(doc.pages.length);
+  const previewMode = usePreviewMode(doc.pages.length, leaderCounts);
   const previewing = isLeader && previewMode.active;
+  // Repeat counters (#124 architecture 3.5): solo, leader or member view.
+  const repeatTable = useMemo(() => buildRepeatTable(doc), [doc]);
+  const repeat = useGroupRepeat({
+    table: repeatTable,
+    pageCount: doc.pages.length,
+    group,
+    position,
+    previewing,
+    ownIndex: () => ownIndex.current,
+    leaderActivity,
+    announce,
+    i18n,
+  });
+  repeatCounts.current = repeat.counts;
   const [previewError, setPreviewError] = useState<LeaderError | null>(null);
   const previewActive = previewMode.active;
   useEffect(() => {
@@ -454,11 +473,11 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
       // The leader's page is the group's (AC25); only real moves are sent
       // (#25 7.3); the client throttles (trailing send).
       if (position.canUpdate && groupIndexRef.current !== index) {
-        position.updatePosition(encodePosition(index, null));
+        position.updatePosition(encodePosition(index, leaderCounts()));
         leaderActivity();
       }
     },
-    [onPageChange, followed, position, previewMode, leaderActivity],
+    [onPageChange, followed, position, previewMode, leaderActivity, leaderCounts],
   );
 
   const startPreview = () => {
@@ -581,7 +600,12 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
   const submitCreate = (options: CreateGroupOptions) => {
     setFormError(null);
     void create
-      .run(toGroupMetadata(content.metadata), encodePosition(ownIndex.current, null), options)
+      // A counted book starts the group with the reader's own counts (#124 A2).
+      .run(
+        toGroupMetadata(content.metadata),
+        encodePosition(ownIndex.current, leaderCounts()),
+        options,
+      )
       .then((result) => {
         if (!result.ok) {
           setFormError(result.error);
@@ -1113,6 +1137,7 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
       <ReadingScreen
         {...props}
         inGroup={inGroup}
+        repeat={repeat.view}
         onPageChange={pageChanged}
         announce={announcement}
         announceAssertive={assertiveAnnouncement}
@@ -1211,6 +1236,19 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
           pending={landing.state.pending}
           onConfirm={landing.switchGroup}
           onCancel={landing.stay}
+        />
+      ) : null}
+      {repeat.resetRequest !== null ? (
+        <ConfirmDialog
+          title={t.repeatResetTitle}
+          body={t.repeatResetBody}
+          confirmLabel={t.repeatResetConfirm}
+          pendingLabel={t.repeatResetConfirm}
+          tone="primary"
+          pending={false}
+          onConfirm={repeat.confirmReset}
+          onCancel={repeat.cancelReset}
+          returnFocus={() => repeat.resetRequest?.badge ?? document.getElementById(ARTICLE_ID)}
         />
       ) : null}
       {confirm === 'rotate' && isLeader ? (

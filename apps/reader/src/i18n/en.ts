@@ -200,6 +200,8 @@ export const en = {
   errNetwork: "Can't reach the group service. Check your connection, then try again.",
   errBusy: 'The group service is busy. Try again in a minute.',
   errServer: 'Something went wrong on the group service. Try again.',
+  errTooLarge:
+    "This text's group data is too large for this group service. Ask the person who runs it.",
   errSetup: "Groups aren't set up correctly in this app. Ask the person who runs it.",
   switchGroupTitle: 'Leave your current group and join this one?',
   switchGroupBody: 'You can be in one group at a time.',
