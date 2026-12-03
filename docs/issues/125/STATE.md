@@ -2,7 +2,7 @@
 - Path: full
 - Phase: architecture
 - Branch: feat/125-verse-authoring-aid
-- PR: none
+- PR: #168 (draft, base feat/124-repeat-counter)
 - Plan approved by user: no
 - Security-sensitive: no
 - Review rounds: 0
