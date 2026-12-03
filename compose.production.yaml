@@ -1,0 +1,234 @@
+# Production stack (#174): nginx with Let's Encrypt in front of the sync
+# server and the reader, on one domain (https://<domain>/ is the reader,
+# wss://<domain>/ws the sync server). Published images pinned by digest;
+# nothing is built. One sync server instance with the in-memory store:
+# SINGLE INSTANCE, NOT HIGHLY AVAILABLE; a restart ends every group.
+# The full guide is docs/production.md.
+#
+# Every command takes the env file (outside the clone, mode 600, see
+# deploy/production/production.env.example):
+#
+#   dc="docker compose --env-file /etc/sync-system/production.env -f compose.production.yaml"
+#
+# First run, in two steps (ADR 0033):
+#   1. $dc run --rm --service-ports certbot-bootstrap   # host port 80 free and reachable
+#   2. $dc up -d
+# After that, `$dc up -d` starts or updates the stack; certificates renew on
+# their own. Never set COMPOSE_PROFILES=bootstrap: the bootstrap is a one-off.
+#
+# The dev compose files (compose.yaml, compose.redis.yaml, compose.multi.yaml)
+# must never be exposed to the internet.
+
+name: sync-system-production
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '3'
+
+x-certbot: &certbot
+  image: certbot/certbot:v5.10.0@sha256:c5698da859429ccee0fcc299a8000368198222d1f9e789ab6e388b491e8ce06d
+  # Root inside the container, group 101 (nginx), so the deploy hook's copies
+  # are root:101 0440 and nginx can read them with no extra capability.
+  user: '0:101'
+  entrypoint: ['/bin/sh', '/opt/sync-system/certbot.sh']
+  environment:
+    SYNC_DOMAIN: ${SYNC_DOMAIN:?set SYNC_DOMAIN to the public domain name, e.g. sync.example.org, see docs/production.md}
+    ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL to the email for your Let's Encrypt account, see docs/production.md}
+    ACME_AGREE_TOS: ${ACME_AGREE_TOS:?set ACME_AGREE_TOS=yes to accept the Let's Encrypt Subscriber Agreement, see docs/production.md}
+    ACME_STAGING: ${ACME_STAGING:-0}
+  read_only: true
+  tmpfs:
+    - /tmp
+    - /var/lib/letsencrypt
+    - /var/log/letsencrypt
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  mem_limit: 256m
+  pids_limit: 64
+  logging: *logging
+
+services:
+  nginx:
+    # nginx 1.30 (stable), unprivileged (uid 101, ports 8080 and 8443).
+    image: nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+    entrypoint: ['/bin/sh', '/opt/sync-system/start.sh']
+    ports:
+      # IPv4 only (Gate 1): the explicit 0.0.0.0 stops Docker binding [::].
+      - '0.0.0.0:80:8080'
+      - '0.0.0.0:443:8443'
+    environment:
+      SYNC_DOMAIN: ${SYNC_DOMAIN:?set SYNC_DOMAIN to the public domain name, e.g. sync.example.org, see docs/production.md}
+      # Per-IP limits; start.sh validates them before nginx renders its config.
+      NGINX_WS_CONN_PER_IP: ${NGINX_WS_CONN_PER_IP:-50}
+      NGINX_WS_RATE: ${NGINX_WS_RATE:-60r/m}
+      NGINX_WS_BURST: ${NGINX_WS_BURST:-50}
+      NGINX_HTTP_CONN_PER_IP: ${NGINX_HTTP_CONN_PER_IP:-50}
+      NGINX_HTTP_RATE: ${NGINX_HTTP_RATE:-20r/s}
+      NGINX_HTTP_BURST: ${NGINX_HTTP_BURST:-200}
+    volumes:
+      - ./deploy/production/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./deploy/production/nginx/templates:/etc/nginx/templates:ro
+      - ./deploy/production/nginx/start.sh:/opt/sync-system/start.sh:ro
+      - ./deploy/production/nginx/tls-watch.sh:/opt/sync-system/tls-watch.sh:ro
+      - nginx-certs:/etc/nginx/certs:ro
+      - acme-webroot:/var/www/certbot:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /etc/nginx/rendered:uid=101,gid=101,mode=0700
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # nginx answers on its private health port and the certificate watcher
+      # runs. Without a certificate nginx is not started, so this fails and
+      # the container shows as unhealthy (see `logs nginx`).
+      test:
+        - CMD-SHELL
+        - "wget -q -O /dev/null http://127.0.0.1:8081/ && pgrep -f 'tls-watc[h].sh' >/dev/null"
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      sync-server:
+        condition: service_healthy
+      reader:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 128m
+    pids_limit: 256
+    logging: *logging
+
+  certbot:
+    <<: *certbot
+    command: ['loop']
+    volumes:
+      - ./deploy/production/certbot:/opt/sync-system:ro
+      - letsencrypt:/etc/letsencrypt
+      - acme-webroot:/var/www/certbot
+      - nginx-certs:/nginx-certs
+    healthcheck:
+      test: ['CMD', 'pgrep', '-f', 'certbot.sh loop']
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      nginx:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # One-off first certificate (ADR 0033). Never started by `up`; run it with
+  # `run --rm --service-ports certbot-bootstrap` while nginx is stopped.
+  # Without --service-ports it publishes nothing and only re-copies an
+  # existing certificate.
+  certbot-bootstrap:
+    <<: *certbot
+    profiles: [bootstrap]
+    command: ['bootstrap']
+    ports:
+      - '0.0.0.0:80:8080'
+    volumes:
+      - ./deploy/production/certbot:/opt/sync-system:ro
+      - letsencrypt:/etc/letsencrypt
+      - nginx-certs:/nginx-certs
+    healthcheck:
+      disable: true
+    restart: 'no'
+
+  sync-server:
+    image: ${SYNC_SERVER_IMAGE:-ghcr.io/mosherw/sync-system-server:1.1.0@sha256:90941bd8965381e49af1b6c68e7a7ec5773498edd51e57e1e1b577abeb3a565c}
+    # Reached through nginx only (location = /ws).
+    expose:
+      - '8080'
+    volumes:
+      - type: bind
+        source: ${SYNC_APPS_FILE:?set SYNC_APPS_FILE to the host path of the apps registry, readable by uid 1000, see docs/production.md}
+        target: /config/apps.json
+        read_only: true
+    secrets:
+      - sync_token_secret
+    environment:
+      NODE_ENV: production
+      SYNC_CONFIG_PATH: /config/apps.json
+      TOKEN_SECRET_FILE: /run/secrets/sync_token_secret
+      HOST: 0.0.0.0
+      PORT: '8080'
+      LOG_LEVEL: info
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+    mem_limit: 512m
+    pids_limit: 256
+    logging: *logging
+
+  reader:
+    image: ${READER_IMAGE:-ghcr.io/mosherw/sync-system-reader:1.0.0@sha256:9cf851dc645643d2c2969d536eb69f75c4631b58375e25538349acb273d87445}
+    # Reached through nginx only (location /).
+    expose:
+      - '8080'
+    environment:
+      PORT: '8080'
+      HOST: 0.0.0.0
+      READER_SYNC_URL: wss://${SYNC_DOMAIN:?set SYNC_DOMAIN to the public domain name, e.g. sync.example.org, see docs/production.md}/ws
+      # Public by design: it ships in every page. Limits come from the reader's
+      # entry in the apps registry.
+      READER_SYNC_API_KEY: ${READER_SYNC_API_KEY:?set READER_SYNC_API_KEY to the apiKey of the reader entry in the apps registry, see docs/production.md}
+      # Empty means the reader default.
+      READER_ENTRY: ${READER_ENTRY:-}
+      READER_BOOK: ${READER_BOOK:-}
+      READER_LIBRARY: ${READER_LIBRARY:-}
+      READER_UI_LANG: ${READER_UI_LANG:-}
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+    mem_limit: 256m
+    pids_limit: 128
+    logging: *logging
+
+secrets:
+  sync_token_secret:
+    # Host file, readable by uid 1000 (the server's node user), mode 400.
+    file: ${SYNC_TOKEN_SECRET_FILE:?set SYNC_TOKEN_SECRET_FILE to the host path of the token secret file, readable by uid 1000, see docs/production.md}
+
+volumes:
+  # certbot state and the ACME account key (certbot services only).
+  letsencrypt:
+  # The served certificate and key only, read-only in nginx.
+  nginx-certs:
+  # HTTP-01 challenge files for renewals, read-only in nginx.
+  acme-webroot:
