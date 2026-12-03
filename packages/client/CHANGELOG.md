@@ -1,5 +1,13 @@
 # @mosherw/sync-system-client
 
+## 1.1.0
+
+### Patch Changes
+
+- 2e491bb: `forgetAllGroups()` with storage that can neither delete nor read: the cut-off for other tabs' tokens is never lowered by a later failed call, and has a 60 second margin for a device clock behind the server.
+- 6ae7f33: The server now depends on `ws` 8.23.0 or later, which fixes a memory exhaustion from queued pongs when a peer floods pings (GHSA-37g9-w4hg-h9qr). The server does not answer pings automatically (`autoPong` is off), so this is a hardening update. The client README now tells Node users who inject `ws` to use 8.23.0 or later.
+- @mosherw/sync-system-protocol@1.1.0
+
 ## 1.0.0
 
 ### Major Changes

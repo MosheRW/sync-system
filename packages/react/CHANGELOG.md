@@ -1,5 +1,13 @@
 # @mosherw/sync-system-react
 
+## 1.1.0
+
+### Patch Changes
+
+- Updated dependencies [2e491bb]
+- Updated dependencies [6ae7f33]
+  - @mosherw/sync-system-client@1.1.0
+
 ## 1.0.0
 
 ### Major Changes
