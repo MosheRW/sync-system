@@ -5,14 +5,15 @@
 - PR: #166
 - Plan approved by user: yes (Gate 2, 2026-12-03)
 - Security-sensitive: yes
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
 ## Model log
 - pm groom: sonnet (default) → DONE
 - architect plan: opus (default) → DONE
 - security plan: opus (rule: security always opus) → PASS
 - engineer implement: opus (rule: security-sensitive dependency) → BLOCKED (harness worktree write guard after chunk 2)
 - engineer continue: opus (rule: continuations opus) → DONE
+- qa validation round 1: sonnet (NEXT_MODEL) → PASS
 ## Gate 2 decisions (2026-12-03)
 1. As planned: `ws` raised to `^8.23.0` in apps/sync-server,
    packages/client and packages/react; lockfile refresh (resolves 8.23.1).
