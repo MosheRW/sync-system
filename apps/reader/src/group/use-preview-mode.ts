@@ -38,8 +38,14 @@ export function usePreviewMode(pageCount: number): PreviewMode {
   const viewIndex = preview.active ? decodePosition(preview.previewPosition, pageCount) : null;
   const { start: startPreview, move: movePreview, bringGroupHere, returnToGroup, end } = preview;
 
-  const start = useCallback((index: number) => startPreview(encodePosition(index)), [startPreview]);
-  const move = useCallback((index: number) => movePreview(encodePosition(index)), [movePreview]);
+  const start = useCallback(
+    (index: number) => startPreview(encodePosition(index, null)),
+    [startPreview],
+  );
+  const move = useCallback(
+    (index: number) => movePreview(encodePosition(index, null)),
+    [movePreview],
+  );
   const bring = useCallback(
     (isLeader: boolean): LeaderError | null => {
       // The core ends the preview before it sends: check what fails first.

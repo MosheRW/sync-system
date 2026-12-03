@@ -454,7 +454,7 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
       // The leader's page is the group's (AC25); only real moves are sent
       // (#25 7.3); the client throttles (trailing send).
       if (position.canUpdate && groupIndexRef.current !== index) {
-        position.updatePosition(encodePosition(index));
+        position.updatePosition(encodePosition(index, null));
         leaderActivity();
       }
     },
@@ -581,7 +581,7 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
   const submitCreate = (options: CreateGroupOptions) => {
     setFormError(null);
     void create
-      .run(toGroupMetadata(content.metadata), encodePosition(ownIndex.current), options)
+      .run(toGroupMetadata(content.metadata), encodePosition(ownIndex.current, null), options)
       .then((result) => {
         if (!result.ok) {
           setFormError(result.error);
