@@ -1,7 +1,8 @@
 # Architecture: #129 chore(release): version the fixed group for the next release
 
 Path: fast. Branch `chore/129-release-next` (PR #167), stacked on
-`chore/164-review-findings` (#164, PR #165), which is stacked on `build/163-ws` (#163). Merge bottom-up.
+`chore/164-review-findings` (#164, PR #165), which is stacked on `build/163-ws` (#163, PR #166). Merge bottom-up:
+PR #166 → #165 → #167.
 
 The plan works for either version. `V` below is the Gate 2 choice:
 `1.1.0` (recommended) or `1.0.1`.
@@ -259,8 +260,9 @@ the order with this version). Gate 2 decision: `V` = `1.1.0` (the user chose the
 **Phase A (finish):**
 1. Review the versions and changelogs on this PR; run or read QA's
    [Dry run (QA)](../../../RELEASING.md#dry-run-qa) result.
-2. Merge the stack bottom-up: #163's PR, then #164's PR (`chore/164-review-findings`),
-   then this PR. After the last merge, `main` holds all four packages at `V`.
+2. Merge the stack bottom-up by PR number: #166 (issue #163, `build/163-ws`),
+   then #165 (issue #164, `chore/164-review-findings`), then #167 (issue #129,
+   this PR). After the last merge, `main` holds all four packages at `V`.
 
 **Phase B (after the merge, maintainer only):**
 0. Before you start: check the
@@ -270,7 +272,7 @@ the order with this version). Gate 2 decision: `V` = `1.1.0` (the user chose the
 1. Setup lines with `export V=1.1.0` and `export PR=<n>`, where
    `<n>` is the merged PR whose **merge commit on `main`** contains the
    version commit. List candidates with the "Which PR" `gh pr list` command;
-   with a GitHub stack merge it can be the bottom PR (#163's). Step 1 refuses
+   with a GitHub stack merge it can be the bottom PR, #166 (issue #163). Step 1 refuses
    a wrong pick.
 2. Step 1: tag `vV` on the host and push the tag; run the printed `export M=...`.
 3. Step 2: build container (`MODE` unset = `release`). It runs install,
