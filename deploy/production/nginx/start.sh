@@ -164,7 +164,9 @@ print_block() {
 
 hold() {
   child=''
-  trap 'if [ -n "$child" ]; then kill "$child" 2>/dev/null; fi; exit 0' TERM INT
+  # The image's stop signal is QUIT (nginx's graceful stop); TERM and INT
+  # come from `docker kill` or a terminal.
+  trap 'if [ -n "$child" ]; then kill "$child" 2>/dev/null; fi; exit 0' TERM INT QUIT
   while :; do
     print_block
     sleep "$HOLD_SECONDS" &
