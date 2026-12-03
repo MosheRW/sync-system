@@ -2,7 +2,7 @@
 - Path: full
 - Phase: architecture
 - Branch: feat/174-production-compose
-- PR: none
+- PR: #175
 - Plan approved by user: no
 - Security-sensitive: yes (internet exposure, TLS, secrets)
 - Review rounds: 0
