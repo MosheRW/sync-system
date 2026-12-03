@@ -1,0 +1,272 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { CONTENT_LIMITS_V2 } from '../src/content/limits.js';
+import { parseContentText } from '../src/content/parse.js';
+import { MAX_ERRORS, convertVerseText } from '../tools/author/convert.js';
+import { parseVerseText } from '../tools/author/syntax.js';
+
+const root = join(import.meta.dirname, '..');
+const fixture = (name: string) =>
+  readFileSync(join(root, 'test', 'fixtures', 'author', name), 'utf8');
+const char = (code: number) => String.fromCodePoint(code);
+
+const FIXTURES = ['verses-he.txt', 'psalm-23-kjv.txt', 'psalm-23-mixed.txt'];
+
+function converted(text: string): string {
+  const result = convertVerseText(text);
+  if (!result.ok) throw new Error(JSON.stringify(result.errors));
+  return result.json;
+}
+
+/** Every text value of a converted document: title, flag labels, block text, parts, labels. */
+function textValues(json: string): string[] {
+  const doc = JSON.parse(json) as {
+    title?: string;
+    flags?: { label: string }[];
+    pages: { blocks: { text?: string; parts?: string[]; label?: string }[] }[];
+  };
+  const values: string[] = [];
+  if (doc.title) values.push(doc.title);
+  for (const flag of doc.flags ?? []) values.push(flag.label);
+  for (const page of doc.pages) {
+    for (const block of page.blocks) {
+      if (block.text !== undefined) values.push(block.text);
+      if (block.label !== undefined) values.push(block.label);
+      values.push(...(block.parts ?? []));
+    }
+  }
+  return values;
+}
+
+/** The detail the reader itself gives for the syntax step's document. */
+function readerDetail(text: string): string {
+  const result = parseContentText(JSON.stringify(parseVerseText(text).document));
+  if (result.ok || result.error.kind !== 'invalid-content') throw new Error('expected a refusal');
+  return result.error.detail;
+}
+
+describe('fixtures pass the reader (AC2, AC8)', () => {
+  it.each(FIXTURES)('%s converts and the reader takes it unchanged', (name) => {
+    const json = converted(fixture(name));
+    const parsed = parseContentText(json);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.document).toStrictEqual(JSON.parse(json));
+  });
+
+  it.each(FIXTURES)('%s keeps every text value code unit for code unit', (name) => {
+    const input = fixture(name);
+    const values = textValues(converted(input));
+    expect(values.length).toBeGreaterThan(5);
+    for (const value of values) expect(input, value).toContain(value);
+  });
+
+  it('sets direction and language only from the header', () => {
+    const rtl = JSON.parse(converted(fixture('verses-he.txt'))) as Record<string, unknown>;
+    const ltr = JSON.parse(converted(fixture('psalm-23-kjv.txt'))) as Record<string, unknown>;
+    const mixed = JSON.parse(converted(fixture('psalm-23-mixed.txt'))) as Record<string, unknown>;
+    expect([rtl['dir'], rtl['lang']]).toEqual(['rtl', 'he']);
+    expect([ltr['dir'], ltr['lang']]).toEqual(['ltr', 'en']);
+    expect([mixed['dir'], mixed['lang']]).toEqual(['rtl', 'he']);
+  });
+
+  it('reproduces the verses sample, without its page of block-level dir/lang (Q7)', () => {
+    const sample = JSON.parse(
+      readFileSync(join(root, 'content', 'samples', 'verses-he.json'), 'utf8'),
+    ) as { pages: unknown[] };
+    sample.pages.splice(3, 1);
+    expect(JSON.parse(converted(fixture('verses-he.txt')))).toStrictEqual(sample);
+  });
+});
+
+describe('deterministic output (AC3)', () => {
+  const input = [
+    'title: T',
+    'flag: m = M',
+    'contentId: a/b',
+    '!quotes',
+    '',
+    '# H',
+    '[1] @m a | b',
+    '',
+  ].join('\n');
+
+  it('writes fixed key order, 2-space indent and a trailing newline', () => {
+    expect(converted(input)).toBe(
+      [
+        '{',
+        '  "schemaVersion": 2,',
+        '  "contentId": "a/b",',
+        '  "title": "T",',
+        '  "quoteMarks": true,',
+        '  "flags": [',
+        '    {',
+        '      "id": "m",',
+        '      "label": "M"',
+        '    }',
+        '  ],',
+        '  "pages": [',
+        '    {',
+        '      "blocks": [',
+        '        {',
+        '          "type": "heading",',
+        '          "text": "H"',
+        '        },',
+        '        {',
+        '          "type": "verse",',
+        '          "label": "1",',
+        '          "parts": [',
+        '            "a",',
+        '            "b"',
+        '          ],',
+        '          "when": "m"',
+        '        }',
+        '      ]',
+        '    }',
+        '  ]',
+        '}',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it.each(FIXTURES)('%s gives identical bytes twice', (name) => {
+    expect(converted(fixture(name))).toBe(converted(fixture(name)));
+  });
+
+  it('gives the same output for LF, CRLF, CR and a leading BOM', () => {
+    const text = fixture('verses-he.txt').replace(/\r\n?/g, '\n');
+    const lf = converted(text);
+    expect(converted(text.replace(/\n/g, '\r\n'))).toBe(lf);
+    expect(converted(text.replace(/\n/g, '\r'))).toBe(lf);
+    expect(converted(`${char(0xfeff)}${text}`)).toBe(lf);
+  });
+
+  it('does not depend on the order of the header lines', () => {
+    const reordered = [
+      '!quotes',
+      'contentId: a/b',
+      'flag: m = M',
+      'title: T',
+      '',
+      '# H',
+      '[1] @m a | b',
+    ];
+    expect(converted(reordered.join('\n'))).toBe(converted(input));
+  });
+});
+
+describe('errors (AC6, AC7)', () => {
+  it('returns every syntax error and no output', () => {
+    const result = convertVerseText('contentId: a/b\n\n[x\n!bold y\n#z\n');
+    expect(result.ok).toBe(false);
+    expect(result).not.toHaveProperty('json');
+    if (!result.ok) expect(result.errors.map((e) => e.line)).toEqual([3, 4, 5]);
+  });
+
+  it(`caps the list at ${MAX_ERRORS} errors plus "and N more"`, () => {
+    const result = convertVerseText(`contentId: a/b\n\n${'#x\n'.repeat(MAX_ERRORS + 25)}`);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors).toHaveLength(MAX_ERRORS + 1);
+    expect(result.errors[MAX_ERRORS]).toEqual({ line: null, message: 'and 25 more errors' });
+  });
+
+  it.each([
+    ['an undeclared @flag', 'contentId: a/b\nflag: m = M\n\nv\n@other v', 5],
+    ['a bidi control in a label', `contentId: a/b\n\n[a${char(0x202e)}b] v`, 3],
+    ['a bidi control in a flag label', `contentId: a/b\nflag: m = a${char(0x2067)}b\n\n@m v`, 2],
+    ['a duplicate flag ID', 'contentId: a/b\nflag: m = M\nflag: m = N\n\n@m v', 3],
+    ['a bad flag ID', 'contentId: a/b\nflag: M! = M\n\nv', 2],
+    [
+      'a too-long instruction',
+      `contentId: a/b\n\nv\n> ${'a'.repeat(CONTENT_LIMITS_V2.instructionLength + 1)}`,
+      4,
+    ],
+    [
+      'a too-long label',
+      `contentId: a/b\n\n[${'a'.repeat(CONTENT_LIMITS_V2.labelLength + 1)}] v`,
+      3,
+    ],
+    ['a lone surrogate in text', `contentId: a/b\n\nv\na${String.fromCharCode(0xd800)}b`, 4],
+    ['a lone surrogate in a part', `contentId: a/b\n\na | b${String.fromCharCode(0xdc00)}`, 3],
+    [
+      'too many blocks on a page',
+      `contentId: a/b\n\n!justify\n${'v\n'.repeat(CONTENT_LIMITS_V2.blocksPerPage + 1)}`,
+      3,
+    ],
+  ])("maps %s to its line with the reader's own detail", (_name, text, line) => {
+    const result = convertVerseText(text);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors).toEqual([{ line, message: readerDetail(text) }]);
+  });
+
+  it.each([
+    ['a missing contentId', 'title: T\n\nv'],
+    ['a bad contentId', 'contentId: Not/Valid!\n\nv'],
+    ['a bad dir', 'contentId: a/b\ndir: up\n\nv'],
+    ['a bad lang', 'contentId: a/b\nlang: 1\n\nv'],
+  ])("reports %s as a header problem with the reader's detail", (_name, text) => {
+    const result = convertVerseText(text);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors).toEqual([{ line: null, message: `header: ${readerDetail(text)}` }]);
+  });
+
+  it('never alters what the reader refuses (AC7, security C8)', () => {
+    const text = `contentId: a/b\n\n[a${char(0x200f)}] v`;
+    const doc = parseVerseText(text).document;
+    expect(doc.pages[0]!.blocks[0]!.label).toBe(`a${char(0x200f)}`);
+    expect(convertVerseText(text).ok).toBe(false);
+  });
+
+  it(`caps warnings at ${MAX_ERRORS} plus "and N more"`, () => {
+    const result = convertVerseText(
+      `contentId: a/b\n\n${`a${char(0x7)}\n`.repeat(MAX_ERRORS + 3)}`,
+    );
+    expect(result.warnings).toHaveLength(MAX_ERRORS + 1);
+    expect(result.warnings[MAX_ERRORS]).toEqual({ line: null, message: 'and 3 more warnings' });
+  });
+
+  it('keeps warnings with the result', () => {
+    const result = convertVerseText(`contentId: a/b\nlang: he\ndir: ltr\n\na${char(0x1b)}b`);
+    expect(result.ok).toBe(true);
+    expect(result.warnings.map((w) => w.line)).toEqual([3, 5]);
+  });
+});
+
+describe('prototype keys are data, not structure (security C6)', () => {
+  it.each([
+    ['contentId: a/b\nflag: __proto__ = x\n\nv'],
+    ['contentId: a/b\n\n@__proto__ text'],
+    ['contentId: a/b\n\n@constructor text'],
+  ])('%j gives a reader error, never a crash', (text) => {
+    const result = convertVerseText(text);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors[0]!.line).not.toBeNull();
+  });
+});
+
+describe('linear work on a cap-sized input (security C7)', () => {
+  const cap = 16 * 1024 * 1024;
+
+  it('handles one very long line', () => {
+    const result = convertVerseText(`contentId: a/b\n\n${'a'.repeat(cap - 20)}`);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors[0]!.line).toBe(3);
+  });
+
+  it('handles many short lines', () => {
+    const result = convertVerseText(`contentId: a/b\n\n${'a\n'.repeat((cap - 20) / 2)}`);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors[0]!.message).toContain('blocks');
+  });
+
+  it('handles many short syntax errors', () => {
+    const result = convertVerseText(`contentId: a/b\n\n${'#\n'.repeat((cap - 20) / 2)}`);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors).toHaveLength(MAX_ERRORS + 1);
+  });
+});

@@ -1,3 +1,4 @@
+import { CONTENT_LIMITS_V2 } from '../../src/content/limits.js';
 import { pathLabel } from '../../src/content/parse.js';
 import { truncate } from '../../src/content/quote.js';
 import type { DisplayOption } from '../../src/content/schema-v2.js';
@@ -55,9 +56,14 @@ export interface SyntaxResult {
   document: AuthoredDocument;
   /** `pathLabel(...)` of a page, block or flag -> its input line. */
   sourceMap: Map<string, number>;
+  /** At most `MAX_DIAGNOSTICS`, then one "and N more errors" entry. */
   errors: Diagnostic[];
+  /** At most `MAX_DIAGNOSTICS`, then one "and N more warnings" entry. */
   warnings: Diagnostic[];
 }
+
+/** Errors and warnings kept before "and N more" (security C7). */
+export const MAX_DIAGNOSTICS = 100;
 
 type Options = Map<DisplayOption, boolean>;
 
@@ -80,6 +86,14 @@ const HEADER_KEYS = new Map<string, HeaderKey>([
   ['dir', 'dir'],
   ['flag', 'flag'],
 ]);
+
+/**
+ * Pages and blocks per page kept beyond the reader's caps: one more than it
+ * allows, so its own `too-many` error still reports the file (AC7), while a
+ * huge input can't build a document too large to serialise (security C7).
+ */
+const KEEP_PAGES = CONTENT_LIMITS_V2.pages + 1;
+const KEEP_BLOCKS = CONTENT_LIMITS_V2.blocksPerPage + 1;
 
 /** Primary language subtags written right to left (warning only, Q6). */
 const RTL_LANGUAGES = new Set(['he', 'yi', 'ar', 'fa', 'ur']);
@@ -156,13 +170,29 @@ class Parser {
   readonly errors: Diagnostic[] = [];
   readonly warnings: Diagnostic[] = [];
   readonly sourceMap = new Map<string, number>();
+  hasErrors = false;
+  droppedErrors = 0;
+  droppedWarnings = 0;
 
   error(line: number | null, message: string) {
-    this.errors.push({ line, message });
+    this.hasErrors = true;
+    if (this.errors.length < MAX_DIAGNOSTICS) this.errors.push({ line, message });
+    else this.droppedErrors++;
   }
 
   warn(line: number | null, message: string) {
-    this.warnings.push({ line, message });
+    if (this.warnings.length < MAX_DIAGNOSTICS) this.warnings.push({ line, message });
+    else this.droppedWarnings++;
+  }
+
+  /** Closes both lists with their "and N more" entries. */
+  closeLists() {
+    if (this.droppedErrors > 0) {
+      this.errors.push({ line: null, message: `and ${this.droppedErrors} more errors` });
+    }
+    if (this.droppedWarnings > 0) {
+      this.warnings.push({ line: null, message: `and ${this.droppedWarnings} more warnings` });
+    }
   }
 
   /** Adds option tokens to `options`; reports unknown and repeated ones. */
@@ -288,7 +318,7 @@ class Parser {
     let pageLine: number | null = null;
     let breakLine: number | null = null;
     const finish = () => {
-      if (page.blocks.length === 0) return;
+      if (page.blocks.length === 0 || pages.length >= KEEP_PAGES) return;
       const options: DisplayTarget = {};
       applyOptions(options, pageOptions);
       if (pageLine !== null) {
@@ -324,6 +354,7 @@ class Parser {
       const block = this.block(lineNo, line);
       if (!block) continue;
       pageLine ??= lineNo;
+      if (page.blocks.length >= KEEP_BLOCKS) continue;
       this.sourceMap.set(pathLabel(['pages', pages.length, 'blocks', page.blocks.length]), lineNo);
       page.blocks.push(block);
     }
@@ -334,7 +365,7 @@ class Parser {
       this.error(pageLine, 'page options with no blocks after them');
     }
     finish();
-    if (pages.length === 0 && this.errors.length === 0) {
+    if (pages.length === 0 && !this.hasErrors) {
       this.error(lines.length, 'no verses, headings or instructions after the header');
     }
   }
@@ -500,6 +531,7 @@ class Parser {
 export function parseVerseText(text: string): SyntaxResult {
   const parser = new Parser();
   const document = parser.parse(text);
+  parser.closeLists();
   return {
     document,
     sourceMap: parser.sourceMap,
