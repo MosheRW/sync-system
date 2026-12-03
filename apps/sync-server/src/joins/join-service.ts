@@ -53,6 +53,7 @@ import {
   type PendingRequest,
   type TakenRequest,
 } from './approval-store.js';
+import { type DoorBudgetStore, MemoryDoorBudget } from './door-budget.js';
 import type { DoorStateStore } from './door-guard.js';
 import { type JoinBudgetStore, MemoryJoinBudget } from './join-budget.js';
 import { isValidGroupMethodSet, resolveGroupMethods } from './join-methods.js';
@@ -82,6 +83,11 @@ export interface JoinServiceDeps {
    * instance; defaults to the in-memory budget.
    */
   joinBudget?: JoinBudgetStore;
+  /**
+   * The per-app wrong-door budget (#99): set with Redis, shared by every
+   * instance; defaults to the in-memory budget.
+   */
+  doorBudget?: DoorBudgetStore;
 }
 
 /**
@@ -246,8 +252,8 @@ export class JoinService {
   private readonly appJoinBudget: JoinBudgetStore;
   /** When a per-app budget warning was last logged, per `event:namespace`. */
   private readonly warnedAt = new Map<string, number>();
-  /** Wrong door codes per app, checked before the compare (#10 R1b). */
-  private readonly wrongDoorLimiter: SlidingWindowRateLimiter;
+  /** Wrong door codes per app, checked before the compare (#10 R1b) and, with Redis, shared by its instances (#99). */
+  private readonly doorBudget: DoorBudgetStore;
   /** Leader code rotations per group (#10 AC30). */
   private readonly rotateLimiter: SlidingWindowRateLimiter;
   /** Pending method B requests (#10 AC19-AC22). */
@@ -263,7 +269,7 @@ export class JoinService {
     const now = (): number => this.now();
     this.joinLimiter = new SlidingWindowRateLimiter(now, JOIN_WINDOW_MS);
     this.appJoinBudget = deps.joinBudget ?? new MemoryJoinBudget(now, JOIN_WINDOW_MS);
-    this.wrongDoorLimiter = new SlidingWindowRateLimiter(now, DOOR_FAILURES_APP_WINDOW_MS);
+    this.doorBudget = deps.doorBudget ?? new MemoryDoorBudget(now, DOOR_FAILURES_APP_WINDOW_MS);
     this.rotateLimiter = new SlidingWindowRateLimiter(now, CODE_ROTATION_WINDOW_MS);
     this.approvals = deps.approvals ?? new MemoryApprovals(deps.scheduler);
     this.qrLimiter = new SlidingWindowRateLimiter(now, QR_ISSUE_WINDOW_MS);
@@ -878,12 +884,16 @@ export class JoinService {
    * 4. constant-time compare (R6). Wrong: one event in the app budget and
    *    one group failure; every 5th failure rotates the door code (R1a).
    *
-   * N2: steps 3 and 4 and the app budget record run in one synchronous
-   * block, with no `await` inside. The group lock is per group but the
-   * budget is per app, so an `await` there would let attempts on other
-   * groups of the same app peek past the cap. The group's own failure count
-   * is per group, so it is recorded after the block, still under the group
-   * lock; the rotation's store write follows.
+   * N2: steps 3 and 4 and the app budget record are one call to the door
+   * budget store, which gets the compare as a lazy callback: nothing here
+   * compares door codes. The group lock is per group but the budget is per
+   * app, so the store keeps attempts on other groups of the same app from
+   * peeking past the cap: in memory with one synchronous block (no `await`
+   * inside), in Redis (#99) with one atomic reservation before the compare,
+   * refunded (and awaited) before admission when the code is right. The
+   * group's own failure count is per group, so it is recorded after the
+   * store call, still under the group lock; the rotation's store write
+   * follows.
    */
   private async doorJoin(
     session: Session,
@@ -901,9 +911,15 @@ export class JoinService {
       return errorMessage(ErrorCode.DOOR_CODE_REQUIRED);
     }
 
-    // --- one synchronous block (N2): check, compare, record ---
-    const budget = this.wrongDoorLimiter.check(namespace, DOOR_FAILURES_PER_APP_PER_MINUTE);
-    if (!budget.ok) {
+    // N2: check, compare and record in one store call; the compare stays lazy.
+    const expected = record.codes.doorCode;
+    const doorCode = parsed.doorCode;
+    const verdict = await this.doorBudget.attempt(
+      namespace,
+      DOOR_FAILURES_PER_APP_PER_MINUTE,
+      () => expected !== undefined && doorCodeMatches(doorCode, expected),
+    );
+    if (verdict.status === 'limited') {
       this.warnOnce(
         'door_failures_app_budget_exhausted',
         namespace,
@@ -912,15 +928,10 @@ export class JoinService {
       );
       this.rejected(namespace, 'door_budget', record.id);
       return actionErrorMessage(ErrorCode.RATE_LIMITED, 'group.joinByCode', {
-        details: { retryAfterMs: budget.retryAfterMs },
+        details: { retryAfterMs: verdict.retryAfterMs },
       });
     }
-    const expected = record.codes.doorCode;
-    if (expected !== undefined && doorCodeMatches(parsed.doorCode, expected)) {
-      return this.host.admit(session, record.id, 'A', parsed.name);
-    }
-    this.wrongDoorLimiter.record(namespace);
-    // --- end of the synchronous block ---
+    if (verdict.status === 'match') return this.host.admit(session, record.id, 'A', parsed.name);
     const outcome = await this.deps.doors.recordFailure(namespace, record.id);
 
     this.rejected(namespace, 'door_wrong', record.id);
@@ -1175,7 +1186,7 @@ export class JoinService {
     this.deps.codes.clear();
     this.joinLimiter.clear();
     this.appJoinBudget.clear();
-    this.wrongDoorLimiter.clear();
+    this.doorBudget.clear();
     this.rotateLimiter.clear();
     this.qrLimiter.clear();
     this.approvals.clearAll();
@@ -1188,7 +1199,7 @@ export class JoinService {
     return (
       this.joinLimiter.size +
       this.appJoinBudget.size +
-      this.wrongDoorLimiter.size +
+      this.doorBudget.size +
       this.rotateLimiter.size +
       this.qrLimiter.size
     );

@@ -7,7 +7,7 @@ import {
 } from '../src/ws/heartbeat.js';
 import { Opcode, RawClient } from './helpers/raw-client.js';
 import { KEY_A, type TestServer, startTestServer } from './helpers/test-server.js';
-import { sleep, waitUntil } from './helpers/wait.js';
+import { waitUntil } from './helpers/wait.js';
 
 class FakeTarget implements HeartbeatTarget {
   awaitingPong = false;
@@ -132,11 +132,27 @@ describe('heartbeat on real sockets', { timeout: 15_000 }, () => {
     return raw;
   }
 
-  it('keeps a client that answers pings', async () => {
-    ts = await startTestServer({ heartbeatMs: 40 });
+  // Client and server share one event loop, so a ping/pong round trip must
+  // finish inside one heartbeat interval even when the worker stalls. 1 s is
+  // the tolerated stall per round trip under load (#127; same range as
+  // #103/#112). A 40 ms interval failed on a loaded machine.
+  const KEEP_HEARTBEAT_MS = 1_000;
+
+  // The server sends ping k+1 only after pong k was accepted, so three pings
+  // seen by the client prove two accepted pongs and two kept ticks. The test
+  // timeout exceeds the sum of the helper bounds (#80).
+  it('keeps a client that answers pings', { timeout: 30_000 }, async () => {
+    ts = await startTestServer({ heartbeatMs: KEEP_HEARTBEAT_MS });
     const client = await ts.connectReady();
-    await sleep(250);
+    let pings = 0;
+    client.ws.on('ping', () => {
+      pings += 1;
+    });
+    await waitUntil(() => pings >= 3 || client.isClosed, 10_000, 'three heartbeat pings');
     expect(client.isClosed).toBe(false);
+    expect(pings).toBeGreaterThanOrEqual(3);
+    expect(ts.server.stats().total).toBe(1);
+    expect(ts.logs.events()).not.toContain('heartbeat_terminated');
   });
 
   it('terminates a peer that never answers pings', async () => {

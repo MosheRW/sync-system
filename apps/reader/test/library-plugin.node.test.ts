@@ -54,6 +54,27 @@ describe('buildLibraryIndex (AC38, AC39, ADR 0005 D1)', () => {
     expect(() => buildLibraryIndex(dir)).toThrow(/Invalid bundled content \(4\)/);
   });
 
+  it('fails the build with a typed reason for malformed v2 files, never a crash (#123 L1)', () => {
+    const dir = join(temp, 'invalid-v2');
+    const v2 = (id: string, extra: Record<string, unknown>, blocks: unknown[]) =>
+      JSON.stringify({ schemaVersion: 2, contentId: `v2/${id}`, ...extra, pages: [{ blocks }] });
+    const write = (id: string, text: string) => {
+      cpSync(join(fixtures, 'library-empty'), join(dir, 'v2'), { recursive: true });
+      writeFileSync(join(dir, 'v2', `${id}.json`), text);
+    };
+    write('flags-number', v2('flags-number', { flags: 5 }, [{ text: 'a', when: 'x' }]));
+    write('flag-string', v2('flag-string', { flags: ['x'] }, [{ text: 'a', when: 'x' }]));
+    write('parts-string', v2('parts-string', {}, [{ type: 'verse', parts: 'ab' }]));
+    write('unknown-when', v2('unknown-when', {}, [{ text: 'a', when: 'x' }]));
+    const problems = problemsOf(dir);
+    expect(problems).toEqual([
+      'v2/flag-string.json: flag 1: flag must be an object, not a string',
+      'v2/flags-number.json: flags must be a list, not a number',
+      'v2/parts-string.json: Page 1, block 1: parts must be a list of two texts, not a string',
+      'v2/unknown-when.json: Page 1, block 1: unknown flag "x"',
+    ]);
+  });
+
   it('returns no entries for an empty directory (the config decides, AC41)', () => {
     expect(buildLibraryIndex(join(fixtures, 'library-empty')).entries).toEqual([]);
   });
@@ -66,6 +87,7 @@ describe('buildLibraryIndex (AC38, AC39, ADR 0005 D1)', () => {
       'samples/pride-and-prejudice-en',
       'samples/psalms-he',
       'samples/untitled',
+      'samples/verses-he',
     ]);
     expect(entries.find((e) => e.contentId === 'samples/psalms-he')).toMatchObject({
       lang: 'he',
@@ -74,6 +96,18 @@ describe('buildLibraryIndex (AC38, AC39, ADR 0005 D1)', () => {
     expect(entries.find((e) => e.contentId === 'samples/untitled')).toEqual({
       contentId: 'samples/untitled',
       dir: 'ltr',
+    });
+  });
+});
+
+describe('the verse sample (#123 AC20)', () => {
+  it('is a valid v2 book, listed with its language and direction', () => {
+    const { entries } = buildLibraryIndex(samples);
+    expect(entries.find((e) => e.contentId === 'samples/verses-he')).toEqual({
+      contentId: 'samples/verses-he',
+      title: 'תהילים: פסוקים',
+      lang: 'he',
+      dir: 'rtl',
     });
   });
 });

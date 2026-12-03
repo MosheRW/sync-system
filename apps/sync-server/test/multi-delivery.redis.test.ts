@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { FAST_TIMINGS, type TestCluster, startCluster } from './helpers/cluster.js';
+import { STALL_TOLERANT, type TestCluster, startCluster } from './helpers/cluster.js';
 import { type TestGroup, codesOf } from './helpers/groups.js';
 import { ManualScheduler } from './helpers/manual-scheduler.js';
 import { describeRedis, inspector } from './helpers/redis.js';
@@ -17,12 +17,22 @@ const COUNTDOWN = 60_000;
 /** Past the default disconnect grace (30 s). */
 const GRACE = 31_000;
 
+/**
+ * C15's reply waits: on `STALL_TOLERANT` one step may take the lease wait
+ * (3 s) plus a commit (up to the 2 s command timeout), with margin (#110).
+ */
+const REPLY_WAIT_MS = 8_000;
+
 /** Timers of `kind` this instance claimed (the `timer_claimed` debug log). */
 function claims(ts: TestServer, kind: string): number {
   return ts.logs.records().filter((r) => r.event === 'timer_claimed' && r.kind === kind).length;
 }
 
 describeRedis('effects across instances over pub/sub (#35 AC17, architecture 12.7)', () => {
+  // Every test runs on STALL_TOLERANT: under concurrent load the default
+  // 500 ms command timeout and 1 s windows closed sessions with 1001 or
+  // failed the start-up INFO checks; none of these tests asserts on those
+  // short windows (#150, docs/issues/150/architecture.md).
   // The 20 paced moves alone take over 4 s; other suites run in parallel.
   vi.setConfig({ testTimeout: 30_000 });
   let inspect: Awaited<ReturnType<typeof inspector>>;
@@ -42,10 +52,14 @@ describeRedis('effects across instances over pub/sub (#35 AC17, architecture 12.
   });
 
   /** A group led on `leaderOn` with one member joined on each of `membersOn`. */
-  async function groupAcross(leaderOn: TestServer, membersOn: TestServer[]): Promise<TestGroup> {
+  async function groupAcross(
+    leaderOn: TestServer,
+    membersOn: TestServer[],
+    waitMs = 2_000,
+  ): Promise<TestGroup> {
     const leader = await leaderOn.connectReady();
     leader.send({ type: 'group.create', metadata: { contentId: 'c' }, position: { page: 1 } });
-    const created = await leader.next('group.created');
+    const created = await leader.next('group.created', waitMs);
     const join = codesOf(created.codes);
     const members: TestClient[] = [];
     const memberTokens: string[] = [];
@@ -53,7 +67,7 @@ describeRedis('effects across instances over pub/sub (#35 AC17, architecture 12.
     for (const ts of membersOn) {
       const member = await ts.connectReady();
       member.send({ type: 'group.joinByCode', ...join });
-      const joined = await member.next('group.joined');
+      const joined = await member.next('group.joined', waitMs);
       members.push(member);
       memberTokens.push(joined.token);
       memberIds.push(joined.participantId);
@@ -76,7 +90,7 @@ describeRedis('effects across instances over pub/sub (#35 AC17, architecture 12.
   }
 
   it('a member on B gets the leader moves from A in order, each well under a second', async () => {
-    cluster = await startCluster();
+    cluster = await startCluster(STALL_TOLERANT);
     const [a, b] = cluster.nodes;
     const group = await groupAcross(a!.ts, [b!.ts]);
     const member = group.members[0]!;
@@ -101,6 +115,7 @@ describeRedis('effects across instances over pub/sub (#35 AC17, architecture 12.
 
   it('a burst of updates arrives in order', async () => {
     cluster = await startCluster({
+      ...STALL_TOLERANT,
       env: {
         MAX_LEADER_UPDATE_RATE_CEILING: '60',
         MAX_INBOUND_MESSAGES_PER_SECOND: '100',
@@ -126,7 +141,7 @@ describeRedis('effects across instances over pub/sub (#35 AC17, architecture 12.
   });
 
   it('lock, removal with 4004 and the end reach a member on another instance', async () => {
-    cluster = await startCluster();
+    cluster = await startCluster(STALL_TOLERANT);
     const [a, b] = cluster.nodes;
     const group = await groupAcross(a!.ts, [b!.ts, b!.ts]);
     const [kept, removed] = group.members;
@@ -154,6 +169,7 @@ describeRedis('effects across instances over pub/sub (#35 AC17, architecture 12.
     const clockA = new ManualScheduler();
     const clockB = new ManualScheduler();
     cluster = await startCluster({
+      ...STALL_TOLERANT,
       perNode: (index) => ({ scheduler: index === 0 ? clockA : clockB }),
     });
     // The handoff below picks a member on A only once B knows A is live.
@@ -229,6 +245,7 @@ describeRedis('effects across instances over pub/sub (#35 AC17, architecture 12.
 
   it('a join on B completes in under a second while the leader on A moves 10 times a second (12.18)', async () => {
     cluster = await startCluster({
+      ...STALL_TOLERANT,
       env: { MAX_LEADER_UPDATE_RATE_CEILING: '20', MAX_INBOUND_MESSAGES_PER_SECOND: '40' },
       apps: [{ namespace: 'app-a', apiKey: KEY_A, maxLeaderUpdatesPerSecond: 20 }],
     });
@@ -263,7 +280,7 @@ describeRedis('effects across instances over pub/sub (#35 AC17, architecture 12.
   });
 
   it('a resume on A replaces the session on B, which then acts as nobody (C14)', async () => {
-    cluster = await startCluster();
+    cluster = await startCluster(STALL_TOLERANT);
     const [a, b] = cluster.nodes;
     const group = await groupAcross(b!.ts, [a!.ts]);
     const oldLeader = group.leader;
@@ -277,7 +294,7 @@ describeRedis('effects across instances over pub/sub (#35 AC17, architecture 12.
   });
 
   it('drops injected effects that match no local session (P2-4)', async () => {
-    cluster = await startCluster();
+    cluster = await startCluster(STALL_TOLERANT);
     const [a, b] = cluster.nodes;
     const group = await groupAcross(a!.ts, [b!.ts]);
     const reg = await registry(cluster.prefix, group.groupId);
@@ -312,7 +329,7 @@ describeRedis('effects across instances over pub/sub (#35 AC17, architecture 12.
   });
 
   it('a task waits for earlier effects published to its instance (Gate 2 Q-B10)', async () => {
-    cluster = await startCluster();
+    cluster = await startCluster(STALL_TOLERANT);
     const [, b] = cluster.nodes;
     const group = await groupAcross(b!.ts, [b!.ts]);
     const member = group.members[0]!;
@@ -357,7 +374,11 @@ describeRedis('effects across instances over pub/sub (#35 AC17, architecture 12.
   });
 
   it("a lagging link resyncs: the instance's group sessions close with 1001", async () => {
-    cluster = await startCluster();
+    // Stall-tolerant timings: the 1 s barrier must win the race against the
+    // subscriber probe and the self-fence. On FAST_TIMINGS a load stall lets
+    // the probe (about 650 ms) or the self-fence (1 s) close the sessions
+    // with 1001 first, without the barrier log (#150, architecture.md).
+    cluster = await startCluster(STALL_TOLERANT);
     const [, b] = cluster.nodes;
     const group = await groupAcross(b!.ts, [b!.ts]);
     const reg = await registry(cluster.prefix, group.groupId);
@@ -372,31 +393,33 @@ describeRedis('effects across instances over pub/sub (#35 AC17, architecture 12.
   });
 
   it('a stalled subscriber link is found by its probe and replaced (C15, F20)', async () => {
-    // Production's ratios (heartbeat : self-fence : liveness = 1 : 2 : 3), so
-    // the probe interval is three times the 500 ms command timeout and at most
-    // one probe is in flight. With the 150 ms heartbeat, stale probe results
-    // replaced the new link again under load (#80).
-    cluster = await startCluster({
-      redisTimings: { ...FAST_TIMINGS, heartbeatMs: 1_500, selfFenceMs: 3_000, livenessMs: 4_500 },
-    });
+    // Stall-tolerant timings: under load the 500 ms command timeout and 1 s
+    // windows failed the start-up and converged() (#110). Since #86, a probe
+    // tick while one is in flight is skipped and a stale result is ignored,
+    // so a 500 ms probe interval below the 2 s command timeout is safe; the
+    // exactly-one-pubsub_link_lost check below keeps checking that (#80).
+    cluster = await startCluster(STALL_TOLERANT);
     await cluster.converged();
     const [a, b] = cluster.nodes;
-    const group = await groupAcross(a!.ts, [b!.ts]);
+    const group = await groupAcross(a!.ts, [b!.ts], REPLY_WAIT_MS);
     // B's second connection is its subscriber link: stall it only.
     expect(b!.proxy.connections).toBe(2);
     b!.proxy.stallConnection(1);
     expect(await group.members[0]!.closed()).toMatchObject({ code: 1001 });
     expect(b!.ts.logs.find('pubsub_link_lost')).toMatchObject({ cause: 'stalled' });
     // A new link serves again: a member joins on B and gets moves from A.
+    // The replacement link's connect deadline is 10 s (#110).
     await waitUntil(() => {
       const status = b!.ts.server.storage();
       return status.kind === 'redis' && status.state === 'connected';
-    }, 5_000);
+    }, 12_000);
     const again = await b!.ts.connectReady();
     again.send({ type: 'group.resume', token: group.memberTokens[0] });
-    await again.next('group.joined');
+    await again.next('group.joined', REPLY_WAIT_MS);
     group.leader.send({ type: 'position.update', position: { page: 4 } });
-    expect(await again.next('position.updated')).toMatchObject({ position: { page: 4 } });
+    expect(await again.next('position.updated', REPLY_WAIT_MS)).toMatchObject({
+      position: { page: 4 },
+    });
     // Found once and replaced once: the new link stays.
     expect(b!.ts.logs.records().filter((r) => r.event === 'pubsub_link_lost')).toHaveLength(1);
   });

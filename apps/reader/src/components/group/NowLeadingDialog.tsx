@@ -2,7 +2,7 @@ import { useId } from 'react';
 import type { NowLeading } from '../../group/use-leadership-flow.js';
 import { useI18n } from '../../i18n/index.js';
 import { Button } from './controls.js';
-import { Dialog } from './Dialog.js';
+import { Dialog } from '../Dialog.js';
 import styles from './group.module.css';
 import { Num, Template } from './Template.js';
 

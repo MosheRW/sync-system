@@ -5,6 +5,7 @@ import { createServer } from 'node:net';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { createClient } from '@redis/client';
 import { afterEach, expect, it } from 'vitest';
 import { run } from '../src/main.js';
 import type { SyncServer } from '../src/server.js';
@@ -113,8 +114,12 @@ describeRedis('run() with REDIS_URL (#35 AC2, AC4, AC27)', () => {
   });
 
   /**
-   * A Redis user that passes the connect checks (INFO) but may not GET, so
-   * the epoch read inside `storage.start` fails (QA round 1 finding 2).
+   * A Redis user that passes the connect checks (INFO, granted back after
+   * `-@dangerous`) but may not GET, so the epoch read inside `storage.start`
+   * fails (QA round 1 finding 2). It has no admin or dangerous commands (#113),
+   * no scripting and no keyspace-wide SCAN or RANDOMKEY (#131), so a user left
+   * behind by a crashed run cannot administer the test Redis, flush its
+   * scripts or functions, or list keys outside its prefix.
    */
   async function userWithoutGet(prefix: string) {
     const inspect = await inspector();
@@ -130,7 +135,12 @@ describeRedis('run() with REDIS_URL (#35 AC2, AC4, AC27)', () => {
       `~${prefix}:*`,
       'resetchannels',
       '+@all',
+      '-@dangerous',
+      '+info',
       '-get',
+      '-@scripting',
+      '-scan',
+      '-randomkey',
     ]);
     const url = new URL(TEST_REDIS_URL!);
     url.username = name;
@@ -185,6 +195,26 @@ describeRedis('run() with REDIS_URL (#35 AC2, AC4, AC27)', () => {
         probe.once('error', reject);
         probe.listen(port, '127.0.0.1', () => probe.close(() => resolve()));
       });
+      // The ACL user can run harmless commands but no admin command (#113).
+      // Read-only probes only: a destructive one would hurt the shared Redis
+      // if the rules ever regressed.
+      const probe = createClient({ url: user.url, RESP: 2, disableClientInfo: true });
+      probe.on('error', () => undefined);
+      await probe.connect();
+      try {
+        expect(await probe.sendCommand<string>(['ACL', 'WHOAMI'])).toBe(user.name);
+        await expect(probe.sendCommand(['CONFIG', 'GET', 'maxmemory'])).rejects.toThrow(/^NOPERM/);
+        await expect(probe.sendCommand(['ACL', 'LIST'])).rejects.toThrow(/^NOPERM/);
+        // No keyspace-wide key listing and no scripting (#131).
+        await expect(probe.sendCommand(['SCAN', '0'])).rejects.toThrow(/^NOPERM/);
+        await expect(probe.sendCommand(['RANDOMKEY'])).rejects.toThrow(/^NOPERM/);
+        await expect(probe.sendCommand(['SCRIPT', 'EXISTS', '0'.repeat(40)])).rejects.toThrow(
+          /^NOPERM/,
+        );
+        await expect(probe.sendCommand(['FUNCTION', 'LIST'])).rejects.toThrow(/^NOPERM/);
+      } finally {
+        probe.destroy();
+      }
     } finally {
       await user.remove();
     }

@@ -295,6 +295,7 @@ export function createSyncServer(options: SyncServerOptions): SyncServer {
     ...(storage.leases === undefined ? {} : { leases: storage.leases }),
     ...(storage.approvals === undefined ? {} : { approvals: storage.approvals }),
     ...(storage.joinBudget === undefined ? {} : { joinBudget: storage.joinBudget }),
+    ...(storage.doorBudget === undefined ? {} : { doorBudget: storage.doorBudget }),
     ...(storage.parked === undefined ? {} : { parked: storage.parked }),
     ...(storage.cluster === undefined ? {} : { fenced: () => storage.cluster!.fenced() }),
     notifier,

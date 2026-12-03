@@ -115,7 +115,9 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  /* Scroll anchoring is done by the app in every browser (#123 D5), so the
+     browser's own never corrects a second time. */
+  overflow-anchor: none;
 }
 
 /* One element per block: alignment follows the block's own direction;
@@ -131,6 +133,13 @@
 
 .block:lang(ar) {
   line-height: var(--text-body-ar-lh);
+}
+
+/* Block spacing by margins, after .block so it wins (#123 design 4.5); verse
+   runs tighten it in Verses.module.css. Hidden blocks are not in the DOM, so
+   only visible neighbours count. */
+.page > * + * {
+  margin-block-start: var(--space-4);
 }
 
 .heading {

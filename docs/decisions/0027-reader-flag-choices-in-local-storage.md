@@ -6,7 +6,7 @@
 
 ## Context
 
-#123 AC15: a reader turns a book's flags (ADR 0026) on and off by hand, and
+#123 AC15: a reader turns a book's flags (ADR 0028) on and off by hand, and
 the choice is "remembered on this device only": a reload, a new tab, or
 opening the book tomorrow shows the flag still on (design F2 step 5). Flags
 are never shared with the group (AC19) and are off until turned on.

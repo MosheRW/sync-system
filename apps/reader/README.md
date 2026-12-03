@@ -345,7 +345,7 @@ each starting and ending with a letter or digit, no `..` anywhere; namespace
 
 ### Schema-version policy
 
-The app declares the schema versions it can render: currently **1 to 1**. The
+The app declares the schema versions it can render: currently **1 to 2**. The
 version is checked before anything else in the file:
 
 | `schemaVersion`                         | Result                                  |
@@ -360,6 +360,127 @@ Nothing from a refused file is shown. Any change to the schema (a new field,
 value or limit), and any change to the fingerprint algorithm, means a new
 schema version; an app that does not know it refuses the file with "needs a
 newer app" instead of silently ignoring what the author relies on.
+
+## Content schema version 2
+
+Version 2 ([ADR 0028](../../docs/decisions/0028-content-schema-v2-verses-and-flags.md))
+adds verses, instruction lines, three display options and conditional blocks.
+Everything in version 1 stays as it is; a version 1 file keeps its meaning and
+its fingerprint. A version 1 file that uses any field or value below is
+refused.
+
+```ts
+interface ContentDocumentV2 {
+  schemaVersion: 2;
+  contentId: string; // as version 1
+  title?: string; // as version 1
+  lang?: string;
+  dir?: 'ltr' | 'rtl';
+  firstWordEmphasis?: boolean; // display options: document, page or verse
+  quoteMarks?: boolean;
+  justify?: boolean;
+  flags?: Flag[]; // 1-32 when present; IDs unique
+  pages: Page[]; // 1-5000
+}
+interface Flag {
+  id: string; // 1-32: a-z, 0-9 and "-", starting and ending with a letter or digit
+  label: string; // 1-100, shown on one line
+}
+interface Page {
+  dir?: 'ltr' | 'rtl';
+  lang?: string;
+  firstWordEmphasis?: boolean;
+  quoteMarks?: boolean;
+  justify?: boolean;
+  blocks: Block[]; // 1-1000
+}
+// Every block may also have `dir`, `lang` and `when` (a declared flag ID).
+type Block =
+  | { type?: 'paragraph' | 'heading'; text: string } // 0-20000, as version 1
+  | {
+      type: 'verse';
+      label?: string; // 1-32
+      text?: string; // 1-20000; exactly one of text and parts
+      parts?: [string, string]; // two halves, each 1-10000, not only whitespace
+      firstWordEmphasis?: boolean;
+      quoteMarks?: boolean;
+      justify?: boolean;
+    }
+  | { type: 'instruction'; text: string }; // 1-500
+```
+
+Example:
+
+```json
+{
+  "schemaVersion": 2,
+  "contentId": "acme/psalm-136",
+  "lang": "he",
+  "dir": "rtl",
+  "flags": [{ "id": "evening", "label": "ערב" }],
+  "pages": [
+    {
+      "firstWordEmphasis": true,
+      "blocks": [
+        { "type": "instruction", "text": "קוראים בקול:" },
+        { "type": "verse", "parts": ["הודו לה' כי טוב", "כי לעולם חסדו."] },
+        { "type": "verse", "label": "ט", "text": "את הירח וכוכבים...", "when": "evening" }
+      ]
+    }
+  ]
+}
+```
+
+How the reader shows them:
+
+- **Verse**: one paragraph. A `label` comes first, in the accent colour and
+  bold, then a space (an author who wants "א." or "(12)" writes it). Two
+  `parts` are shown as `A – B`: a no-break space, an en dash and a space
+  between them, so the dash stays at the end of the first half's line.
+- **Display options**, at document, page or verse level; the closest level
+  wins and `false` switches off an inherited `true`:
+  - `firstWordEmphasis`: the first word (up to the first whitespace, of the
+    first half for two parts) in the accent colour and bold. Never on a
+    verse with a label.
+  - `quoteMarks`: quote marks around the verse text (not the label), drawn
+    by CSS by the verse's language (`„…”` for Hebrew and Yiddish, `«…»` for
+    Arabic, `“…”` otherwise); they are not part of the text or of a copy.
+  - `justify`: justified, the last line at the verse's start side, at every
+    width.
+  - They apply to verses only. Paragraphs, headings and instructions ignore
+    them.
+- **Instruction**: a smaller, muted line with a bar at its start side. Screen
+  readers hear "Instruction:" (in the interface language) before it.
+- `dir: "auto"` on a two-part verse takes its direction from the first half.
+- **Flags and `when`**: a block with `when` is shown only while the reader has
+  that flag turned on (a book with `flags` gets a **Sections** button in the
+  header; flags start off). A hidden block takes no space. A page whose
+  blocks are all hidden still counts as a page; it shows "Nothing to show on
+  this page" with a button to show it. Every `when` must name a declared
+  flag. Flag choices stay on the device and are never sent to a group (see
+  [Reloads, phone locks and storage](#reloads-phone-locks-and-storage)).
+
+Limits for version 2 (on top of the version 1 ones, which are unchanged):
+
+| Limit                        | Value   |
+| ---------------------------- | ------- |
+| Paragraph and heading `text` | 0-20000 |
+| Verse `text`                 | 1-20000 |
+| Each verse half (`parts`)    | 1-10000 |
+| Verse `label`                | 1-32    |
+| Instruction `text`           | 1-500   |
+| Entries in `flags`           | 1-32    |
+| Flag `id` (and `when`)       | 1-32    |
+| Flag `label`                 | 1-100   |
+
+Validation is strict as in version 1, per block type: a field a type doesn't
+allow (a `label` on a paragraph, `parts` on an instruction) is an unknown
+field. Also refused: a verse with neither or both of `text` and `parts`,
+`parts` that is not a list of two texts, a half with only whitespace, an
+empty `flags` list, a repeated flag ID and a `when` that names no declared
+flag. The verse `label` and the flag `label` refuse bidi control characters
+(U+061C, U+200E, U+200F, U+202A-U+202E, U+2066-U+2069), so two labels can't
+look alike or show in a misleading order; body text keeps them.
 
 ## Fingerprint
 
@@ -410,6 +531,43 @@ Test vector (`test/fixtures/fingerprint-vector.json`):
 ```
 
 Fingerprint: `a8672a8d9ccb84e903c9167de7dbe3d1a7b4cd42f00d53a3872687c1e7f58aee`
+
+Version 2 uses the same algorithm. Every version 2 field counts, `flags`,
+`when` and the display options included, and so do blocks hidden by a flag:
+the fingerprint covers the whole file, whatever the reader shows. Test vector
+(`test/fixtures/fingerprint-vector-v2.json`):
+
+```json
+{
+  "schemaVersion": 2,
+  "contentId": "acme/fingerprint-vector-v2",
+  "title": "תהלים",
+  "dir": "rtl",
+  "lang": "he",
+  "justify": true,
+  "flags": [{ "id": "evening", "label": "ערב" }],
+  "pages": [
+    {
+      "quoteMarks": true,
+      "blocks": [
+        { "type": "instruction", "text": "אומרים:", "when": "evening" },
+        { "type": "verse", "label": "א", "text": "שיר המעלות" },
+        { "type": "verse", "parts": ["הודו לה׳ כי טוב", "כי לעולם חסדו"], "justify": false }
+      ]
+    },
+    {
+      "dir": "ltr",
+      "lang": "en",
+      "firstWordEmphasis": true,
+      "blocks": [
+        { "type": "verse", "label": "1", "text": "The LORD is my shepherd; I shall not want." }
+      ]
+    }
+  ]
+}
+```
+
+Fingerprint: `0c6a8c82af2b61e57f36061c1e250e4d0084abcd6b08279ccdeeb3ce9ec9b126`
 
 ### Group metadata and comparison
 
@@ -481,7 +639,10 @@ Schema v1 has no inline markup or spans.
    `/?book=<namespace>%2F<slug>`.
 
 The samples in `content/samples/` are public domain (Psalms in Hebrew, the
-opening of _Pride and Prejudice_) or written for this project.
+opening of _Pride and Prejudice_, Psalm 23 in the King James Version) or
+written for this project. `samples/verses-he` shows schema version 2: verse
+labels, two-part lines, instructions, the display options and two flags,
+`morning` and `evening`.
 
 ## Groups
 
@@ -643,6 +804,20 @@ A leader whose connection drops for less than the app's
 `disconnectGraceSeconds` (default 30) comes back still leading. Reconnecting
 takes a few seconds, so a deployment that needs a full 30-second phone lock to
 be safe sets `disconnectGraceSeconds` to 45.
+
+The flags a reader turns on (schema version 2) are the one thing kept in
+`localStorage`
+([ADR 0027](../../docs/decisions/0027-reader-flag-choices-in-local-storage.md)):
+one key per book, `reader:v1:flags:<contentId>`, holding
+`{"v":1,"on":["<flag id>", ...]}`. It is written only when a flag is turned
+on and removed when none is. Unlike the group state it **outlives the tab**,
+so on a shared device the next reader sees the same parts shown, and the keys
+name the books where a flag was used. The What to show sheet says
+"Remembered on this device. Hide all clears it."; **Hide all** (or clearing
+the site's data) removes the key. A stored value that is not valid is deleted.
+When storage is blocked or full, flags still work until the page is closed,
+and the sheet says they can't be saved. Flags are never sent to the sync
+server, never put in a URL and never change the page index.
 
 ### End-to-end checks
 

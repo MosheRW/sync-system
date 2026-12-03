@@ -94,6 +94,8 @@ export function renderApp(options: {
   fetchImpl?: FetchLike;
   loader?: ContentLoader;
   storage?: StorageLike | null;
+  /** The flag choices' storage (ADR 0027); absent: in memory only. */
+  flagStorage?: StorageLike | null;
   qrLanding?: QrLanding | null;
   syncClient?: SyncClientLike;
   pastedLinks?: PastedLinkSignal;
@@ -116,6 +118,7 @@ export function renderApp(options: {
       entries={ENTRIES}
       loader={loader}
       storage={options.storage ?? null}
+      flagStorage={options.flagStorage ?? null}
       qrLanding={options.qrLanding ?? null}
       {...(options.syncClient ? { syncClient: options.syncClient } : {})}
       {...(options.pastedLinks ? { pastedLinks: options.pastedLinks } : {})}

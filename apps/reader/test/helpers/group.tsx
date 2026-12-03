@@ -19,6 +19,8 @@ export async function renderGroupApp(
   options: {
     client?: FakeSyncClient;
     storage?: MemoryStorage;
+    flagStorage?: MemoryStorage;
+    fetchImpl?: Parameters<typeof renderApp>[0]['fetchImpl'];
     location?: { search?: string; pathname?: string };
     uiLang?: 'en' | 'he';
     config?: Parameters<typeof testConfig>[2];
@@ -32,6 +34,8 @@ export async function renderGroupApp(
     config: testConfig(options.entry ?? 'library', 'on', { sync: SYNC, ...options.config }),
     location: options.location ?? PRIDE,
     storage,
+    ...(options.flagStorage ? { flagStorage: options.flagStorage } : {}),
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
     syncClient: client,
     uiLang: options.uiLang ?? 'en',
     ...(options.pastedLinks ? { pastedLinks: options.pastedLinks } : {}),

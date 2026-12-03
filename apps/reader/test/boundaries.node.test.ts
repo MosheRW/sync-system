@@ -68,6 +68,28 @@ describe('dependencies stay confined (#24 security R10)', () => {
   });
 });
 
+describe('localStorage stays confined (ADR 0027, #123)', () => {
+  const files = sourceFiles(srcDir);
+  // Code only: comments may name it.
+  const code = (file: string) =>
+    readFileSync(file, 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(^|[^:])\/\/.*$/gm, '$1');
+
+  it('is read only by the guard, and handed only to the flag store at the app root', () => {
+    const users = files
+      .filter((file) => /\blocalStorage\b/.test(code(file)))
+      .map((file) => relative(srcDir, file).split(sep).join('/'));
+    expect(users).toEqual(['group/session-store.ts']);
+    const guarded = files
+      .filter((file) => /\bsafeLocalStorage\b/.test(code(file)))
+      .map((file) => relative(srcDir, file).split(sep).join('/'))
+      .filter((file) => file !== 'group/session-store.ts');
+    // Created once at the app root and given to createFlagStore; nothing else asks for it.
+    expect(guarded.every((file) => ['main.tsx', 'app/App.tsx'].includes(file))).toBe(true);
+  });
+});
+
 describe('ESLint bans HTML sinks and boundary imports in the app (AC18, AC19, security C6)', () => {
   const eslint = new ESLint({ cwd: workspaceRoot });
   const lint = async (code: string) => {

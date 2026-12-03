@@ -156,6 +156,16 @@ export class RedisKeys {
     return `${this.base}:lj:${check(NAMESPACE_PATTERN, namespace, 'namespace')}`;
   }
 
+  /**
+   * The app's wrong-door budget (#99): sorted set, member = 16 random hex
+   * chars per reserved door-code attempt (a correct code's reservation is
+   * removed again), score = its time (server ms); expires a window after
+   * the last reservation.
+   */
+  appDoorBudget(namespace: string): string {
+    return `${this.base}:ld:${check(NAMESPACE_PATTERN, namespace, 'namespace')}`;
+  }
+
   /** An ended group, by hashed ref only. */
   ended(ref: string): string {
     return `${this.base}:e:${check(REF_PATTERN, ref, 'ref')}`;

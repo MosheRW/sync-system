@@ -1,5 +1,5 @@
 import { type ReactNode, type RefObject, useEffect, useId, useRef } from 'react';
-import styles from './group.module.css';
+import styles from './Dialog.module.css';
 
 export interface DialogProps {
   /** `alertdialog` for confirmations and the version warning (design 6.11, 6.16). */
@@ -105,6 +105,8 @@ export function Dialog({
       {...(describedBy !== undefined ? { 'aria-describedby': describedBy } : {})}
       aria-modal="true"
       className={variant === 'sheet' ? styles.sheet : styles.dialog}
+      // Lets callers' styles tell a centred dialog from a sheet (group danger buttons).
+      data-dialog-variant={variant}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         // jsdom fires no `cancel`; browsers fire it after this keydown is not prevented.

@@ -5,9 +5,13 @@ import { contentSchemaV1 } from '../src/content/schema.js';
 import { z } from '../src/content/zod.js';
 import { docText, validDoc } from './helpers/content.js';
 
+function firstBlock(doc: Record<string, unknown>): Record<string, unknown> {
+  return (doc['pages'] as { blocks: Record<string, unknown>[] }[])[0]!.blocks[0]!;
+}
+
 describe('content schema v1 (AC1, ADR 0004)', () => {
-  it('declares the supported range 1..1 (AC17)', () => {
-    expect(SUPPORTED_SCHEMA).toEqual({ min: 1, max: 1 });
+  it('declares the supported range 1..2 (AC17, #123 AC1)', () => {
+    expect(SUPPORTED_SCHEMA).toEqual({ min: 1, max: 2 });
   });
 
   it('accepts the documented fields and keeps them as written', () => {
@@ -106,6 +110,29 @@ describe('content schema v1 (AC1, ADR 0004)', () => {
       ok: false,
       error: { code: 'invalid-value', detail: 'unknown block type "quote"' },
     });
+  });
+
+  type Change = (d: Record<string, unknown>) => void;
+  it.each<[string, Change, string]>([
+    ['flags', (d) => (d['flags'] = [{ id: 'a', label: 'A' }]), 'unknown-field'],
+    ['document firstWordEmphasis', (d) => (d['firstWordEmphasis'] = true), 'unknown-field'],
+    ['document quoteMarks', (d) => (d['quoteMarks'] = true), 'unknown-field'],
+    ['document justify', (d) => (d['justify'] = false), 'unknown-field'],
+    [
+      'page justify',
+      (d) => ((d['pages'] as Record<string, unknown>[])[0]!['justify'] = true),
+      'unknown-field',
+    ],
+    ['block label', (d) => (firstBlock(d)['label'] = '1'), 'unknown-field'],
+    ['block parts', (d) => (firstBlock(d)['parts'] = ['a', 'b']), 'unknown-field'],
+    ['block when', (d) => (firstBlock(d)['when'] = 'a'), 'unknown-field'],
+    ['block quoteMarks', (d) => (firstBlock(d)['quoteMarks'] = true), 'unknown-field'],
+    ['type verse', (d) => (firstBlock(d)['type'] = 'verse'), 'invalid-value'],
+    ['type instruction', (d) => (firstBlock(d)['type'] = 'instruction'), 'invalid-value'],
+  ])('a v1 file using the v2 %s is refused (#123 AC3)', (_name, change, code) => {
+    const doc = validDoc();
+    change(doc);
+    expect(parseContentText(JSON.stringify(doc))).toMatchObject({ ok: false, error: { code } });
   });
 
   it('is built with JIT off, so the CSP needs no unsafe-eval (C7)', () => {
