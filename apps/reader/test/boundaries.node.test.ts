@@ -90,6 +90,69 @@ describe('localStorage stays confined (ADR 0027, #123)', () => {
   });
 });
 
+describe('the authoring aid stays a local, offline tool (#125 AC10, security C9)', () => {
+  const toolsDir = join(appRoot, 'tools');
+  const serverDir = join(appRoot, 'server');
+  const contentDir = join(srcDir, 'content');
+  const toolFiles = sourceFiles(toolsDir);
+  const specifiers = (file: string) =>
+    [...readFileSync(file, 'utf8').matchAll(IMPORT)].map((m) => m[1] ?? m[2] ?? '');
+  const inside = (dir: string, target: string) => !relative(dir, target).startsWith('..');
+  // Code only: comments may name what the code must not do.
+  const code = (file: string) =>
+    readFileSync(file, 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(^|[^:])\/\/.*$/gm, '$1');
+
+  it('scans the tool sources', () => {
+    expect(toolFiles.map((file) => relative(toolsDir, file).split(sep).join('/'))).toContain(
+      'author/cli.ts',
+    );
+  });
+
+  it('is never imported by the app or the server', () => {
+    for (const file of [...sourceFiles(srcDir), ...sourceFiles(serverDir)]) {
+      for (const specifier of specifiers(file)) {
+        if (!specifier.startsWith('.')) continue;
+        const target = join(file, '..', specifier);
+        expect(inside(toolsDir, target), `${relative(appRoot, file)} -> ${specifier}`).toBe(false);
+      }
+    }
+  });
+
+  it('imports no network, process, worker or vm module', () => {
+    const banned =
+      /^(node:)?(child_process|worker_threads|vm|http|https|http2|net|tls|dgram|dns)(\/|$)|^undici(\/|$)/;
+    for (const file of toolFiles) {
+      for (const specifier of specifiers(file)) {
+        expect(specifier, relative(appRoot, file)).not.toMatch(banned);
+      }
+    }
+  });
+
+  it('never fetches, evaluates code or imports dynamically', () => {
+    for (const file of toolFiles) {
+      const text = code(file);
+      const where = relative(appRoot, file);
+      expect(text, where).not.toMatch(/\bfetch\s*\(/);
+      expect(text, where).not.toMatch(/\beval\s*\(/);
+      expect(text, where).not.toMatch(/\bnew\s+Function\b/);
+      expect(text, where).not.toMatch(/\bimport\s*\(/);
+    }
+  });
+
+  it('keeps the converter pure: only the reader content modules and its own files', () => {
+    for (const file of toolFiles.filter((f) => !f.endsWith(`${sep}cli.ts`))) {
+      for (const specifier of specifiers(file)) {
+        const where = `${relative(appRoot, file)} -> ${specifier}`;
+        expect(specifier.startsWith('.'), where).toBe(true);
+        const target = join(file, '..', specifier);
+        expect(inside(contentDir, target) || inside(toolsDir, target), where).toBe(true);
+      }
+    }
+  });
+});
+
 describe('ESLint bans HTML sinks and boundary imports in the app (AC18, AC19, security C6)', () => {
   const eslint = new ESLint({ cwd: workspaceRoot });
   const lint = async (code: string) => {

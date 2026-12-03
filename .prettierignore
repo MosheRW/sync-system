@@ -1,6 +1,7 @@
 pnpm-lock.yaml
 dist
 dist-server
+dist-tools
 coverage
 node_modules
 .claude

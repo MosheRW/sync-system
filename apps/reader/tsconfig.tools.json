@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // Node only, like tsconfig.server.json: the authoring aid (#125) is a
+    // local CLI built by the `author` script into dist-tools/, never part of
+    // the app bundle or the image.
+    "lib": ["ES2023"],
+    "types": ["node"],
+    "customConditions": [],
+    "rootDir": ".",
+    "outDir": "dist-tools",
+    "declaration": false,
+    "sourceMap": false
+  },
+  "include": ["tools"]
+}

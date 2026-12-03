@@ -10,9 +10,10 @@
     "build": "vite build && tsc -p tsconfig.server.json",
     "preview": "vite preview",
     "start": "node dist-server/server/main.js",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.tools.json --noEmit",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "author": "tsc -p tsconfig.tools.json && node dist-tools/tools/author/cli.js"
   },
   "dependencies": {
     "zod": "^4.6.7"
