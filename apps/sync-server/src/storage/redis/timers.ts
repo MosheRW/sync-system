@@ -51,7 +51,7 @@ function parseTimer(raw: unknown): { data: TimerData | undefined } | undefined {
   }
   if (typeof value !== 'object' || value === null) return undefined;
   const { at, data } = value as { at?: unknown; data?: unknown };
-  // Same range RELEASE_CLAIM accepts (0 <= at <= 2^53) (#164).
+  // Same range RELEASE_CLAIM accepts (0 <= at < 2^53) (#164).
   if (typeof at !== 'number' || !Number.isSafeInteger(at) || at < 0) return undefined;
   if (data === undefined) return { data: undefined };
   const { term, at: dataAt } = data as { term?: unknown; at?: unknown };
