@@ -2,7 +2,7 @@
 - Path: fast
 - Phase: architecture
 - Branch: fix/172-stalled-redis-test-timeout
-- PR: none
+- PR: #173
 - Plan approved by user: no
 - Security-sensitive: no
 - Review rounds: 0
