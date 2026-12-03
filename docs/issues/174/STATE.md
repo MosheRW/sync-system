@@ -1,17 +1,18 @@
 # State: #174 feat: production compose with nginx and Let's Encrypt for server and reader
 - Path: full
-- Phase: implementation
+- Phase: validation
 - Branch: feat/174-production-compose
 - PR: #175
 - Plan approved by user: yes
 - Security-sensitive: yes (internet exposure, TLS, secrets)
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - pm spec update: sonnet (default) → DONE
 - architect plan: opus (default; security-sensitive) → DONE
 - architect revise (Gate 2 decisions): opus (rule: revision of a security-sensitive plan) → DONE
+- qa validate (round 1): opus (NEXT_MODEL from engineer; security-sensitive) → PASS
 ## Open questions
 - Resolved at Gate 1: IPv4 only; conservative env-overridable rate limits; /health and /ready private
 - Verified by architect: READER_SYNC_URL and key are runtime env (no rebuild); pins server 1.1.0 and reader 1.0.0 by digest (see architecture.md)
@@ -101,3 +102,15 @@
   ubuntu's `dash`, and the scripts also ran under busybox `ash` in the
   smoke containers.
 
+## QA verdict (round 1, 2026-12-03): PASS
+- Checks: lint, typecheck, test, build, audit (high), `config -q` all pass;
+  CI paused repo-wide (workflow_dispatch only), so no PR checks.
+- Smoke run repeated by QA (Docker Desktop, ports 18080/18443, local images
+  verified against the pinned amd64 manifests): all steps pass, including
+  hold/unhealthy, port conflict, re-copy, smoke-check with RC2 modes, 429
+  burst, recreate without nginx restart, reload on a new serial, and the
+  config-error hold.
+- Criteria: 17/17 met; AC7 and AC8 real Let's Encrypt issuance and
+  dry-run remain manual for the maintainer.
+- Non-blocking: duplicate nosniff on non-upgrade /ws responses; smoke-check
+  RC2 step needs MSYS_NO_PATHCONV for docker under Git Bash.
