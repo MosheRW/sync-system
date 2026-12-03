@@ -1,16 +1,17 @@
 # State: #164 chore: small pre-existing findings from #150/#152/#151 reviews
 - Path: fast
-- Phase: architecture
+- Phase: validation
 - Branch: chore/164-review-findings
 - PR: #165
-- Plan approved by user: no
+- Plan approved by user: yes (Gate 2, 2026-12-03)
 - Security-sensitive: no
 - Review rounds: 0
-- Last updated by: architect
-- Stack: stacked on #163's branch (`build/163-ws`), merge bottom-up
+- Last updated by: engineer
+- Stack: Stacked on #166, merge bottom-up: #166 -> #165 -> #167
 ## Model log
 - pm groom: sonnet (default) → DONE
 - architect plan: opus (default) → DONE
+- engineer implement: sonnet (architect Implementer model) → DONE
 ## Open questions
 - none
 ## Deviations from plan
