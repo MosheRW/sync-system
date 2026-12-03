@@ -1,16 +1,18 @@
 # State: #172 fix: stalled-redis outage test times out and blocks 1.1.0 release
 - Path: fast
-- Phase: implementation
+- Phase: validation
 - Branch: fix/172-stalled-redis-test-timeout
 - PR: #173
 - Plan approved by user: yes
+- QA verdict: PASS (round 1)
 - Security-sensitive: no
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
 ## Model log
 - pm: Claude Sonnet 5.5 (default) → DONE
 - architect: Claude Sonnet 5.5 (fast path, orchestrator choice) → DONE
 - engineer implement: Claude Sonnet 5.5 (architect's Implementer model) -> DONE
+- qa: Claude Sonnet 5.5 (NEXT_MODEL, review round 1) -> PASS (C4 6/6, full suite, lint, typecheck green; C4 fails on main)
 ## Open questions
 - none
 ## Deviations from plan
