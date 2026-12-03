@@ -2,7 +2,7 @@
 - Path: full
 - Phase: architecture
 - Branch: feat/124-repeat-counter
-- PR: none
+- PR: #169 (draft, base feat/123-verse-display)
 - Plan approved by user: no
 - Security-sensitive: yes
 - Review rounds: 0
