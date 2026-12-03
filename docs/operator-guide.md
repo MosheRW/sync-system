@@ -40,7 +40,7 @@ Tags: `X.Y.Z` (one release), `X.Y`, `X` and `latest` (moving), for
 ```yaml
 services:
   sync-server:
-    image: ghcr.io/mosherw/sync-system-server:1.0.0 # pin X.Y.Z or a digest
+    image: ghcr.io/mosherw/sync-system-server:1.1.0 # pin X.Y.Z or a digest
     restart: unless-stopped
     ports:
       - '127.0.0.1:8080:8080' # put TLS and a reverse proxy in front
@@ -783,6 +783,13 @@ notes) and the notes below, then roll the instances. The version rules are in
 [`docs/versioning.md`](versioning.md): a patch or minor release needs no
 config change; a major release lists what to change.
 
+- **1.1.0:** a minor release with no required config change. It adds the
+  optional `TOKEN_SECRET_FILE`, `TOKEN_SECRET_PREVIOUS_FILE` and
+  `REDIS_URL_FILE` variables, shared join and door budgets across instances,
+  and the `ws` 8.23.0 update (GHSA-37g9-w4hg-h9qr). **If you pin the `:1.0`
+  image tag, move to `:1.1` or `:1`** (or pin `1.1.0`): `:1.0` stays on 1.0.0
+  and does not get the `ws` fix.
+
 - **1.0.0, the first public release:** the server image is now
   `ghcr.io/mosherw/sync-system-server` (mirror
   `docker.io/moshewin/sync-system-server`) and the packages are
@@ -953,7 +960,7 @@ stays as it is:
 ```yaml
 services:
   sync-server:
-    image: ghcr.io/mosherw/sync-system-server:1.0.0 # pin X.Y.Z or a digest
+    image: ghcr.io/mosherw/sync-system-server:1.1.0 # pin X.Y.Z or a digest
     restart: unless-stopped
     ports:
       - '127.0.0.1:8080:8080'

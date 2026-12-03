@@ -28,7 +28,7 @@ Scope of items 7-9 is taken from the PRD ("Product 1: the reading app", "Deliver
 
 ## Parked follow-ups
 
-- #9 `fix(client): harden forgetAllGroups cut-off against clock skew (follow-up to #7)`: done (PR #72 merged 2026-11-25 as f732c3e): `docs/issues/9/`. Not yet in a published client; #129 releases it as 1.0.1.
+- #9 `fix(client): harden forgetAllGroups cut-off against clock skew (follow-up to #7)`: done (PR #72 merged 2026-11-25 as f732c3e): `docs/issues/9/`. Not yet in a published client; #129 releases it as 1.1.0.
 - #12 `fix(server): limit group creation and live groups per app (follow-up to #10)`: done (PR #46 merged 2026-11-22 as 145ca98).
 - #21 `fix(reader): enforce trusted types in the csp (follow-up to #19)`: done (PR #49 merged 2026-11-23 as 8242f68; blocker for 9c).
 - #27 Hebrew header bidi bugs (follow-up to #19): done (PR #73 merged 2026-11-25 as 3fcf1a9): `docs/issues/27/`. QA saw it again in 8b (#25).
@@ -77,7 +77,7 @@ Scope of items 7-9 is taken from the PRD ("Product 1: the reading app", "Deliver
 - #126 `test(server): close the last gaps in the operator-guide secret check (follow-up to #59)` (security N1-N3, low): done (PR #136 merged 2026-12-01 as 0743d25): `docs/issues/126/`.
 - #127 `test(sync-server): heartbeat 'keeps a client that answers pings' flaky under load` (seen during #59): done (PR #147 merged 2026-12-01 as ab8cee7): `docs/issues/127/`.
 - #128 `fix(release): run reader R2 checks without the npm packages dry run (follow-up to #77)`: done (PR #140 merged 2026-12-01 as 22264c6, first PR of GitHub stack #144); #100 was folded into it: `docs/issues/128/`. Follow-up #139 is done.
-- #129 `chore(release): release the unreleased client changes as 1.0.1`: open. The client on main differs from the published 1.0.0 (the #9 fix), so the #92 guard fails `pnpm release:dry-run` (#128).
+- #129 `chore(release): release the unreleased client changes as 1.1.0`: versioned in PR #167 (stacked on #165, merge bottom-up #166, #165, #167); publishing by hand is pending (RELEASING.md Phase B). 1.1.0 rather than 1.0.1 because the new `_FILE` variables are a minor change under `docs/versioning.md`. The client on main differs from the published 1.0.0 (the #9 fix), so the #92 guard fails `pnpm release:dry-run` (#128) until the bump. on main differs from the published 1.0.0 (the #9 fix), so the #92 guard fails `pnpm release:dry-run` (#128).
 - #131 `test(server): drop scripting and keyspace-scan commands from the userWithoutGet ACL user` (follow-up to #113, security low 1): done (PR #137 merged 2026-12-01 as 4f476f2): `docs/issues/131/`. Follow-up #142 (security M1) is done.
 - #134 `test(server): close secrets-context gap and add CODEOWNERS for the ci.yml guard (follow-up to #56)`: done (PR #138 merged 2026-12-01 as ca89e93): `docs/issues/134/`. Follow-up #141 is done.
 - #139 `fix(release): Node image bump dry run can fail the #92 integrity check on a new image digest` (found by #100's architect): done (PR #157 merged 2026-12-01 as 504f288, top PR of the release stack #154, #156, #157, merged bottom-up); ADR 0029 accepted: `docs/issues/139/`.
