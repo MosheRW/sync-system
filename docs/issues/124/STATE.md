@@ -1,24 +1,27 @@
 # State: #124 feat(reader): repeat counter for verses recited several times
 - Path: full
-- Phase: implementation
+- Phase: validation
 - Branch: feat/124-repeat-counter
 - PR: #169 (ready for review, base feat/123-verse-display)
 - Plan approved by user: yes (Gate 2, 2026-12-03)
 - Security-sensitive: yes
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
 ## Model log
 - pm groom: sonnet (default) → DONE
 - designer: sonnet (default; badge follows #123 patterns) → DONE
 - architect: opus (designer NEXT_MODEL + rule: sync-protocol state, security-sensitive) → DONE
 - security plan: opus (rule) → PASS
 - engineer implement: opus (rule/Implementer model) → DONE
+- qa round 1: opus (engineer NEXT_MODEL: subtle group state logic) → PASS
 ## Gate 2 decisions (user, 2026-12-03: all recommendations approved)
 - ADR 0032: A1 (dense counts array by counted-verse ordinal) and B1 (version chosen by the book: books without `repeat` send byte-identical v1, books with `repeat` always send v2, new readers accept both). ADR 0032 Accepted; row in docs/conventions.md; next free ADR 0033.
 - A3: "pending" = not yet handed to a connected sync client (no packages/client change).
 - A4: documented exception to Gate 1 Q6: counts are in the sync client's per-tab sessionStorage recovery data (leader's tab only); the reader stores nothing (ADR 0032, README "Reloads, phone locks and storage", security C15).
 - Design defaults D1-D5 and architecture defaults A1, A2, A5 accepted as written.
 - Security controls C1-C15 mandatory; advisories fixed: M1 (bounded sends, test with an always-failing updatePosition; the hook returns ActionResult, it never throws), L1 (-0 normalised), L4 (key stride from the block limits, with a test), L5 (README 1400-byte minimum; create shows a payload-size error).
+## QA verdict
+- Round 1: PASS (lint, reader typecheck, vitest 1466/1466, build, Playwright 19/19 incl. repeat.spec.ts; AC1-AC22 met; all 14 commits signed). Deviations accepted. Notes: stale PR body (ADR shown as Proposed), next-free-ADR line conflicts trivially with main, leader zero-seed if role precedes position (no path found).
 ## Open questions
 - None.
 ## Deviations from plan
