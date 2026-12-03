@@ -5,8 +5,8 @@
 - PR: #167 (draft, base `chore/164-review-findings` / #165)
 - Plan approved by user: yes (Gate 2, 2026-12-03, version 1.1.0)
 - Security-sensitive: no
-- Review rounds: 1
-- Last updated by: engineer
+- Review rounds: 2
+- Last updated by: qa
 - Stack: stacked on #165, merge bottom-up: #166 -> #165 -> #167
 ## Model log
 - pm groom: sonnet (default) → DONE
@@ -14,6 +14,7 @@
 - engineer implement: sonnet (architect Implementer model) → DONE
 - qa validation round 1: sonnet (NEXT_MODEL) → FAIL (roadmap #129 line garbled; architecture merge-order wording)
 - engineer fix round 1: opus (rule: fix rounds opus) → DONE
+- qa validation round 2: opus (rule: round 2 opus) → PASS
 ## Open questions
 - none (version decided at Gate 2: 1.1.0)
 ## Deviations from plan
