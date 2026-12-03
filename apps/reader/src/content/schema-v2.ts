@@ -106,6 +106,14 @@ const blockSchemaV2 = z.strictObject({
   firstWordEmphasis: z.boolean().optional(),
   quoteMarks: z.boolean().optional(),
   justify: z.boolean().optional(),
+  // Verse only (ADR 0032): how many times the verse is recited. No coercion
+  // or default (C3, #124 C11): `"3"` and `2.5` are refused.
+  repeat: z
+    .number()
+    .int()
+    .min(CONTENT_LIMITS_V2.repeatMin)
+    .max(CONTENT_LIMITS_V2.repeatMax)
+    .optional(),
 });
 
 const pageSchemaV2 = z.strictObject({
@@ -177,6 +185,8 @@ export type VerseBlockV2 = BlockCommon &
     /** Exactly one of `text` and `parts`. */
     text?: string;
     parts?: [string, string];
+    /** Integer 2-1000: the verse is recited this many times (ADR 0032). */
+    repeat?: number;
   };
 
 export type InstructionBlockV2 = BlockCommon & {
@@ -205,7 +215,7 @@ export type ContentDocumentV2 = DisplayOptions & {
 /** A rule broken in step 2: a path in the file and an existing error code (AC3). */
 export interface V2RuleIssue {
   path: (string | number)[];
-  code: 'unknown-field' | 'missing-field' | 'invalid-value' | 'empty' | 'too-long';
+  code: 'unknown-field' | 'missing-field' | 'invalid-value' | 'empty' | 'too-long' | 'too-many';
   /** Author-facing text; file values are already quoted and truncated. */
   detail: string;
 }
@@ -220,6 +230,7 @@ const VERSE_FIELDS: readonly BlockField[] = [
   'firstWordEmphasis',
   'quoteMarks',
   'justify',
+  'repeat',
 ];
 
 /** Fields allowed per block type (ADR 0028 B1). A `Map`, never an object lookup (L3). */
@@ -253,11 +264,24 @@ export function checkV2Rules(doc: ParsedV2, quote: (value: string) => string): V
     declared.add(id);
   }
 
+  let counted = 0;
   for (let p = 0; p < doc.pages.length; p++) {
     const blocks = doc.pages[p]!.blocks;
     for (let b = 0; b < blocks.length; b++) {
-      const issue = checkBlock(blocks[b]!, declared, quote);
+      const block = blocks[b]!;
+      const issue = checkBlock(block, declared, quote);
       if (issue) return { ...issue, path: ['pages', p, 'blocks', b, ...issue.path] };
+      // The counted-verse cap (ADR 0032): it bounds the group position's counts.
+      if (block.repeat !== undefined) {
+        counted++;
+        if (counted > CONTENT_LIMITS_V2.countedVerses) {
+          return {
+            path: ['pages', p, 'blocks', b, 'repeat'],
+            code: 'too-many',
+            detail: `has more than ${CONTENT_LIMITS_V2.countedVerses} verses with repeat`,
+          };
+        }
+      }
     }
   }
   return null;

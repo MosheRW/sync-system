@@ -152,6 +152,7 @@ describe('computeFingerprint for schema v2 (#123 AC4, AC18)', () => {
       },
     ],
     ['instruction to verse', (d) => (d.pages[0]!.blocks[0]!['type'] = 'verse')],
+    ['repeat added (#124 AC2)', (d) => (d.pages[0]!.blocks[1]!['repeat'] = 3)],
     [
       'text to parts',
       (d) => {
@@ -162,5 +163,42 @@ describe('computeFingerprint for schema v2 (#123 AC4, AC18)', () => {
     ],
   ])('changes when the %s changes', async (_what, change) => {
     expect(await variantV2(change)).not.toBe(VECTOR_V2_FINGERPRINT);
+  });
+});
+
+describe('computeFingerprint with verse repeat (#124 AC2, C12)', () => {
+  const withRepeat = (repeat: number) =>
+    variantV2((d) => (d.pages[0]!.blocks[1]!['repeat'] = repeat));
+
+  it('changes when repeat changes, and is deterministic', async () => {
+    const three = await withRepeat(3);
+    expect(three).not.toBe(VECTOR_V2_FINGERPRINT);
+    expect(await withRepeat(7)).not.toBe(three);
+    expect(await withRepeat(3)).toBe(three);
+  });
+
+  it('ignores key order and whitespace around repeat', async () => {
+    const doc = JSON.parse(vectorV2Text) as DocV2;
+    doc.pages[0]!.blocks[1] = { repeat: 3, text: 'שיר המעלות', label: 'א', type: 'verse' };
+    const expected = await withRepeat(3);
+    expect(await computeFingerprint(parsed(JSON.stringify(doc)))).toBe(expected);
+    expect(await computeFingerprint(parsed(JSON.stringify(doc, null, 2)))).toBe(expected);
+  });
+
+  it('hashes the raw file value and the validated value the same', async () => {
+    const doc = JSON.parse(vectorV2Text) as DocV2;
+    doc.pages[0]!.blocks[1]!['repeat'] = 7;
+    const raw = JSON.parse(JSON.stringify(doc)) as CanonicalJsonValue;
+    const validated = parsed(JSON.stringify(doc));
+    expect(validated).toEqual(raw);
+    expect(await computeFingerprint(validated)).toBe(await computeFingerprint(raw));
+  });
+
+  it('hashes 2.0 in the file as 2 (RFC 8785)', async () => {
+    const doc = JSON.parse(vectorV2Text) as DocV2;
+    doc.pages[0]!.blocks[1]!['repeat'] = 2;
+    const text = JSON.stringify(doc).replace('"repeat":2', '"repeat":2.0');
+    expect(text).toContain('"repeat":2.0');
+    expect(await computeFingerprint(parsed(text))).toBe(await withRepeat(2));
   });
 });
