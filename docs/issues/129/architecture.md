@@ -254,7 +254,7 @@ changeset plus two docs files; no open decision once Gate 2 picks `V`.
 
 Agents stop at the merged release PR. The user runs these by hand, in Git
 Bash, per `RELEASING.md` (the blocks there are the source of truth; this is
-the order with this version). Replace `V` with the Gate 2 version.
+the order with this version). Gate 2 decision: `V` = `1.1.0` (the user chose the minor).
 
 **Phase A (finish):**
 1. Review the versions and changelogs on this PR; run or read QA's
@@ -267,7 +267,7 @@ the order with this version). Replace `V` with the Gate 2 version.
    [moby/buildkit advisories](https://github.com/moby/buildkit/security/advisories)
    for the pinned `v0.35.1`. Step 0 (ownership checklist) is first release
    only: skip.
-1. Setup lines with `export V=1.1.0` (or `1.0.1`) and `export PR=<n>`, where
+1. Setup lines with `export V=1.1.0` and `export PR=<n>`, where
    `<n>` is the merged PR whose **merge commit on `main`** contains the
    version commit. List candidates with the "Which PR" `gh pr list` command;
    with a GitHub stack merge it can be the bottom PR (#163's). Step 1 refuses

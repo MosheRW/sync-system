@@ -1,17 +1,19 @@
 # State: #129 chore(release): release the fixed group (next version)
 - Path: fast
-- Phase: architecture
+- Phase: validation
 - Branch: chore/129-release-next
 - PR: #167 (draft, base `chore/164-review-findings` / #165)
-- Plan approved by user: no
+- Plan approved by user: yes (Gate 2, 2026-12-03, version 1.1.0)
 - Security-sensitive: no
 - Review rounds: 0
-- Last updated by: architect
-- Stack: stacked on #164's branch (`chore/164-review-findings`), which is stacked on #163's (`build/163-ws`); merge bottom-up
+- Last updated by: engineer
+- Stack: stacked on #165, merge bottom-up: #166 -> #165 -> #167
 ## Model log
 - pm groom: sonnet (default) → DONE
 - architect plan: opus (default) → DONE
+- engineer implement: sonnet (architect Implementer model) → DONE
 ## Open questions
-- Patch 1.0.1 vs minor 1.1.0 (decide at Gate 2; the architect recommends 1.1.0, see architecture.md)
+- none (version decided at Gate 2: 1.1.0)
 ## Deviations from plan
-- none
+- `apps/sync-server/test/release-files.test.ts` hard-coded 1.0.0 for the four group packages; updated to 1.1.0 (still checks the 1.0.0 changelog entry).
+- Merge order: the `origin/chore/164-review-findings` and `origin/build/163-ws` merges came before the bump; `origin/main` was merged after the bump and docs commits (reader stack merged late). No reader files touched by changesets.
