@@ -30,3 +30,21 @@ describe('v1 sample fingerprints (#123 AC2)', () => {
     expect(await computeFingerprint(result.document)).toBe(expected);
   });
 });
+
+/**
+ * The #123 v2 sample's fingerprint, computed before the verse `repeat` field
+ * was added (#124 AC2, security C12). A file that doesn't use `repeat` keeps
+ * its fingerprint. Cross-checked with Python as above.
+ */
+const PINNED_V2: Record<string, string> = {
+  'verses-he.json': 'e31cda7e7b7be45ae31809e9ffc0d6747531efc7c3479e2bc3263dc82ded7940',
+};
+
+describe('v2 sample fingerprints (#124 AC2)', () => {
+  it.each(Object.entries(PINNED_V2))('%s keeps its fingerprint', async (file, expected) => {
+    const result = parseContentText(readFileSync(join(samples, file), 'utf8'));
+    if (!result.ok) throw new Error(JSON.stringify(result.error));
+    expect(result.document.schemaVersion).toBe(2);
+    expect(await computeFingerprint(result.document)).toBe(expected);
+  });
+});

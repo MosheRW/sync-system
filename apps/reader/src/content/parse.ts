@@ -163,6 +163,7 @@ const EXPECTED = new Map<string, string>([
   ['object', 'an object'],
   ['number', 'a number'],
   ['boolean', 'true or false'],
+  ['int', 'a whole number'],
 ]);
 
 const FIELD_NAMES = new Map<string, string>([
@@ -183,6 +184,7 @@ const FIELD_NAMES = new Map<string, string>([
   ['firstWordEmphasis', 'first-word emphasis'],
   ['quoteMarks', 'quote marks'],
   ['justify', 'justify'],
+  ['repeat', 'repeat'],
 ]);
 
 /** The code a custom issue asks for (`params.contentCode`): an explicit switch (L3). */
@@ -233,6 +235,9 @@ function describeIssue(issue: z.core.$ZodIssue): ContentError {
     case 'invalid_format':
       return make('invalid-lang', `${name} is not valid: ${quote(issue.input)}`);
     case 'too_small':
+      if (issue.origin === 'number') {
+        return make('invalid-value', `${name} must be at least ${String(issue.minimum)}`);
+      }
       if (field === 'blocks') return make('empty', 'has no blocks');
       if (field === 'pages') return make('empty', 'has no pages');
       if (field === 'flags') return make('empty', 'has no flags');
@@ -241,6 +246,9 @@ function describeIssue(issue: z.core.$ZodIssue): ContentError {
       }
       return make('empty', `${name} is empty`);
     case 'too_big':
+      if (issue.origin === 'number') {
+        return make('invalid-value', `${name} must be at most ${String(issue.maximum)}`);
+      }
       if (field === 'blocks') {
         return make('too-many', `has more than ${CONTENT_LIMITS.blocksPerPage} blocks`);
       }

@@ -33,6 +33,11 @@ export const CONTENT_LIMITS_V2 = {
   flagIdLength: 32,
   /** Flag `label`: 1-100. */
   flagLabelLength: 100,
+  /** Verse `repeat` (ADR 0032): an integer, 2-1000. */
+  repeatMin: 2,
+  repeatMax: 1000,
+  /** Verses with `repeat` per file (ADR 0032): at most 256. */
+  countedVerses: 256,
 } as const;
 
 /** Schema versions this app can render (AC3, AC17). */

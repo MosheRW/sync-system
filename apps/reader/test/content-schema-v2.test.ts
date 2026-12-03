@@ -434,3 +434,122 @@ describe('content schema v2: limits at max and max + 1 (AC5, C13)', () => {
     expect(FLAG_ID_PATTERN.test('a'.repeat(L.flagIdLength + 1))).toBe(false);
   });
 });
+
+describe('content schema v2: verse repeat (#124 AC1, C11)', () => {
+  const verse = (fields: Json): Doc => {
+    const doc = minimalDoc();
+    doc.pages[0]!.blocks = [{ type: 'verse', text: 'a', ...fields }];
+    return doc;
+  };
+
+  it.each([CONTENT_LIMITS_V2.repeatMin, 7, CONTENT_LIMITS_V2.repeatMax])(
+    'accepts repeat %i and keeps it as written',
+    (repeat) => {
+      const result = parse(verse({ repeat }));
+      if (!result.ok) throw new Error(JSON.stringify(result.error));
+      expect(result.document.pages[0]!.blocks[0]).toEqual({ type: 'verse', text: 'a', repeat });
+    },
+  );
+
+  it('accepts repeat on a verse with a label and parts', () => {
+    const doc = minimalDoc();
+    doc.pages[0]!.blocks = [{ type: 'verse', label: 'א', parts: ['a', 'b'], repeat: 3 }];
+    expect(parse(doc).ok).toBe(true);
+  });
+
+  it('accepts 2.0 written in the file as the integer 2', () => {
+    const text = JSON.stringify(verse({ repeat: 99 })).replace('"repeat":99', '"repeat":2.0');
+    expect(text).toContain('2.0');
+    const result = parseContentText(text);
+    if (!result.ok) throw new Error(JSON.stringify(result.error));
+    expect(result.document.pages[0]!.blocks[0]).toMatchObject({ repeat: 2 });
+  });
+
+  it.each<[string, unknown, string]>([
+    ['1 (below the minimum)', 1, 'invalid-value'],
+    ['0', 0, 'invalid-value'],
+    ['-3', -3, 'invalid-value'],
+    ['1001 (above the maximum)', 1001, 'invalid-value'],
+    ['2.5 (not an integer)', 2.5, 'wrong-type'],
+    ['the string "3"', '3', 'wrong-type'],
+    ['null', null, 'wrong-type'],
+    ['true', true, 'wrong-type'],
+    ['a list', [3], 'wrong-type'],
+    ['an object', { n: 3 }, 'wrong-type'],
+  ])('refuses repeat %s with a typed error', (_name, repeat, code) => {
+    const error = errorOf(verse({ repeat }));
+    expect(error).toMatchObject({ kind: 'invalid-content', path: 'Page 1, block 1', code });
+    if (error.kind === 'invalid-content') expect(error.detail).toMatch(/^repeat /);
+  });
+
+  it('names the range in the error detail', () => {
+    expect(errorOf(verse({ repeat: 1 }))).toMatchObject({ detail: 'repeat must be at least 2' });
+    expect(errorOf(verse({ repeat: 1001 }))).toMatchObject({
+      detail: 'repeat must be at most 1000',
+    });
+  });
+
+  it.each<[string, Json]>([
+    ['a paragraph', { text: 'a', repeat: 3 }],
+    ['a heading', { type: 'heading', text: 'a', repeat: 3 }],
+    ['an instruction', { type: 'instruction', text: 'a', repeat: 3 }],
+  ])('refuses repeat on %s as an unknown field', (_name, value) => {
+    const doc = minimalDoc();
+    doc.pages[0]!.blocks = [value];
+    expect(errorOf(doc)).toMatchObject({
+      code: 'unknown-field',
+      path: 'Page 1, block 1',
+      detail: 'unknown field "repeat"',
+    });
+  });
+
+  it('refuses repeat in a v1 file (strict v1 schema)', () => {
+    const doc = {
+      schemaVersion: 1,
+      contentId: 'a/b',
+      pages: [{ blocks: [{ text: 'a', repeat: 3 }] }],
+    };
+    expect(errorOf(doc)).toMatchObject({ code: 'unknown-field' });
+  });
+
+  /** `n` counted verses, at most 100 per page, each page starting with a heading. */
+  function counted(n: number): Doc {
+    const pages: Doc['pages'] = [];
+    for (let i = 0; i < n; i += 100) {
+      const blocks: Json[] = [{ type: 'heading', text: 'h' }];
+      for (let k = i; k < Math.min(n, i + 100); k++) {
+        blocks.push({ type: 'verse', text: `v${k}`, repeat: 2 });
+      }
+      pages.push({ blocks });
+    }
+    return { schemaVersion: 2, contentId: 'a/b', pages };
+  }
+
+  it('accepts 256 counted verses', () => {
+    expect(parse(counted(CONTENT_LIMITS_V2.countedVerses)).ok).toBe(true);
+  });
+
+  it('refuses the 257th counted verse as too-many, with its path', () => {
+    // The 257th verse is the 57th on page 3: block 58, after the heading.
+    expect(errorOf(counted(CONTENT_LIMITS_V2.countedVerses + 1))).toEqual({
+      kind: 'invalid-content',
+      path: 'Page 3, block 58',
+      code: 'too-many',
+      detail: 'has more than 256 verses with repeat',
+    });
+  });
+
+  it('does not count verses without repeat toward the cap', () => {
+    const doc = counted(CONTENT_LIMITS_V2.countedVerses);
+    doc.pages.push({ blocks: [{ type: 'verse', text: 'plain' }] });
+    expect(parse(doc).ok).toBe(true);
+  });
+
+  it('never throws on a malformed repeat (C5)', () => {
+    for (const repeat of [Number.NaN, Number.POSITIVE_INFINITY, -0, '', [], {}]) {
+      const doc = verse({ repeat });
+      expect(() => parseContentValue(doc)).not.toThrow();
+      expect(parseContentValue(doc).ok).toBe(false);
+    }
+  });
+});
