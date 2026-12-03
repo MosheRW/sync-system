@@ -422,4 +422,18 @@ export const he: Messages = {
   allHiddenShowOne: 'הצגת "{label}"',
   allHiddenChoose: 'בחירה מה להציג',
   pageAnnouncementAllHidden: 'עמוד {n} מתוך {total}. אין מה להציג בעמוד הזה.',
+  // #124 repeat counter (design 7)
+  repeatBadgeName: 'מונה חזרות, {verse}: {count} מתוך {total}. אפשר להקיש כדי לספור.',
+  repeatBadgeNameDone: 'מונה חזרות, {verse}: {total} מתוך {total}. הושלם.',
+  repeatBadgeNamePending: 'עוד לא נשלח.',
+  repeatReadOnlyName: 'מונה חזרות, {verse}: {count} מתוך {total}. המוביל סופר.',
+  repeatReadOnlyNameDone: 'מונה חזרות, {verse}: {total} מתוך {total}. הושלם.',
+  repeatResetName: 'איפוס המונה, {verse}',
+  repeatVerseN: 'פסוק {n}',
+  repeatAnnounceCount: '{verse}: {count} מתוך {total}',
+  repeatAnnounceDone: '{verse}: הושלם, {total} מתוך {total}',
+  repeatAnnounceReset: '{verse}: אופס ל-0 מתוך {total}',
+  repeatResetTitle: 'לאפס את המונה?',
+  repeatResetBody: 'כל חברי הקבוצה יראו אותו חוזר ל-0.',
+  repeatResetConfirm: 'איפוס',
 };

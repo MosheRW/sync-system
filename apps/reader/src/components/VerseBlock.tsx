@@ -1,7 +1,10 @@
 import type { ContentDocument, Direction, Page } from '../content/schema.js';
 import type { DisplayOptions, VerseBlockV2 } from '../content/schema-v2.js';
 import { effectiveOption } from '../direction/effective.js';
+import { useI18n } from '../i18n/index.js';
+import type { RepeatView } from '../repeat/view.js';
 import readingStyles from './ReadingScreen.module.css';
+import { RepeatCounter, verseName } from './RepeatCounter.js';
 import styles from './Verses.module.css';
 
 /**
@@ -44,6 +47,10 @@ export interface VerseBlockProps {
   dir: Direction;
   lang: string | undefined;
   index?: number | undefined;
+  /** The page's index in the file, for the repeat counter (#124). */
+  pageIndex?: number | undefined;
+  /** The repeat counters; absent: no counter (#124). */
+  repeat?: RepeatView | undefined;
 }
 
 /**
@@ -52,7 +59,16 @@ export interface VerseBlockProps {
  * direction. Every value is a React text child (AC13); quote marks come from
  * CSS only, so they are not in the text (AC8).
  */
-export function VerseBlock({ doc: document, page, block, dir, lang, index }: VerseBlockProps) {
+export function VerseBlock({
+  doc: document,
+  page,
+  block,
+  dir,
+  lang,
+  index,
+  pageIndex,
+  repeat,
+}: VerseBlockProps) {
   // A verse only exists in a v2 document; a v1 one has no display options.
   const doc = document as DisplayOptions;
   const quoted = effectiveOption(doc, page, block, 'quoteMarks');
@@ -65,7 +81,7 @@ export function VerseBlock({ doc: document, page, block, dir, lang, index }: Ver
     .filter(Boolean)
     .join(' ');
 
-  return (
+  const verse = (
     <p className={className} dir={dir} lang={lang} data-block-index={index}>
       {hasLabel ? (
         <>
@@ -89,5 +105,63 @@ export function VerseBlock({ doc: document, page, block, dir, lang, index }: Ver
         )}
       </span>
     </p>
+  );
+  const info =
+    block.repeat !== undefined &&
+    repeat !== undefined &&
+    pageIndex !== undefined &&
+    index !== undefined
+      ? repeat.countFor(pageIndex, index)
+      : null;
+  if (info === null) return verse;
+  // The counter is a sibling of the verse, never inside it: the verse text and
+  // its copy stay as in #123 (design 4.1).
+  return (
+    <div className={styles.verseRow}>
+      {verse}
+      <Counter
+        info={info}
+        label={block.label}
+        view={repeat!}
+        pageIndex={pageIndex!}
+        blockIndex={index!}
+      />
+    </div>
+  );
+}
+
+function Counter({
+  info,
+  label,
+  view,
+  pageIndex,
+  blockIndex,
+}: {
+  info: { count: number; total: number; verseNumber: number };
+  label: string | undefined;
+  view: RepeatView;
+  pageIndex: number;
+  blockIndex: number;
+}) {
+  const { t, format } = useI18n();
+  const { onCount, onReset } = view;
+  return (
+    <RepeatCounter
+      count={info.count}
+      total={info.total}
+      mode={view.mode}
+      pending={view.pending}
+      verseName={verseName(label, info.verseNumber, t, format)}
+      onCount={
+        view.mode === 'interactive' && onCount !== undefined
+          ? () => onCount(pageIndex, blockIndex)
+          : undefined
+      }
+      onReset={
+        view.mode === 'interactive' && onReset !== undefined
+          ? (badge) => onReset(pageIndex, blockIndex, badge)
+          : undefined
+      }
+    />
   );
 }

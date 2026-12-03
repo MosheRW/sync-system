@@ -1,17 +1,21 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { LoadedContent } from '../content/loader.js';
+import { buildRepeatTable } from '../content/repeat.js';
 import { documentDir } from '../direction/effective.js';
 import { type FlagStore, createFlagStore } from '../flags/flag-store.js';
 import { type Flags, useFlags } from '../flags/use-flags.js';
 import { useI18n } from '../i18n/index.js';
 import { type MoveSource, usePageNavigation } from '../navigation/use-page-navigation.js';
 import { useScrollAnchor } from '../navigation/use-scroll-anchor.js';
+import { useRepeatCounts } from '../repeat/use-repeat-counts.js';
+import { type RepeatView, countInfo } from '../repeat/view.js';
 import { AllHiddenNotice, pageFlags } from './AllHiddenNotice.js';
 import { PageView, visibleBlocks } from './ContentBlock.js';
 import { LiveAnnouncer } from './LiveAnnouncer.js';
 import { PageNav } from './PageNav.js';
 import { ReaderHeader } from './ReaderHeader.js';
 import styles from './ReadingScreen.module.css';
+import { verseName } from './RepeatCounter.js';
 import { SectionsButton } from './SectionsButton.js';
 import { WhatToShowSheet } from './WhatToShowSheet.js';
 
@@ -53,6 +57,11 @@ export interface ReadingScreenProps {
   flagStore?: FlagStore | null;
   /** In a group: the sheet says the choice isn't shared (#123 design F4). */
   inGroup?: boolean;
+  /**
+   * The repeat counters from the group code (#124). Absent: the reader's own
+   * counts, in memory only (solo, D3). Own taps are announced here either way.
+   */
+  repeat?: RepeatView;
 }
 
 /** No storage: choices last until the page closes. */
@@ -83,6 +92,7 @@ export function ReadingScreen({
   jumpRequest = null,
   flagStore = null,
   inGroup = false,
+  repeat,
 }: ReadingScreenProps) {
   const { t, format } = useI18n();
   const { document: doc } = content;
@@ -124,6 +134,58 @@ export function ReadingScreen({
       stored.hideAll();
     },
   };
+  // Repeat counters (#124): the group's view, or the reader's own counts.
+  const table = useMemo(() => buildRepeatTable(doc), [doc]);
+  const solo = useRepeatCounts(table);
+  const { counts: soloCounts, count: soloCount, reset: soloReset } = solo;
+  const repeatView = useMemo((): RepeatView => {
+    const named = (pageIndex: number, blockIndex: number, template: string): string | null => {
+      const k = table.ordinalOf(pageIndex, blockIndex);
+      const info = view.countFor(pageIndex, blockIndex);
+      if (k === undefined || info === null) return null;
+      const verse = verseName(table.verses[k]!.label, info.verseNumber, t, format);
+      return format(template, { verse, count: info.count, total: info.total });
+    };
+    const view: RepeatView = repeat ?? {
+      countFor: (pageIndex, blockIndex) => countInfo(table, soloCounts, pageIndex, blockIndex),
+      mode: 'interactive',
+      pending: false,
+      onCount: (pageIndex, blockIndex) => {
+        const k = table.ordinalOf(pageIndex, blockIndex);
+        if (k !== undefined) soloCount(k);
+      },
+      // Solo: at once, no confirmation (D1); Reset goes, focus to the badge.
+      onReset: (pageIndex, blockIndex, badge) => {
+        const k = table.ordinalOf(pageIndex, blockIndex);
+        if (k === undefined) return;
+        const text = named(pageIndex, blockIndex, t.repeatAnnounceReset);
+        soloReset(k);
+        badge?.focus();
+        if (text !== null) setAnnouncement(text);
+      },
+    };
+    if (view.mode !== 'interactive' || view.onCount === undefined) return view;
+    const onCount = view.onCount;
+    return {
+      ...view,
+      // Own taps are announced at once (design 8.2); at N nothing happens.
+      onCount: (pageIndex, blockIndex) => {
+        const info = view.countFor(pageIndex, blockIndex);
+        if (info === null || info.count >= info.total) return;
+        onCount(pageIndex, blockIndex);
+        const k = table.ordinalOf(pageIndex, blockIndex)!;
+        const next = info.count + 1;
+        const verse = verseName(table.verses[k]!.label, info.verseNumber, t, format);
+        setAnnouncement(
+          format(next >= info.total ? t.repeatAnnounceDone : t.repeatAnnounceCount, {
+            verse,
+            count: next,
+            total: info.total,
+          }),
+        );
+      },
+    };
+  }, [repeat, table, soloCounts, soloCount, soloReset, t, format]);
   const allHidden = visibleBlocks(page, flags.on).length === 0;
   const allHiddenRef = useRef(allHidden);
   allHiddenRef.current = allHidden;
@@ -237,6 +299,8 @@ export function ReadingScreen({
             <PageView
               doc={doc}
               page={page}
+              pageIndex={nav.index}
+              repeat={repeatView}
               on={flags.on}
               allHidden={
                 <AllHiddenNotice

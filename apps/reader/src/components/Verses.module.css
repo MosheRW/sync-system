@@ -67,6 +67,27 @@
    verse after an instruction, sit closer than other neighbours. Two classes
    outweigh the page's one-class neighbour rule whatever the CSS order. */
 .verse + .verse,
-.instruction + .verse {
+.instruction + .verse,
+.verse + .verseRow,
+.verseRow + .verse,
+.verseRow + .verseRow,
+.instruction + .verseRow {
   margin-block-start: var(--space-2);
+}
+
+/* A verse with a repeat counter (#124 design 4.1): the counter sits at the
+   inline end when it fits and wraps below the verse, at the inline start,
+   when not. No media query: the wrap decides. The row keeps the verse run
+   spacing above. */
+.verseRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  column-gap: var(--space-3);
+  row-gap: var(--space-2);
+}
+
+.verseRow > .verse {
+  flex: 1 1 16rem;
+  min-inline-size: 0;
 }

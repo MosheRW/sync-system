@@ -426,6 +426,20 @@ export const en = {
   allHiddenShowOne: 'Show "{label}"',
   allHiddenChoose: 'Choose what to show',
   pageAnnouncementAllHidden: 'Page {n} of {total}. Nothing to show on this page.',
+  // #124 repeat counter (design 7)
+  repeatBadgeName: 'Repeat counter, {verse}: {count} of {total}. Tap to count.',
+  repeatBadgeNameDone: 'Repeat counter, {verse}: {total} of {total}. Done.',
+  repeatBadgeNamePending: 'Not sent yet.',
+  repeatReadOnlyName: 'Repeat counter, {verse}: {count} of {total}. The leader counts.',
+  repeatReadOnlyNameDone: 'Repeat counter, {verse}: {total} of {total}. Done.',
+  repeatResetName: 'Reset counter, {verse}',
+  repeatVerseN: 'verse {n}',
+  repeatAnnounceCount: '{verse}: {count} of {total}',
+  repeatAnnounceDone: '{verse}: done, {total} of {total}',
+  repeatAnnounceReset: '{verse}: reset to 0 of {total}',
+  repeatResetTitle: 'Reset the counter?',
+  repeatResetBody: 'Everyone in the group will see it go back to 0.',
+  repeatResetConfirm: 'Reset',
 };
 
 export type Messages = { readonly [K in keyof typeof en]: string };
