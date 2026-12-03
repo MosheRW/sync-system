@@ -1,6 +1,6 @@
 # 0032. Verse repeat counts: the `repeat` field and group position v2
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-03
 - Issue: #124
 
@@ -88,7 +88,7 @@ Who could be affected by a compatibility break:
 
 ## Decision
 
-Recommended: **A1 and B1.**
+Accepted at Gate 2 (2026-12-03): **A1 and B1**, as recommended.
 
 Content (extends ADR 0028; v2 is unreleased, so no new schema version):
 
@@ -136,6 +136,28 @@ v2 (books with at least one repeat verse):
   = 1315 bytes, under the default `maxMessageBytes` (4096). The reader
   needs `maxMessageBytes` of at least 1400 for counted books; the README
   says so.
+
+### Recorded at Gate 2 (2026-12-03)
+
+- **A1** (dense array by counted-verse ordinal) and **B1** (the version is
+  chosen by the book) were accepted as recommended. B2 was not chosen, so a
+  reset that brings every count back to 0 is still sent as v2 and members
+  always see it.
+- **"Pending" on the leader's badge** means the counts are not yet handed to
+  a connected sync client: the reader compares its counts with the group
+  position the client holds. No `packages/client` change.
+- **Exception to Gate 1 Q6 ("not stored on the device").** The reader
+  itself stores no counts. The sync client already keeps the leader's
+  latest position in the tab's `sessionStorage` as recovery data for a
+  server restart (ADR 0009); with v2 that position includes the counts.
+  It holds integers only (no names, no text), only on the leader's tab,
+  and is removed with the group token (leave, end, expiry). This was
+  accepted as a documented exception rather than a client-package change
+  that would lose recovery of the counts after a restart without Redis.
+- Payload size: the reader needs the app's `maxMessageBytes` to be at least
+  1400 bytes for counted books; below that every position of a counted
+  book is refused, and creating a group shows the existing payload-size
+  error.
 
 ## Consequences
 
