@@ -6,10 +6,11 @@
 - Plan approved by user: no
 - Security-sensitive: no
 - Review rounds: 0
-- Last updated by: architect
+- Last updated by: security
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: opus (pm NEXT_MODEL) → DONE
+- security plan: opus (rule: orchestrator judgment) → PASS
 ## Gate 1
 - Approved by the user 2026-12-03: all pm recommendations in spec.md accepted.
   Q1 CLI only, converter a pure reusable module; Q2 `--out` file or stdout, no
