@@ -644,6 +644,202 @@ written for this project. `samples/verses-he` shows schema version 2: verse
 labels, two-part lines, instructions, the display options and two flags,
 `morning` and `evening`.
 
+To write a version 2 book from plain text instead of JSON, use the
+[authoring aid](#authoring-aid), then follow the steps above with its output.
+
+## Authoring aid
+
+A local command that turns verse text in a simple line format into a schema
+version 2 file (#125). It checks the result with the reader's own parser, so
+it never writes a file the app would refuse.
+
+```sh
+pnpm --filter @mosherw/sync-system-reader author psalm-121.txt              # writes psalm-121.json next to it
+pnpm --filter @mosherw/sync-system-reader author psalm-121.txt --out book.json
+pnpm --filter @mosherw/sync-system-reader author psalm-121.txt --out -      # JSON on stdout
+pnpm --filter @mosherw/sync-system-reader author - < psalm-121.txt          # stdin to stdout
+```
+
+- Relative paths are taken from the directory you run the command in.
+- It never replaces an existing file unless you add `--force`, never writes
+  over its own input, and never creates directories. With `--force`, a
+  symlink at the output path is replaced by a regular file; the file it
+  pointed to is left alone.
+- Nothing is written unless the whole conversion succeeds.
+- It writes only where you tell it (or next to the input), never into
+  `content/` by itself: copy the file there as in
+  [Adding a bundled book](#adding-a-bundled-book).
+- It is offline: no network, no external text source. The input is at most
+  16 MiB of UTF-8 (a leading BOM is fine; invalid UTF-8 is refused).
+
+### Example
+
+`psalm-121.txt`:
+
+```text
+contentId: acme/psalm-121
+title: שיר למעלות
+lang: he
+dir: rtl
+flag: evening = ערב
+
+!quotes
+# שיר למעלות (תהילים קכ"א)
+> קוראים בקול:
+[א] אשא עיני אל ההרים, מאין יבא עזרי? | עזרי מעם ה', עשה שמים וארץ.
+[ב] !no-quotes אל יתן למוט רגלך, אל ינום שמרך.
+---
+@evening x3 ה' ישמרך מכל רע | ישמר את נפשך.
+```
+
+`psalm-121.json`, exactly as written:
+
+<!-- prettier-ignore -->
+```json
+{
+  "schemaVersion": 2,
+  "contentId": "acme/psalm-121",
+  "title": "שיר למעלות",
+  "lang": "he",
+  "dir": "rtl",
+  "flags": [
+    {
+      "id": "evening",
+      "label": "ערב"
+    }
+  ],
+  "pages": [
+    {
+      "quoteMarks": true,
+      "blocks": [
+        {
+          "type": "heading",
+          "text": "שיר למעלות (תהילים קכ\"א)"
+        },
+        {
+          "type": "instruction",
+          "text": "קוראים בקול:"
+        },
+        {
+          "type": "verse",
+          "label": "א",
+          "parts": [
+            "אשא עיני אל ההרים, מאין יבא עזרי?",
+            "עזרי מעם ה', עשה שמים וארץ."
+          ]
+        },
+        {
+          "type": "verse",
+          "label": "ב",
+          "text": "אל יתן למוט רגלך, אל ינום שמרך.",
+          "quoteMarks": false
+        }
+      ]
+    },
+    {
+      "blocks": [
+        {
+          "type": "verse",
+          "parts": [
+            "ה' ישמרך מכל רע",
+            "ישמר את נפשך."
+          ],
+          "when": "evening",
+          "repeat": 3
+        }
+      ]
+    }
+  ]
+}
+```
+
+The output is always the same for the same input: fixed key order, 2-space indent and a final newline, so diffs stay
+readable.
+
+### Format
+
+The file is UTF-8 text, one item per line (`\n`, `\r\n` or `\r`). Spaces and
+tabs at both ends of a line and of each value are removed; nothing else is
+changed. There is no HTML, markdown or escaping inside text: `<b>`, `&amp;`,
+`*`, quotes and backslashes are kept as written.
+
+**Header**, from the first line to the first blank line:
+
+| Line                    | Sets                                                         |
+| ----------------------- | ------------------------------------------------------------ |
+| `contentId: acme/slug`  | `contentId` (required)                                       |
+| `title: ...`            | `title` (split at the first `:`, so a title may hold colons) |
+| `lang: he`              | `lang`                                                       |
+| `dir: rtl`              | `dir`                                                        |
+| `flag: <id> = <label>`  | one entry of `flags`, in file order                          |
+| `!quotes`, `!justify`.. | book-level display options (below)                           |
+
+Each key except `flag` may appear once; keys are case-sensitive. `dir` and
+`lang` are never guessed. `dir: ltr` with a right-to-left language (`he`,
+`yi`, `ar`, `fa`, `ur`) gives a warning.
+
+**Body**, after the blank line:
+
+| Line                   | Result                                                                   |
+| ---------------------- | ------------------------------------------------------------------------ |
+| blank                  | ignored                                                                  |
+| `---`                  | a new page                                                               |
+| only option tokens     | options of the current page, before its first block                      |
+| `# text`               | a heading                                                                |
+| `> text`               | an instruction                                                           |
+| any other text         | a verse with `text`                                                      |
+| `first half \| second` | a verse with two `parts` (space, `\|`, space); the separator is not kept |
+
+**Modifiers** come before the line's text, separated by a space, in any
+order, each at most once:
+
+| Modifier       | Sets                                        | Allowed on                  |
+| -------------- | ------------------------------------------- | --------------------------- |
+| `@morning`     | `when` (the flag must be declared)          | heading, instruction, verse |
+| `[א]`          | the verse `label` (up to the first `]`)     | verse                       |
+| `x3`           | the verse `repeat` (`x` and a whole number) | verse                       |
+| `!quotes` etc. | a verse display option                      | verse                       |
+
+**Option tokens** (book, page or verse level): `!first-word` /
+`!no-first-word` (`firstWordEmphasis`), `!quotes` / `!no-quotes`
+(`quoteMarks`), `!justify` / `!no-justify` (`justify`).
+
+**Escape:** a verse that starts with `#`, `>`, `@`, `[`, `!`, `x` and a
+digit, `---` or `\` needs a `\` in front: `\# 1`, `\x2 is text`,
+`[1] \@home`. The `\` is removed. It is the only escape.
+
+Not in this version: page- or block-level `dir`/`lang` (write those in the
+JSON afterwards), paragraph blocks, comments. A `|` with a space on each
+side can't be written inside a verse's text; `|` without spaces is ordinary
+text, and headings and instructions are never split.
+
+### Errors and warnings
+
+Problems go to stderr as `<file>:<line>: error: <reason>`, or
+`<file>: error: header: <reason>` for a document-level problem. Format
+errors are all listed at once (up to 100), for example:
+
+```text
+psalm-121.txt:10: error: label "[" is never closed with "]"
+psalm-121.txt:12: error: unknown option "!bold"
+```
+
+Once the format is right, problems the reader's parser finds (limits,
+undeclared flags, bidi controls in labels, a `repeat` outside 2 to 1000, a
+missing `contentId`) are reported one at a time, in the reader's own words,
+on the line they come from:
+
+```text
+psalm-121.txt:13: error: unknown flag "evenning"
+psalm-121.txt: error: header: missing content ID
+psalm-121.txt:4: warning: "dir: ltr" with "lang: he", a right-to-left language; check the direction
+```
+
+- Control characters in text give a warning; they are kept as written.
+- Control and bidi characters in a message are shown as `\u{XXXX}`.
+- Exit codes: `0` success (warnings allowed), `1` the text has errors, `2`
+  usage, read or write errors.
+
 ## Groups
 
 With a sync server configured, readers can start a group for the book they
@@ -851,7 +1047,9 @@ Layout: `src/content` (schema, parser, fingerprint, loader, `?src` policy),
 `src/direction`, `src/navigation`, `src/config`, `src/app` (boot, routing),
 `src/group` (sync root, follow reducer, phases, deep links, storage),
 `src/components` (`group/` for the group UI), `src/i18n`, `e2e/` (Playwright), `plugins/library.ts` (build-time library index,
-`virtual:reader-library`), `server/` (the production server). The app imports
+`virtual:reader-library`), `server/` (the production server), `tools/author`
+(the [authoring aid](#authoring-aid), built by `tsconfig.tools.json` into
+`dist-tools/`, never part of the app or the image). The app imports
 the sync stack only through `@mosherw/sync-system-react`; ESLint enforces it and bans
 HTML sinks (`dangerouslySetInnerHTML`, `innerHTML`, ...): every external text
 is rendered as plain text.

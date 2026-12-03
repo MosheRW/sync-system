@@ -24,6 +24,15 @@ reader release ([ADR 0023](../../docs/decisions/0023-reader-version-tag-and-imag
 - New sample `samples/verses-he` (public-domain Psalms in Hebrew and Psalm 23
   in the King James Version).
 - The group components' `Dialog` moved to `src/components/Dialog.tsx`.
+- Authoring aid (#125):
+  `pnpm --filter @mosherw/sync-system-reader author <file.txt>` turns verse
+  text in a simple line format (header lines, `#` headings, `>`
+  instructions, `[label]`, `A | B` two-part lines, `@flag`, `xN` repeat
+  counts, `!quotes`-style options, `---` page breaks) into a schema
+  version 2 file, checked with the reader's own parser. Errors name
+  the input line; nothing is written unless the conversion succeeds. A local,
+  offline command: not part of the app or the image. See "Authoring aid" in
+  the README.
 
 ## 1.0.0
 
