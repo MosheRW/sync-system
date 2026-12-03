@@ -192,6 +192,20 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
     await inspect.flush(prefix);
   });
 
+  it('drops a timer with a negative at and keeps the group (C1, #164)', async () => {
+    const { prefix, scheduler, timers, inTask, store, settle } = await setup();
+    const fired: string[] = [];
+    timers.on('frozenEnd', () => fired.push('frozenEnd'));
+    await inTask(() => timers.arm('app-a', G, 'frozenEnd', NOW + 10));
+    await inspect.client.hSet(`${prefix}:v1:t:app-a:${G}`, 'frozenEnd', '{"at":-5}');
+    scheduler.advance(10);
+    await settle();
+    expect(fired).toEqual([]);
+    expect(await inspect.client.zCard(`${prefix}:v1:due`)).toBe(0);
+    expect(await store.get('app-a', G)).toBeDefined();
+    await inspect.flush(prefix);
+  });
+
   it('prunes due members of gone groups and live members past their end (F13)', async () => {
     const { prefix, scheduler, timers, inTask, settle } = await setup();
     await inTask(() => timers.arm('app-a', G, 'maxSession', NOW + 10));
@@ -602,15 +616,12 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
             [`${s.prefix}:v1:t:`, String(LEASE_END), s.token, '256'],
           ),
         ).toBe(0);
-        // After its lease it is dropped (C1), never fired; a negative `at` is
-        // one the server reads (ADR 0013): it fires then, once.
+        // After its lease it is dropped (C1), never fired (a negative `at`
+        // included, #164).
         s.scheduler.time = LEASE_END + 1000;
         await s.settle();
         await s.settle();
-        expect(s.fired).toEqual([
-          { kind: 'frozenEnd', at: NOW + 10 },
-          ...(value === '{"at":-5}' ? [{ kind: 'grace', at: LEASE_END + 1000 }] : []),
-        ]);
+        expect(s.fired).toEqual([{ kind: 'frozenEnd', at: NOW + 10 }]);
         expect(await inspect.client.zCard(s.due)).toBe(0);
         await inspect.flush(s.prefix);
       });
@@ -726,7 +737,7 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
       await inspect.flush(s.prefix);
     });
 
-    it('records nothing when a handler throws after the claim reply (#151 RC1)', async () => {
+    it('fires the rest of the batch when a handler throws, and retries it after the lease (#151 RC1, #164)', async () => {
       const faulty = faultyLink(link);
       const capture = new LogCapture();
       const logger = createLogger({ level: 'warn', destination: capture });
@@ -751,19 +762,21 @@ describeRedis('Redis timers (#35 AC7, AC12, ADR 0013, F13)', () => {
       });
       s.scheduler.time = NOW + 10;
       await s.backend.runDue();
-      expect(fired).toEqual(['frozenEnd@10']);
-      expect(capture.events()).toEqual(['timer_poll_failed']);
-      // Nothing is released: both stay leased until the lease end (ADR 0013).
+      // The throwing handler does not stop the batch: grace still fires.
+      expect(fired).toEqual(['frozenEnd@10', 'grace@10']);
+      expect(capture.events()).toEqual(['timer_fire_failed']);
+      // The throwing timer is neither released nor acked: it stays leased
+      // until the lease end (ADR 0013).
       await s.settle();
       s.scheduler.time = LEASE_END - 1;
       await s.settle();
       expect(faulty.count(RELEASE_CLAIM)).toBe(0);
-      expect(fired).toEqual(['frozenEnd@10']);
+      expect(fired).toEqual(['frozenEnd@10', 'grace@10']);
       s.scheduler.time = LEASE_END;
       await s.settle();
       s.scheduler.time = LEASE_END + 60_000;
       await s.settle();
-      expect(fired).toEqual(['frozenEnd@10', 'frozenEnd@30010', 'grace@30010']);
+      expect(fired).toEqual(['frozenEnd@10', 'grace@10', 'frozenEnd@30010']);
       expect(faulty.count(RELEASE_CLAIM)).toBe(0);
       await inspect.flush(s.prefix);
     });
