@@ -1,6 +1,6 @@
 # State: #163 build(deps): bump ws to 8.23.0 or later (GHSA-37g9-w4hg-h9qr)
 - Path: fast
-- Phase: implementation
+- Phase: validation
 - Branch: build/163-ws
 - PR: #166
 - Plan approved by user: yes (Gate 2, 2026-12-03)
@@ -11,6 +11,8 @@
 - pm groom: sonnet (default) → DONE
 - architect plan: opus (default) → DONE
 - security plan: opus (rule: security always opus) → PASS
+- engineer implement: opus (rule: security-sensitive dependency) → BLOCKED (harness worktree write guard after chunk 2)
+- engineer continue: opus (rule: continuations opus) → DONE
 ## Gate 2 decisions (2026-12-03)
 1. As planned: `ws` raised to `^8.23.0` in apps/sync-server,
    packages/client and packages/react; lockfile refresh (resolves 8.23.1).
@@ -27,4 +29,10 @@
 ## Open questions
 - none
 ## Deviations from plan
-- none
+- Extra docs chunk `docs(client): tell node users to use ws 8.23.0 or
+  later` and a client patch in the changeset (Gate 2 decision 3,
+  security L2); the plan had `Docs impact: none`.
+- minimatch override floor `^11.0.8` instead of `^11.0.7` (Gate 2
+  decision 2, security L1).
+- Commits carry only the `Refs:` trailer (session instruction: no
+  co-author trailers).
