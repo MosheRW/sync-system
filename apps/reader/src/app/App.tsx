@@ -9,6 +9,7 @@ import { GroupReading } from '../group/GroupReading.js';
 import { SyncRoot } from '../group/SyncRoot.js';
 import type { QrLanding } from '../group/deep-link.js';
 import type { PastedLinkSignal } from '../group/pasted-link.js';
+import { type FlagStore, createFlagStore } from '../flags/flag-store.js';
 import { type PageStore, type StorageLike, createPageStore } from '../group/session-store.js';
 import { I18nProvider, type UiLanguage, useI18n } from '../i18n/index.js';
 import type { LibraryEntry } from '../library/types.js';
@@ -30,6 +31,12 @@ export interface AppProps {
    */
   storage?: StorageLike | null;
   /**
+   * The guarded `localStorage` (`safeLocalStorage()`), only for the reader's
+   * flag choices (ADR 0027). `null` or absent: choices last until the page
+   * closes.
+   */
+  flagStorage?: StorageLike | null;
+  /**
    * A QR ticket this page load arrived with, already removed from the URL
    * (#24 R3). Memory only; ignored when sync is off.
    */
@@ -50,11 +57,13 @@ function ReadingRoute({
   source,
   config,
   pages,
+  flags,
 }: {
   loader: ContentLoader;
   source: ContentSource;
   config: PublicConfig;
   pages: PageStore;
+  flags: FlagStore;
 }) {
   const i18n = useI18n();
   const { state, retry } = useContent(loader, source, config.fetchTimeoutSeconds);
@@ -88,6 +97,7 @@ function ReadingRoute({
           initialIndex={restored ?? 0}
           restoredPage={restored !== null}
           onPageChange={(index) => pages.write(metadata.contentId, metadata.fingerprint, index)}
+          flagStore={flags}
         />
       );
     }
@@ -101,11 +111,13 @@ function Routes({
   entries,
   loader,
   storage = null,
+  flagStorage = null,
   qrLanding = null,
   pastedLinks,
   syncClient,
 }: Omit<AppProps, 'uiLang'>) {
   const pages = useMemo(() => createPageStore(storage), [storage]);
+  const flags = useMemo(() => createFlagStore(flagStorage), [flagStorage]);
   const bundledIds = useMemo(() => entries.map((entry) => entry.contentId), [entries]);
   if (!config || !route || !loader) {
     return (
@@ -116,7 +128,14 @@ function Routes({
     );
   }
   const routes = (
-    <RouteView config={config} route={route} entries={entries} loader={loader} pages={pages} />
+    <RouteView
+      config={config}
+      route={route}
+      entries={entries}
+      loader={loader}
+      pages={pages}
+      flags={flags}
+    />
   );
   // Sync off: item 7's solo reader, no group control and no connection (AC2).
   if (config.sync === null) return routes;
@@ -143,16 +162,26 @@ function RouteView({
   entries,
   loader,
   pages,
+  flags,
 }: {
   config: PublicConfig;
   route: Route;
   entries: readonly LibraryEntry[];
   loader: ContentLoader;
   pages: PageStore;
+  flags: FlagStore;
 }) {
   switch (route.kind) {
     case 'reading':
-      return <ReadingRoute loader={loader} source={route.source} config={config} pages={pages} />;
+      return (
+        <ReadingRoute
+          loader={loader}
+          source={route.source}
+          config={config}
+          pages={pages}
+          flags={flags}
+        />
+      );
     case 'library':
       return <GroupLibrary entries={entries} />;
     case 'book-not-found':

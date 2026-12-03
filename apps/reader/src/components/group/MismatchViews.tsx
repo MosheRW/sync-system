@@ -6,7 +6,7 @@ import { useI18n } from '../../i18n/index.js';
 import { PlainText } from '../PlainText.js';
 import { StatusScreen } from '../StatusScreen.js';
 import { Button } from './controls.js';
-import { Dialog } from './Dialog.js';
+import { Dialog } from '../Dialog.js';
 import styles from './group.module.css';
 
 /** Leader content IDs on these screens: plain text, LTR, isolated, 40 characters (AC24). */

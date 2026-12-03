@@ -3,6 +3,8 @@
 - Status: Accepted (Gate 2, 2026-11-12: user chose the recommended option)
 - Date: 2026-11-12
 - Issue: #35
+- Amended by: [0030](0030-release-timed-out-timer-claims.md) (a timer claim whose reply
+  was lost is released when the link is back, #151, 2026-12-02)
 
 ## Context
 

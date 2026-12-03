@@ -95,10 +95,10 @@ describe('content check before following (#24 AC21-AC24)', () => {
   });
 
   it('unsupported schema shows its version; malformed metadata says so, as text', async () => {
-    const first = await member({ ...(await localMetadata()), schemaVersion: 2 });
+    const first = await member({ ...(await localMetadata()), schemaVersion: 3 });
     expect(screen.getByRole('heading', { name: "This app can't follow this group" })).toBeDefined();
     expect(document.querySelector('details')!.textContent).toContain(
-      "Group's schema version 2. This app reads version 1.",
+      "Group's schema version 3. This app reads version 1-2.",
     );
     first.view.unmount();
     await member({ contentId: '<script>alert(1)</script>/x', fingerprint: 'x', schemaVersion: 1 });

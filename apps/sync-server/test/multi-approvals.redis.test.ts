@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
-import { type TestCluster, startCluster } from './helpers/cluster.js';
+import { STALL_TOLERANT, type TestCluster, startCluster } from './helpers/cluster.js';
 import { ManualScheduler } from './helpers/manual-scheduler.js';
 import { describeRedis, inspector } from './helpers/redis.js';
 import type { TestClient } from './helpers/test-client.js';
@@ -66,7 +66,7 @@ describeRedis('method B approvals across instances (#35 AC7, AC20, architecture 
   }
 
   it('approve: the joiner on B is admitted, the leader on A sees admitted (AC20)', async () => {
-    cluster = await startCluster({ apps: APPS });
+    cluster = await startCluster({ ...STALL_TOLERANT, apps: APPS });
     const [a, b] = cluster.nodes;
     const group = await leaderOn(a!.ts);
     const { joiner, requestId } = await ask(b!.ts, group.groupCode, 'Ana');
@@ -94,7 +94,7 @@ describeRedis('method B approvals across instances (#35 AC7, AC20, architecture 
   });
 
   it('an invalid stored request is never approvable (C1)', async () => {
-    cluster = await startCluster({ apps: APPS });
+    cluster = await startCluster({ ...STALL_TOLERANT, apps: APPS });
     const [a, b] = cluster.nodes;
     const group = await leaderOn(a!.ts);
     const { requestId } = await ask(b!.ts, group.groupCode, 'Cy');
@@ -108,7 +108,7 @@ describeRedis('method B approvals across instances (#35 AC7, AC20, architecture 
   });
 
   it('deny, cancel and a closed joiner settle once each across instances', async () => {
-    cluster = await startCluster({ apps: APPS });
+    cluster = await startCluster({ ...STALL_TOLERANT, apps: APPS });
     const [a, b] = cluster.nodes;
     const group = await leaderOn(a!.ts);
     const denied = await ask(b!.ts, group.groupCode);
@@ -137,7 +137,7 @@ describeRedis('method B approvals across instances (#35 AC7, AC20, architecture 
   });
 
   it("an approval racing the joiner's close: admitted, then removed by the usual rules (Q-B3)", async () => {
-    cluster = await startCluster({ apps: APPS });
+    cluster = await startCluster({ ...STALL_TOLERANT, apps: APPS });
     const [a, b] = cluster.nodes;
     const group = await leaderOn(a!.ts);
     const { joiner, requestId } = await ask(b!.ts, group.groupCode);
@@ -166,7 +166,7 @@ describeRedis('method B approvals across instances (#35 AC7, AC20, architecture 
   });
 
   it('an admit for a request nobody waits on never removes an attached member (P2-4)', async () => {
-    cluster = await startCluster({ apps: APPS });
+    cluster = await startCluster({ ...STALL_TOLERANT, apps: APPS });
     const [a, b] = cluster.nodes;
     const group = await leaderOn(a!.ts);
     const { joiner, requestId } = await ask(b!.ts, group.groupCode);
@@ -203,12 +203,28 @@ describeRedis('method B approvals across instances (#35 AC7, AC20, architecture 
   });
 
   it('the leader back on another instance gets the pending requests again; the end settles them', async () => {
-    cluster = await startCluster({ apps: APPS });
+    cluster = await startCluster({ ...STALL_TOLERANT, apps: APPS });
     const [a, b] = cluster.nodes;
     const group = await leaderOn(a!.ts);
     const { joiner, requestId } = await ask(b!.ts, group.groupCode, 'Bo');
     await group.leader.next('join.requested');
     group.leader.terminate();
+    // A has handled the old leader's close before the resume on B (#152):
+    // otherwise a disconnect A replays after a stall can take the group
+    // lease after the end, and its lock key is briefly left when the keys
+    // are checked below. The resume path itself is unchanged.
+    const docKey = `${cluster.prefix}:v1:g:app-a:${group.groupId}`;
+    await waitUntil(
+      async () => {
+        const raw = await inspect.client.get(docKey);
+        return (
+          raw !== null &&
+          !(JSON.parse(raw) as { record: { leaderOnline: boolean } }).record.leaderOnline
+        );
+      },
+      8_000,
+      'old leader disconnected on A',
+    );
     const leader = await b!.ts.connectReady();
     leader.send({ type: 'group.resume', token: group.token });
     await leader.next('group.resumed');
@@ -223,7 +239,7 @@ describeRedis('method B approvals across instances (#35 AC7, AC20, architecture 
 
   it('a timeout settles the joiner on B and tells the leader on A (AC20)', async () => {
     const scheduler = new ManualScheduler();
-    cluster = await startCluster({ apps: APPS, scheduler });
+    cluster = await startCluster({ ...STALL_TOLERANT, apps: APPS, scheduler });
     const [a, b] = cluster.nodes;
     const group = await leaderOn(a!.ts);
     const { joiner, requestId } = await ask(b!.ts, group.groupCode);

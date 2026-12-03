@@ -81,6 +81,8 @@
   --size-panel: 20rem;
   --size-qr: min(18rem, 80vw, 55dvh);
   --size-dot: 10px;
+  --size-switch-w: 2.75rem;
+  --size-switch-h: 1.5rem;
   --measure-sheet: 28rem;
   --z-chrome: 2;
   --z-overlay: 3;

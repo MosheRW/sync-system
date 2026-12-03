@@ -10,6 +10,8 @@ export interface ReaderHeaderProps {
   docLang: string | undefined;
   index: number;
   total: number;
+  /** The Sections button (#123 design 5.1), before the Group button; only for books with flags. */
+  sectionsSlot?: ReactNode;
   /** The Group button (#24); empty without sync. */
   endSlot?: ReactNode;
   /** A second row inside the sticky header: the leader's code strip (#24 design 4.2). */
@@ -27,6 +29,7 @@ export function ReaderHeader({
   docLang,
   index,
   total,
+  sectionsSlot,
   endSlot,
   below,
 }: ReaderHeaderProps) {
@@ -49,6 +52,7 @@ export function ReaderHeader({
         <p className={styles.counter}>
           <bdi dir="ltr">{format(t.pageCounter, { n: index + 1, total })}</bdi>
         </p>
+        {sectionsSlot ?? null}
         <div className={styles.slot}>{endSlot}</div>
       </div>
       {below}

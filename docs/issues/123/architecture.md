@@ -19,7 +19,7 @@ Inputs: [`spec.md`](spec.md) (24 ACs, Gate 1 of 2026-11-30),
 
 | ADR | Topic | Recommendation |
 |---|---|---|
-| [0026](../../decisions/0026-content-schema-v2-verses-and-flags.md) | Content schema v2 shape, limits, fingerprint | `verse` block (`label`, `text` or `parts: [A, B]`), `instruction` block, flat booleans `firstWordEmphasis` / `quoteMarks` / `justify` at document, page and verse level, file-level `flags: [{id, label}]` + block `when: "<id>"`; fingerprint algorithm unchanged |
+| [0028](../../decisions/0028-content-schema-v2-verses-and-flags.md) | Content schema v2 shape, limits, fingerprint | `verse` block (`label`, `text` or `parts: [A, B]`), `instruction` block, flat booleans `firstWordEmphasis` / `quoteMarks` / `justify` at document, page and verse level, file-level `flags: [{id, label}]` + block `when: "<id>"`; fingerprint algorithm unchanged |
 | [0027](../../decisions/0027-reader-flag-choices-in-local-storage.md) | Where flag choices are kept | `localStorage`, key `reader:v1:flags:<contentId>`, value `{"v":1,"on":[...]}`, guarded and validated; nothing else leaves `sessionStorage` |
 
 Design decisions resolved in this plan (no ADR needed):
@@ -36,7 +36,7 @@ Design decisions resolved in this plan (no ADR needed):
   compute generated content, so component tests assert the class and that no
   quote glyph is in the text; the e2e test asserts
   `getComputedStyle(body).quotes` per language in Chromium.
-- **D4** flag labels: no per-flag `dir`/`lang` in v2 (ADR 0026 C1); labels
+- **D4** flag labels: no per-flag `dir`/`lang` in v2 (ADR 0028 C1); labels
   shown with `PlainText` using the document's `dir` and `lang`, `singleLine`.
 - **D5** scroll anchoring: manual, in all browsers. Before a flag change is
   applied, record the first rendered block whose bottom is below the sticky
@@ -113,7 +113,7 @@ the scroll-anchor hook. The page announcement uses
 Nothing about flags goes to `onPageChange`, the sync position or group
 metadata.
 
-Alternatives rejected: see ADR 0026 A2-A4, B2, C2-C3, D2 and ADR 0027
+Alternatives rejected: see ADR 0028 A2-A4, B2, C2-C3, D2 and ADR 0027
 options 2-4. Also rejected: normalising v1 documents into v2 in the parser
 (would change what is hashed) and resolving flags in the loader (flags are
 UI state, and the fingerprint must cover hidden blocks, AC18).
@@ -124,7 +124,7 @@ Create:
 
 | Path | What |
 |---|---|
-| `docs/decisions/0026-content-schema-v2-verses-and-flags.md` | ADR (this commit) |
+| `docs/decisions/0028-content-schema-v2-verses-and-flags.md` | ADR (this commit) |
 | `docs/decisions/0027-reader-flag-choices-in-local-storage.md` | ADR (this commit) |
 | `apps/reader/src/content/schema-v2.ts` | `contentSchemaV2`, flag-ID pattern + length check, per-type `superRefine`, cross-reference check, V2 types |
 | `apps/reader/src/flags/flag-store.ts` | `FlagStore` over a guarded `localStorage`: `read(contentId, declared)`, `write(contentId, on)`, strict `{v:1,on}` codec, delete when invalid or empty |
@@ -175,12 +175,12 @@ Modify:
 | `apps/reader/test/compare.test.ts` | Leader `schemaVersion: 2` is in range; 3 is `unsupported-schema` |
 | `apps/reader/README.md` | Docs (section 11) |
 | `apps/reader/CHANGELOG.md` | `## Unreleased` entry |
-| `docs/conventions.md` | Rows for ADR 0026 and 0027 (chunk 1) |
+| `docs/conventions.md` | Rows for ADR 0028 and 0027 (chunk 1) |
 | `docs/issues/123/design.md`, `STATE.md` | D1-D6 and U1/U2 recorded as resolved (this commit) |
 
 ## 5. Data model: content schema v2
 
-The full shape is in ADR 0026 "Decision". Rules the engineer must keep:
+The full shape is in ADR 0028 "Decision". Rules the engineer must keep:
 
 - v1 path untouched: same `contentSchemaV1` object, same error messages; a v1
   file with `label`, `parts`, `when`, `flags`, any option, or
@@ -298,21 +298,16 @@ two ADRs, a new schema version and ~25 files.
 
 `apps/reader/content/samples/verses-he.json`, `contentId
 "samples/verses-he"`, `schemaVersion: 2`, `lang: "he"`, `dir: "rtl"`. Text:
-public domain only (Hebrew Bible, traditional Hanukkah blessings and *Maoz
-Tzur*, KJV Psalm 23 for English). Flags: `first-night` ("לילה ראשון"),
-`friday` ("ערב שבת"). Pages:
-
-1. Hanukkah lighting: instruction "לפני ההדלקה מברכים:", two blessings as
-   verses, the *Shehecheyanu* verse with `when: "first-night"`, an
-   instruction with `when: "friday"`, a page-level `quoteMarks: true`.
-2. Psalm 30 (or 23) with Hebrew letter labels (`א`, `ב`, ...), two-part
-   verses, `justify: true` at page level, one verse with `justify: false`.
-3. *Maoz Tzur* stanza without labels, `firstWordEmphasis: true`.
-4. Mixed: an LTR KJV verse with label `"1"` and parts, part A ending in
-   `?`; a digits-only label on an RTL verse; an LTR instruction.
-5. A page whose blocks all have `when: "first-night"` (all-hidden notice,
-   one flag), and page 6 with blocks under both flags (notice with "Choose
-   what to show").
+public-domain Psalms only (Hebrew Psalms 23, 121 and 136; KJV Psalm 23 for
+English). Flags: `morning` ("בוקר"), `evening` ("ערב"). Gate 2 (user) set
+this content; see STATE.md "Deviations from plan". The pages keep every
+feature first planned: instructions and verses shown only under a flag, a
+page-level `quoteMarks: true`, Hebrew letter labels, two-part verses (Psalm
+136 with its refrain; Psalm 121:1-2 as question and answer, part A ending in
+`?`), `justify` at page and block level, `firstWordEmphasis: true`, a mixed
+page with an LTR KJV verse and a digits-only label on an RTL verse, a page
+whose blocks all sit under one flag (all-hidden notice) and a page with
+blocks under both flags (notice with "Choose what to show").
 
 ## 10. Test plan
 
@@ -342,7 +337,7 @@ and `test:e2e` before marking the PR ready.
 
 ## 11. Implementation chunks
 
-1. `docs(adr): accept 0026 content schema v2 and 0027 flag storage`:
+1. `docs(adr): accept 0028 content schema v2 and 0027 flag storage`:
    ADR status Accepted with the user's choices, `docs/conventions.md` rows.
 2. `test(reader): pin the v1 sample fingerprints`: values computed on the
    current code, before any parser change.

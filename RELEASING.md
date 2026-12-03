@@ -67,18 +67,74 @@ that holds a credential runs no project code. Three places:
   - `node --version` in a container of the new digest must be listed in
     `https://nodejs.org/dist/index.json` and must not be older than the
     current pin.
+  - **Before** you replace the digest, build the current content once, on
+    `main` with the current pin
+    ([ADR 0029](docs/decisions/0029-node-image-bump-verification.md)).
+    In Git Bash, from the repo root on the bump branch (still the same
+    commit as `main`), in the terminal you keep for the whole bump:
+
+    ```sh
+    export REL="$(mktemp -d)" MODE=image-bump
+    export OLD_M="$(git rev-parse main)"
+    export REF=main M="$OLD_M"
+    ```
+
+    Run the [step 2](#2-build-container-no-credential) block once, then
+    `mv "$REL/out" "$REL/old"`. `MODE=image-bump` runs the release commands
+    (`pnpm pack:check`), with no registry lookup.
+
   - Replace the digest in every block (and in this file's dry run). Record
     the old and new index digests and the `linux/amd64` manifest digest in
-    the PR.
-  - Run the [dry run](#dry-run-qa)'s step 2 block (`MODE=dry-run`) **twice**
-    on the new digest, each run on its own (nothing else heavy on the machine). Step 2 deletes
-    `$REL/out`, so save the first file before the second run with
+    the PR. Commit it, then
+    `export REF="$(git rev-parse --abbrev-ref HEAD)" M="$(git rev-parse HEAD)"`.
+  - Run the step 2 block (copied again, with the new digest; `MODE=image-bump`
+    is still set) **twice**, each run on its own (nothing else heavy on
+    the machine). Step 2 deletes `$REL/out`, so save the first file before
+    the second run with
     `cp "$REL/out/INTEGRITY.txt" "$REL/integrity-run1.txt"`, then
     `diff "$REL/integrity-run1.txt" "$REL/out/INTEGRITY.txt"` must print
     nothing. The two runs must be identical. Their values are the new
-    baseline; record them in the PR. Never compare them with the old
-    digest's values: a new image can ship a different zlib (see
-    [Known limits](#known-limits)).
+    baseline; record them in the PR.
+  - Check the content in a container of the **old** image, offline and
+    read-only. `scripts/release/same-content.ts` compares the old and the
+    new tarballs per package: the same entry paths, entry types and sha512
+    per file, gzip bytes ignored:
+
+    ```sh
+    ( set -euo pipefail
+      export MSYS_NO_PATHCONV=1
+      PIN() { git show "$1":RELEASING.md | sed -n "s/^NODE_IMAGE='\(node:[^']*\)'\$/\1/p"; }
+      OLD_NODE_IMAGE="$(PIN "$OLD_M")"; NEW_NODE_IMAGE="$(PIN "$M")"
+      [[ "$OLD_NODE_IMAGE" =~ ^node:24@sha256:[0-9a-f]{64}$ ]] || { echo 'OLD_NODE_IMAGE is not a pinned Node 24 digest'; exit 1; }
+      [[ "$NEW_NODE_IMAGE" =~ ^node:24@sha256:[0-9a-f]{64}$ ]] || { echo 'the new NODE_IMAGE is not a pinned Node 24 digest'; exit 1; }
+      [ "$OLD_NODE_IMAGE" != "$NEW_NODE_IMAGE" ] || { echo 'the old and new pins are the same'; exit 1; }
+      [ "$(git rev-parse HEAD)" = "$M" ] && [ -z "$(git status --porcelain)" ] || { echo 'check out the committed bump (M) first'; exit 1; }
+      for d in "$REL/old" "$REL/out"; do [ -d "$d" ] && [ ! -L "$d" ] || { echo "$d is missing or a symlink"; exit 1; }; done
+      S="$(pwd)"; H="$REL"
+      if command -v cygpath >/dev/null; then S="$(cygpath -m "$S")"; H="$(cygpath -m "$REL")"; fi
+      out="$(docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+        -v "$S:/src:ro" -v "$H/old:/old:ro" -v "$H/out:/new:ro" -w /src \
+        "$OLD_NODE_IMAGE" node scripts/release/same-content.ts /old /new)" || { echo 'same-content failed: stop the bump'; exit 1; }
+      printf '%s\n' "$out"
+      printf '%s\n' "$out" | grep -qx 'same-content: ok' || { echo 'no same-content: ok: stop the bump'; exit 1; }
+    )
+    ```
+
+    It must print three `<file> content-sha512-...` lines and
+    `same-content: ok`; record them in the PR. Any difference, error or
+    non-zero exit stops the bump: the new image changes what is packed.
+    Review the paths it prints; never re-run it with another old build to
+    get it green. This is a regression check that the new image packs the
+    same content. The provenance check above stays the defence against a
+    tampered image.
+
+  - The bump never compares the sha512 values with the old digest's values
+    or with the published `dist.integrity`: a new image can ship a
+    different zlib, which changes the bytes but not the content (see
+    [Known limits](#known-limits)). The next packages release (with a
+    version bump) publishes tarballs built on the new digest, and the #92
+    check of the [Dry run (QA)](#dry-run-qa) applies from that version on.
+    Then run `rm -rf "$REL"` and `unset MODE REF M OLD_M REL`.
 
 ```sh
 # the Node 24 image, pinned by digest (bump deliberately, see above)
@@ -103,8 +159,8 @@ on a release tag (never `latest`, `buildx-stable-1`, `master`, `nightly`
 or an rc) must show the new index digest with `attestation-manifest`
 entries, and `--format '{{json .Provenance}}'` must show the build from
 `https://github.com/moby/buildkit.git#refs/tags/<vX.Y.Z>`. Replace the
-reference in every `docker buildx create` line (the release-files test
-requires them identical), record the old and new index digests in the PR,
+reference in every `docker buildx create` line and in the `BK=` line of
+both push blocks (the release-files test requires them identical), record the old and new index digests in the PR,
 and on the host run `docker buildx rm sync-release` before the next
 release.
 
@@ -268,7 +324,8 @@ this commit. Note `M` in the release notes draft too; a
 
 Builds and checks the tagged commit from a `git bundle` (objects and refs
 only: no remote, no credential), with a Redis sidecar for the Redis tests,
-then keeps the three checked tarballs and prints their integrity lines.
+then keeps the three checked tarballs and prints their integrity lines
+(not with `MODE=check`).
 
 ```sh
 ( set -euo pipefail
@@ -276,6 +333,7 @@ then keeps the three checked tarballs and prints their integrity lines.
   NODE_IMAGE='node:24@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496'
   REDIS_IMAGE='redis:7.2.17-alpine@sha256:2f66de68111e64c3927859f158f8e666066dae2b97d9f82770a6f37a5aa1c335'
   REF="${REF:-v$V}"; MODE="${MODE:-release}"
+  case "$MODE" in release|dry-run|check|image-bump) ;; *) echo 'MODE must be release, dry-run, check or image-bump'; exit 1 ;; esac
   [[ "$M" =~ ^[0-9a-f]{40}$ ]] || { echo 'set M (step 1)'; exit 1; }
   H="$REL"; if command -v cygpath >/dev/null; then H="$(cygpath -m "$REL")"; fi
   rm -rf "$H/out" "$H/release.bundle"
@@ -301,24 +359,48 @@ then keeps the three checked tarballs and prints their integrity lines.
       pnpm test
       pnpm build
       pnpm smoke
-      if [ "$MODE" = dry-run ]; then
+      if [ "$MODE" = check ]; then
+        echo "MODE=check: checks passed, no npm package packed"
+      elif [ "$MODE" = dry-run ]; then
         pnpm release:dry-run
         mkdir /out && cp .release-out/* /out/
+        cat /out/INTEGRITY.txt
       else
         pnpm pack:check --out /out
-      fi
-      cat /out/INTEGRITY.txt' >/dev/null
+        cat /out/INTEGRITY.txt
+      fi' >/dev/null
   docker cp "$H/release.bundle" sync-release-build:/release.bundle
   docker start -a sync-release-build
-  docker cp sync-release-build:/out "$H/out"
-  echo '--- keep these three lines (paste them into the release notes draft):'
-  cat "$H/out/INTEGRITY.txt"
+  if [ "$MODE" = check ]; then
+    echo '--- MODE=check: nothing to keep'
+  else
+    docker cp sync-release-build:/out "$H/out"
+    echo '--- keep these three lines (paste them into the release notes draft):'
+    cat "$H/out/INTEGRITY.txt"
+  fi
 )
 ```
 
 `corepack enable` checks the pnpm download against the `sha512` in the root
 `package.json`. The tests run with `CI=true`, so the Redis suites cannot be
 skipped. Keep the three printed `sha512-...` lines.
+
+`MODE` is `release` (the default, this step of Phase B), `dry-run`
+([Dry run (QA)](#dry-run-qa): the #92 registry comparison), `image-bump`
+or `check` (reader
+[R2](#r2-checks-in-the-build-container-no-credential): all checks, no npm
+package packed or compared). Only the Node image bump in
+[Before you start](#before-you-start) sets `image-bump`: it runs the same
+commands as `release` (`pnpm pack:check`, no registry lookup, no
+`npm publish --dry-run`), so a value left over in a Phase B shell changes
+nothing ([ADR 0029](docs/decisions/0029-node-image-bump-verification.md)).
+Any other value stops the block at once.
+
+The build container needs a Docker engine with at least 2 GB of memory and
+nothing else heavy running in it. `pnpm lint` lints one workspace directory at
+a time and peaks at about 0.7 GB of heap (#91). Exit code 137 means the engine
+ran out of memory: stop the other containers or give Docker more memory, and
+run the block again.
 
 `pnpm test` includes the CI workflow check, which accepts the paused state
 of [ADR 0018](docs/decisions/0018-ci-workflow-while-actions-is-blocked.md)
@@ -500,7 +582,11 @@ Build from a fresh clone of the tag, check it, then push one multi-platform
 build with the same tags to both registries.
 
 Check first (no credential). It deletes an old clone before cloning, so it can
-always be run again:
+always be run again. It runs only with the Phase B `REL` (the release folder
+of `V`) or, with `MODE=dry-run`, the dry run's `mktemp -d` folder; any other
+`REL` stops it before anything is removed. It also stops if `REL` is not an
+existing folder or if `REL` or `IMG` is a symlink (in Git Bash a junction
+counts as one too):
 
 ```sh
 ( set -euo pipefail
@@ -508,6 +594,13 @@ always be run again:
   [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'set V=X.Y.Z'; exit 1; }
   [[ "$M" =~ ^[0-9a-f]{40}$ ]] || { echo 'set M (step 1)'; exit 1; }
   [ -n "${REL:-}" ] && [ "${IMG:-}" = "$REL/image" ] || { echo 'set REL and IMG (Phase B setup)'; exit 1; }
+  if [ "${MODE:-release}" = dry-run ]; then
+    TD="${TMPDIR:-/tmp}"
+    [ "$(dirname "$REL")" = "${TD%/}" ] && [[ "$(basename "$REL")" == tmp.* ]] || { echo 'MODE=dry-run: REL is not a mktemp -d folder (Dry run (QA))'; exit 1; }
+  else
+    [ "${REL:-}" = "$HOME/sync-release-$V" ] || { echo 'REL is not the release folder of V (Phase B setup)'; exit 1; }
+  fi
+  [ -d "$REL" ] && [ ! -L "$REL" ] && [ ! -L "$IMG" ] || { echo 'REL is not a folder, or REL or IMG is a symlink (Phase B setup)'; exit 1; }
   SRC_URL="${SRC_URL:-https://github.com/MosheRW/sync-system.git}"; REF="${REF:-v$V}"
   D="$IMG"; if command -v cygpath >/dev/null; then D="$(cygpath -m "$IMG")"; fi
   rm -rf "$D/src"
@@ -546,11 +639,27 @@ temporary `DOCKER_CONFIG` (into which it copies only your Docker contexts'
 names and endpoints, `contexts/meta`, so buildx can reach the builder's
 engine; no credentials, no TLS keys), prints `docker buildx inspect sync-release`
 before the first login, stops if the builder is missing, and builds with
-`--builder sync-release`. So the pinned BuildKit, and no other builder,
-receives the registry logins and pushes the image. The default builder
-(Docker Desktop's `docker` driver) uses the BuildKit built into Docker
-itself, which is updated with Docker, not by this pin; the push never uses
-it.
+`--builder sync-release`. Before the first token prompt it also stops
+unless `sync-release` is a single `docker-container` node named
+`sync-release0`, bootstraps it (this may pull the pinned image with the
+Docker Hub login your host config already has; no new credential, since
+the logins have not happened yet), and stops unless
+`buildx_buildkit_sync-release0` runs exactly the pinned reference; each
+stop tells you to run `docker buildx rm sync-release` and create the
+pinned builder again. Right before `docker buildx build`, after the
+logins, it checks the builder again the same way, without bootstrapping
+it, because the logins reach BuildKit only with the build; if it stops
+there, the `trap` has logged out, and you revoke both tokens. So the
+pinned BuildKit, and no other builder, receives the registry logins and
+pushes the image. The default builder (Docker Desktop's `docker`
+driver) uses the BuildKit built into Docker itself, which is updated
+with Docker, not by this pin; the push never uses it.
+
+Create the builder and run the push block with the same current Docker
+context (`docker context show` prints it): the block's `docker inspect`
+reads the engine of the current context, while the build runs on the engine
+the builder stored when it was created, so only then does the check look at
+the BuildKit that receives the logins.
 
 Create two tokens right before the push block, each with the shortest
 expiry offered (a custom date of the next day; never "No expiration"):
@@ -580,9 +689,12 @@ macOS `docker-credential-osxkeychain list`. Look at
 `~/.docker/config.json` too.
 
 Then push. The block checks the clone again (a resumed terminal must not
-push a stale one). The registry logins use a temporary `DOCKER_CONFIG`
-(never under `$REL`), and the `trap` is set before the first login so both
-logouts and the removal of the config run on every exit:
+push a stale one), and that `REL` is the release folder of `V` and neither
+`REL` nor `IMG` is a symlink, so the image is built only from your own
+`chmod 700` folder (a dry run's `REL` never reaches the push). The registry
+logins use a temporary `DOCKER_CONFIG` (never under `$REL`), and the `trap`
+is set before the first login so both logouts and the removal of the config
+run on every exit:
 
 ```sh
 ( set -euo pipefail
@@ -591,6 +703,8 @@ logouts and the removal of the config run on every exit:
   [[ "$V" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+$ ]] || { echo 'set V=X.Y.Z'; exit 1; }
   MAJOR="${BASH_REMATCH[1]}"; MINOR="${BASH_REMATCH[2]}"
   [ -n "${REL:-}" ] && [ "${IMG:-}" = "$REL/image" ] || { echo 'set REL and IMG (Phase B setup)'; exit 1; }
+  [ "${REL:-}" = "$HOME/sync-release-$V" ] || { echo 'REL is not the release folder of V (Phase B setup)'; exit 1; }
+  [ -d "$REL" ] && [ ! -L "$REL" ] && [ ! -L "$IMG" ] || { echo 'REL is not a folder, or REL or IMG is a symlink (Phase B setup)'; exit 1; }
   D="$IMG"; if command -v cygpath >/dev/null; then D="$(cygpath -m "$IMG")"; fi
   [ "$(git -C "$D/src" rev-parse HEAD)" = "$M" ] || { echo 'the clone is not the release commit: run the check block again'; exit 1; }
   [ -z "$(git -C "$D/src" status --porcelain --ignored)" ] || { echo 'the clone is not clean: run the check block again'; exit 1; }
@@ -604,6 +718,13 @@ logouts and the removal of the config run on every exit:
   # the builder's docker context: names and endpoints only, no credentials or TLS keys
   if [ -d "$HOST_CFG/contexts/meta" ]; then mkdir -p "$CFG/contexts" && cp -R "$HOST_CFG/contexts/meta" "$CFG/contexts/"; fi
   docker buildx inspect sync-release || { echo 'no sync-release builder: create the pinned builder first'; exit 1; }
+  # one docker-container node, sync-release0, whose container runs the pinned BuildKit (the reference of every buildx create line)
+  BK='moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c'
+  NODES="$(DOCKER_CONFIG="$HOST_CFG" docker buildx inspect sync-release | tr -d '\r')" || NODES=''
+  [ "$(grep -c '^Endpoint:' <<<"$NODES")" = 1 ] && grep -Eq '^Driver: +docker-container$' <<<"$NODES" && grep -Eq '^Name: +sync-release0$' <<<"$NODES" || { echo 'sync-release is not one docker-container node sync-release0: run docker buildx rm sync-release and create the pinned builder again (step 6)'; exit 1; }
+  DOCKER_CONFIG="$HOST_CFG" docker buildx inspect --bootstrap sync-release >/dev/null || { echo 'cannot start sync-release: run docker buildx rm sync-release and create the pinned builder again (step 6)'; exit 1; }
+  RUN="$(DOCKER_CONFIG="$HOST_CFG" docker inspect --type container -f '{{.Config.Image}}' buildx_buildkit_sync-release0 | tr -d '\r')" || RUN=''
+  [ "$RUN" = "$BK" ] || { echo "sync-release runs [$RUN], not the pinned BuildKit: run docker buildx rm sync-release and create the pinned builder again (step 6)"; exit 1; }
   read -rs -p 'GHCR classic token (write:packages): ' T; echo
   case "$T" in ghp_*) ;; *) echo 'not a classic GitHub token (ghp_...): GHCR needs a classic token with write:packages'; exit 1 ;; esac
   # the token's scopes, asked with the token on stdin (never in a process argument)
@@ -614,6 +735,11 @@ logouts and the removal of the config run on every exit:
   read -rs -p 'Docker Hub token: ' T; echo
   printf '%s' "$T" | docker login docker.io -u moshewin --password-stdin
   unset T
+  # the logins reach BuildKit only with the build: check the builder again right before it
+  NODES="$(DOCKER_CONFIG="$HOST_CFG" docker buildx inspect sync-release | tr -d '\r')" || NODES=''
+  [ "$(grep -c '^Endpoint:' <<<"$NODES")" = 1 ] && grep -Eq '^Driver: +docker-container$' <<<"$NODES" && grep -Eq '^Name: +sync-release0$' <<<"$NODES" || { echo 'sync-release is not one docker-container node sync-release0: run docker buildx rm sync-release and create the pinned builder again (step 6)'; exit 1; }
+  RUN="$(DOCKER_CONFIG="$HOST_CFG" docker inspect --type container -f '{{.Config.Image}}' buildx_buildkit_sync-release0 | tr -d '\r')" || RUN=''
+  [ "$RUN" = "$BK" ] || { echo "sync-release runs [$RUN], not the pinned BuildKit: run docker buildx rm sync-release and create the pinned builder again (step 6)"; exit 1; }
   docker buildx build --builder sync-release --platform linux/amd64,linux/arm64 --push \
     -f "$D/src/apps/sync-server/Dockerfile" \
     --label "org.opencontainers.image.version=$V" --label "org.opencontainers.image.revision=$M" \
@@ -818,12 +944,14 @@ Run the **[step 2](#2-build-container-no-credential)** block unchanged
 the tagged commit), pointed at the reader tag:
 
 ```sh
-export REF="reader-v$RV" M="$RM" MODE=dry-run
+export REF="reader-v$RV" M="$RM" MODE=check
 ```
 
-It must finish green. With `MODE=dry-run` it packs the npm packages only to
-check them (no token, nothing published); ignore the integrity lines it
-prints. Then run `unset REF M MODE`.
+It must finish green. `MODE=check` runs install, audit, lint, typecheck,
+tests with Redis, build and smoke, and packs or compares no npm package, so
+it does not depend on whether `packages/*` changed since their last release.
+The npm integrity check against the registry (#92) belongs to the packages
+release and its [dry run](#dry-run-qa) only. Then run `unset REF M MODE`.
 
 ### R3. Check the image (no credential)
 
@@ -844,7 +972,7 @@ variable, no mount and no credential.
   rm -rf "$D/src" "$D/checked"
   git clone --quiet --branch "$REF" --depth 1 "$SRC_URL" "$D/src"
   [ "$(git -C "$D/src" rev-parse HEAD)" = "$RM" ] || { echo 'the clone is not the reader commit'; exit 1; }
-  [ -z "$(git -C "$D/src" status --porcelain)" ] || { echo 'the clone is not clean'; exit 1; }
+  [ -z "$(git -C "$D/src" status --porcelain --ignored)" ] || { echo 'the clone is not clean'; exit 1; }
   docker buildx build --platform linux/amd64 --load -f "$D/src/apps/reader/Dockerfile" \
     --label "org.opencontainers.image.version=$RV" --label "org.opencontainers.image.revision=$RM" \
     -t "sync-reader-check:$RV" "$D/src"
@@ -894,9 +1022,12 @@ Create two tokens, each with the shortest expiry offered:
 
 Then push. The block refuses to run unless R3 passed for `RM` on this clone
 (`$IMG/checked`), and checks the clone's commit and clean tree again before
-the first login. The logins use a temporary `DOCKER_CONFIG`, and the `trap`
-is set before the first login so both logouts and the removal of the
-config run on every exit:
+the first login. Before the first token prompt it checks the
+`sync-release` builder as step 6 does (one `docker-container` node
+running the pinned BuildKit) and stops otherwise, and checks it again
+right before `docker buildx build`. The logins use a temporary
+`DOCKER_CONFIG`, and the `trap` is set before the first login so both
+logouts and the removal of the config run on every exit:
 
 ```sh
 ( set -euo pipefail
@@ -907,7 +1038,7 @@ config run on every exit:
   D="$IMG"; if command -v cygpath >/dev/null; then D="$(cygpath -m "$IMG")"; fi
   [ -f "$D/checked" ] && [ "$(tail -n 1 "$D/checked")" = "$RM" ] || { echo 'R3 has not passed for RM: run R3 first'; exit 1; }
   [ "$(git -C "$D/src" rev-parse HEAD)" = "$RM" ] || { echo 'the clone is not the reader commit'; exit 1; }
-  [ -z "$(git -C "$D/src" status --porcelain)" ] || { echo 'the clone is not clean'; exit 1; }
+  [ -z "$(git -C "$D/src" status --porcelain --ignored)" ] || { echo 'the clone is not clean'; exit 1; }
   # buildx keeps its builders in the host config; the logins go only to the temporary one
   HOST_CFG="${DOCKER_CONFIG:-$HOME/.docker}"; if command -v cygpath >/dev/null; then HOST_CFG="$(cygpath -m "$HOST_CFG")"; fi
   BX="${BUILDX_CONFIG:-$HOST_CFG/buildx}"; if command -v cygpath >/dev/null; then BX="$(cygpath -m "$BX")"; fi
@@ -918,6 +1049,13 @@ config run on every exit:
   # the builder's docker context: names and endpoints only, no credentials or TLS keys
   if [ -d "$HOST_CFG/contexts/meta" ]; then mkdir -p "$CFG/contexts" && cp -R "$HOST_CFG/contexts/meta" "$CFG/contexts/"; fi
   docker buildx inspect sync-release || { echo 'no sync-release builder: create the pinned builder first'; exit 1; }
+  # one docker-container node, sync-release0, whose container runs the pinned BuildKit (the reference of every buildx create line)
+  BK='moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c'
+  NODES="$(DOCKER_CONFIG="$HOST_CFG" docker buildx inspect sync-release | tr -d '\r')" || NODES=''
+  [ "$(grep -c '^Endpoint:' <<<"$NODES")" = 1 ] && grep -Eq '^Driver: +docker-container$' <<<"$NODES" && grep -Eq '^Name: +sync-release0$' <<<"$NODES" || { echo 'sync-release is not one docker-container node sync-release0: run docker buildx rm sync-release and create the pinned builder again (step 6)'; exit 1; }
+  DOCKER_CONFIG="$HOST_CFG" docker buildx inspect --bootstrap sync-release >/dev/null || { echo 'cannot start sync-release: run docker buildx rm sync-release and create the pinned builder again (step 6)'; exit 1; }
+  RUN="$(DOCKER_CONFIG="$HOST_CFG" docker inspect --type container -f '{{.Config.Image}}' buildx_buildkit_sync-release0 | tr -d '\r')" || RUN=''
+  [ "$RUN" = "$BK" ] || { echo "sync-release runs [$RUN], not the pinned BuildKit: run docker buildx rm sync-release and create the pinned builder again (step 6)"; exit 1; }
   read -rs -p 'GHCR token (write:packages only): ' T; echo
   # the token's scopes, asked with the token on stdin (never in a process argument)
   S="$(printf 'Authorization: token %s\n' "$T" | curl -fsS -D - -H @- https://api.github.com/user | tr -d '\r' | tr '[:upper:]' '[:lower:]' | sed -n 's/^x-oauth-scopes://p' | tr ', ' '\n\n' | sed '/^$/d' | sort | tr '\n' ' ')" || { echo 'cannot check the GHCR token scopes: stop'; exit 1; }
@@ -927,6 +1065,11 @@ config run on every exit:
   read -rs -p 'Docker Hub token: ' T; echo
   printf '%s' "$T" | docker login docker.io -u moshewin --password-stdin
   unset T
+  # the logins reach BuildKit only with the build: check the builder again right before it
+  NODES="$(DOCKER_CONFIG="$HOST_CFG" docker buildx inspect sync-release | tr -d '\r')" || NODES=''
+  [ "$(grep -c '^Endpoint:' <<<"$NODES")" = 1 ] && grep -Eq '^Driver: +docker-container$' <<<"$NODES" && grep -Eq '^Name: +sync-release0$' <<<"$NODES" || { echo 'sync-release is not one docker-container node sync-release0: run docker buildx rm sync-release and create the pinned builder again (step 6)'; exit 1; }
+  RUN="$(DOCKER_CONFIG="$HOST_CFG" docker inspect --type container -f '{{.Config.Image}}' buildx_buildkit_sync-release0 | tr -d '\r')" || RUN=''
+  [ "$RUN" = "$BK" ] || { echo "sync-release runs [$RUN], not the pinned BuildKit: run docker buildx rm sync-release and create the pinned builder again (step 6)"; exit 1; }
   docker buildx build --builder sync-release --platform linux/amd64,linux/arm64 --push \
     -f "$D/src/apps/reader/Dockerfile" \
     --label "org.opencontainers.image.version=$RV" --label "org.opencontainers.image.revision=$RM" \
@@ -1037,8 +1180,10 @@ export REF="$(git rev-parse --abbrev-ref HEAD)" M="$(git rev-parse HEAD)" MODE=d
    `export SRC_URL="file://$(if command -v cygpath >/dev/null; then cygpath -m "$(pwd)"; else pwd; fi)"`
    first. Git Bash needs the `cygpath -m` form because the block sets
    `MSYS_NO_PATHCONV=1`. The block then clones `$REF`, checks `M`, builds
-   `linux/amd64` with `--load` and checks that `/health` reports `V`. Do not
-   run the push block.
+   `linux/amd64` with `--load` and checks that `/health` reports `V`. It
+   accepts this `REL` only with `MODE=dry-run` and the `TMPDIR` that
+   `mktemp -d` used, so run it in the same terminal as the export lines
+   above. Do not run the push block.
 
 ## Residual risk
 
@@ -1079,6 +1224,13 @@ export REF="$(git rev-parse --abbrev-ref HEAD)" M="$(git rev-parse HEAD)" MODE=d
   recomputes the values from the same files that step 2 hashed. Identity
   across runs is a property, used for the post-bump baseline, not the check
   ([ADR 0020](docs/decisions/0020-deterministic-packed-manifests.md), #53).
+  So the Node image bump runs step 2 with `MODE=image-bump` (no registry
+  comparison) and checks the content with `same-content.ts` in the old
+  image, a regression check, not a tamper defence
+  ([ADR 0029](docs/decisions/0029-node-image-bump-verification.md)).
+  After a bump, a Dry run (QA) on a commit whose versions are already on
+  npm fails the #92 comparison until the next version: run QA dry runs on
+  the release PR, where the versions are not published yet.
 - Every `pnpm pack` the release scripts run (`pack:check`,
   `release:dry-run`, `smoke`) passes `--config.ignore-pnpmfile=true`, so no
   pnpmfile hook can rewrite a packed `package.json`, whichever route names

@@ -1,4 +1,4 @@
-# 0026. Content schema v2: verses, instructions, display options and flags
+# 0028. Content schema v2: verses, instructions, display options and flags
 
 - Status: Accepted
 - Date: 2026-11-30

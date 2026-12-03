@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { type TestCluster, FAST_TIMINGS, startCluster } from './helpers/cluster.js';
+import { type TestCluster, STALL_TOLERANT, startCluster } from './helpers/cluster.js';
 import { type TestGroup, codesOf } from './helpers/groups.js';
 import { describeRedis, inspector } from './helpers/redis.js';
 import type { TestClient } from './helpers/test-client.js';
@@ -64,7 +64,7 @@ describeRedis(
     }
 
     it('a clean stop: the leader goes offline with the normal grace and resumes on B with the lead', async () => {
-      cluster = await startCluster({ apps: APPS });
+      cluster = await startCluster({ ...STALL_TOLERANT, apps: APPS });
       const [a, b] = cluster.nodes;
       const group = await groupAcross(a!.ts, [b!.ts, a!.ts]);
       const [onB] = group.members;
@@ -87,7 +87,7 @@ describeRedis(
     });
 
     it('a stopped leader that does not come back hands off only after the grace (AC21)', async () => {
-      cluster = await startCluster({ apps: APPS });
+      cluster = await startCluster({ ...STALL_TOLERANT, apps: APPS });
       const [a, b] = cluster.nodes;
       const group = await groupAcross(a!.ts, [b!.ts]);
       const [onB] = group.members;
@@ -121,7 +121,7 @@ describeRedis(
     });
 
     it('an instance that registered just before a sweep keeps its participants (C12)', async () => {
-      cluster = await startCluster({ apps: APPS, size: 3 });
+      cluster = await startCluster({ ...STALL_TOLERANT, apps: APPS, size: 3 });
       const [a, b, c] = cluster.nodes;
       const group = await groupAcross(b!.ts, [a!.ts]);
       // A newcomer joins on C, then A stops: B and C sweep A.
@@ -142,9 +142,12 @@ describeRedis(
     });
 
     it("a short Redis blip on B replays only B's own disconnects; A's participants stay (C13, F18)", async () => {
+      // Its own liveness and self-fence (the blip must not fence B or let A
+      // sweep it); the rest survives a stall on A (#152).
       cluster = await startCluster({
+        ...STALL_TOLERANT,
         apps: APPS,
-        redisTimings: { ...FAST_TIMINGS, livenessMs: 8_000, selfFenceMs: 6_000 },
+        redisTimings: { ...STALL_TOLERANT.redisTimings, livenessMs: 8_000, selfFenceMs: 6_000 },
       });
       const [a, b] = cluster.nodes;
       const group = await groupAcross(a!.ts, [a!.ts, b!.ts]);

@@ -5,6 +5,26 @@ and is never published to npm. This file is written by hand with each
 reader release ([ADR 0023](../../docs/decisions/0023-reader-version-tag-and-image.md),
 [`docs/versioning.md`](../../docs/versioning.md)).
 
+## Unreleased
+
+- Content schema version 2 (#123,
+  [ADR 0028](../../docs/decisions/0028-content-schema-v2-verses-and-flags.md)):
+  verse blocks (label, one text or two parts shown as `A – B`), instruction
+  lines, the display options `firstWordEmphasis`, `quoteMarks` and `justify`
+  (document, page or verse; closest wins), and flags with `when` for blocks
+  shown only when the reader turns a flag on. The app reads versions 1 to 2;
+  version 1 files are unchanged and keep their fingerprints. A 1.0.0 reader
+  refuses a version 2 file ("needs a newer app"), and a 1.0.0 member can't
+  follow a leader reading one.
+- A **Sections** button and a What to show sheet for books with flags; a page
+  whose blocks are all hidden says so and offers to show them. Flag choices
+  are kept per book in `localStorage`
+  ([ADR 0027](../../docs/decisions/0027-reader-flag-choices-in-local-storage.md)),
+  outlive the tab, and are never sent to a group.
+- New sample `samples/verses-he` (public-domain Psalms in Hebrew and Psalm 23
+  in the King James Version).
+- The group components' `Dialog` moved to `src/components/Dialog.tsx`.
+
 ## 1.0.0
 
 First public release of the reading app as a Docker image,

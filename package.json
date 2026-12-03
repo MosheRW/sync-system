@@ -8,7 +8,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "lint": "eslint . && prettier --check . && node scripts/release/check-links.ts",
+    "lint": "node scripts/release/lint.ts && prettier --check . && node scripts/release/check-links.ts",
     "typecheck": "pnpm -r typecheck && tsc -p scripts",
     "test": "pnpm -r test && node --test \"scripts/release/*.test.ts\"",
     "build": "pnpm -r build",

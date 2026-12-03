@@ -13,13 +13,35 @@ export const CONTENT_LIMITS = {
   contentIdLength: 64 + 1 + 128,
 } as const;
 
+/**
+ * Schema v2 limits (ADR 0028, #123 architecture section 5). The v1 limits
+ * apply unchanged; these add the caps of the v2 fields. Fixed for version 2.
+ */
+export const CONTENT_LIMITS_V2 = {
+  ...CONTENT_LIMITS,
+  /** Verse `text`: 1-20000 (paragraph and heading stay 0-20000). */
+  verseTextLength: 20_000,
+  /** Each half of a verse's `parts`: 1-10000. */
+  partLength: 10_000,
+  /** Verse `label`: 1-32. */
+  labelLength: 32,
+  /** Instruction `text`: 1-500. */
+  instructionLength: 500,
+  /** Entries in `flags`: 1-32. */
+  flags: 32,
+  /** Flag `id` and block `when`: 1-32, checked before any pattern or lookup. */
+  flagIdLength: 32,
+  /** Flag `label`: 1-100. */
+  flagLabelLength: 100,
+} as const;
+
 /** Schema versions this app can render (AC3, AC17). */
 export interface SchemaRange {
   readonly min: number;
   readonly max: number;
 }
 
-export const SUPPORTED_SCHEMA: SchemaRange = Object.freeze({ min: 1, max: 1 });
+export const SUPPORTED_SCHEMA: SchemaRange = Object.freeze({ min: 1, max: 2 });
 
 /** Longest value quoted from a file or a URL in error details (design.md 8). */
 export const QUOTE_MAX_LENGTH = 40;
