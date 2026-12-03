@@ -13,6 +13,7 @@
 - architect: Claude Sonnet 5.5 (fast path, orchestrator choice) → DONE
 - engineer implement: Claude Sonnet 5.5 (architect's Implementer model) -> DONE
 - qa: Claude Sonnet 5.5 (NEXT_MODEL, review round 1) -> PASS (C4 6/6, full suite, lint, typecheck green; C4 fails on main)
+- security code: Claude Opus 5.5 (rule: security always opus) -> PASS (0 findings; posted on PR #173)
 ## Open questions
 - none
 ## Deviations from plan
