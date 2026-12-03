@@ -1,6 +1,6 @@
 # 0033. TLS certificates in the production compose (bootstrap and reload)
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-03
 - Issue: #174
 
@@ -88,6 +88,9 @@ exec` and `openssl` on the host. The key access problem stays.
      problems remain and need the option 1 mechanisms.
 
 ## Decision
+
+Accepted at Gate 2 (2026-12-03): the user chose option 4 over the
+recommended option 1.
 
 Option 4, manual standalone bootstrap. **The user chose it at Gate 2**
 (2026-12-03) over the architect's recommendation, option 1. The parts of
