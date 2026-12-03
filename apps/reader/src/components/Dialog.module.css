@@ -1,0 +1,105 @@
+/* The shared modal primitive (Dialog.tsx): sheet and dialog frames, header,
+   body, footer and the close button. Moved from group.module.css (#123 D2). */
+
+/* ---- Sheet and dialogs (group design 4.4, 6.1) ---- */
+.sheet,
+.dialog {
+  z-index: var(--z-modal);
+  padding: 0;
+  border: var(--hairline) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  color: var(--color-text);
+  box-shadow: var(--shadow-raised);
+  inline-size: min(var(--measure-sheet), calc(100vw - 2 * var(--space-4)));
+  max-block-size: 90dvh;
+}
+
+.sheet::backdrop,
+.dialog::backdrop {
+  background: var(--color-backdrop);
+}
+
+.sheet[open],
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+@media (max-width: 639px) {
+  .sheet {
+    margin-block-end: 0;
+    inline-size: 100vw;
+    max-inline-size: 100vw;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    animation: slide-up var(--duration-sheet) var(--easing);
+  }
+}
+
+@keyframes slide-up {
+  from {
+    transform: translateY(var(--space-8));
+  }
+}
+
+.sheetHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) 0 var(--space-4);
+  padding-inline: var(--space-4) var(--space-2);
+}
+
+.sheetTitle {
+  flex: 1;
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--text-lg-lh);
+  font-weight: var(--weight-strong);
+  padding-block: var(--space-2);
+}
+
+.sheetTitle:focus {
+  outline: none;
+}
+
+.sheetBody {
+  flex: 1;
+  overflow: auto;
+  padding: var(--space-2) var(--space-4) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.sheetFooter {
+  position: sticky;
+  inset-block-end: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-block-start: var(--hairline) solid var(--color-border);
+  background: var(--color-bg);
+}
+
+.iconButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  justify-content: center;
+  min-block-size: var(--size-target);
+  min-inline-size: var(--size-target);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.icon {
+  inline-size: var(--space-6);
+  block-size: var(--space-6);
+}

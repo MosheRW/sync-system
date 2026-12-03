@@ -89,3 +89,116 @@ describe('computeFingerprint (AC6, AC7)', () => {
     );
   });
 });
+
+const vectorV2Text = readFileSync(
+  join(import.meta.dirname, 'fixtures', 'fingerprint-vector-v2.json'),
+  'utf8',
+);
+
+/**
+ * The documented v2 test vector (#123 AC4, also in apps/reader/README.md).
+ * Cross-checked with Python `json.dumps(sort_keys=True, separators=(',',
+ * ':'), ensure_ascii=False)` + SHA-256 (ASCII keys only).
+ */
+const VECTOR_V2_FINGERPRINT = '0c6a8c82af2b61e57f36061c1e250e4d0084abcd6b08279ccdeeb3ce9ec9b126';
+
+type Json = Record<string, unknown>;
+type DocV2 = Json & { flags: Json[]; pages: (Json & { blocks: Json[] })[] };
+
+function variantV2(change: (doc: DocV2) => void): Promise<string> {
+  const doc = JSON.parse(vectorV2Text) as DocV2;
+  change(doc);
+  return computeFingerprint(parsed(JSON.stringify(doc)));
+}
+
+describe('computeFingerprint for schema v2 (#123 AC4, AC18)', () => {
+  it('matches the documented v2 vector', async () => {
+    expect(await computeFingerprint(parsed(vectorV2Text))).toBe(VECTOR_V2_FINGERPRINT);
+  });
+
+  it('hashes the raw file value and the validated value the same (C3)', async () => {
+    const raw = JSON.parse(vectorV2Text) as CanonicalJsonValue;
+    const validated = parsed(vectorV2Text);
+    expect(validated).toEqual(raw);
+    expect(await computeFingerprint(validated)).toBe(await computeFingerprint(raw));
+  });
+
+  it('ignores formatting and key order', async () => {
+    const value = JSON.parse(vectorV2Text) as Json;
+    const reordered = Object.fromEntries(Object.entries(value).reverse());
+    expect(await computeFingerprint(parsed(JSON.stringify(reordered)))).toBe(VECTOR_V2_FINGERPRINT);
+    expect(await computeFingerprint(parsed(JSON.stringify(reordered, null, 3)))).toBe(
+      VECTOR_V2_FINGERPRINT,
+    );
+  });
+
+  it.each<[string, (doc: DocV2) => void]>([
+    ['label', (d) => (d.pages[0]!.blocks[1]!['label'] = 'ב')],
+    ['a half of parts', (d) => (d.pages[0]!.blocks[2]!['parts'] = ['הודו', 'כי לעולם חסדו'])],
+    ['block justify', (d) => (d.pages[0]!.blocks[2]!['justify'] = true)],
+    ['block option added', (d) => (d.pages[0]!.blocks[1]!['quoteMarks'] = false)],
+    ['page quoteMarks', (d) => (d.pages[0]!['quoteMarks'] = false)],
+    ['page firstWordEmphasis', (d) => delete d.pages[1]!['firstWordEmphasis']],
+    ['document justify', (d) => (d['justify'] = false)],
+    ['document quoteMarks added', (d) => (d['quoteMarks'] = true)],
+    ['a hidden block (when)', (d) => (d.pages[0]!.blocks[0]!['text'] = 'אומרים')],
+    ['when removed', (d) => delete d.pages[0]!.blocks[0]!['when']],
+    ['flag label', (d) => (d.flags[0]!['label'] = 'ערבית')],
+    [
+      'flag ID',
+      (d) => {
+        d.flags[0]!['id'] = 'night';
+        d.pages[0]!.blocks[0]!['when'] = 'night';
+      },
+    ],
+    ['instruction to verse', (d) => (d.pages[0]!.blocks[0]!['type'] = 'verse')],
+    ['repeat added (#124 AC2)', (d) => (d.pages[0]!.blocks[1]!['repeat'] = 3)],
+    [
+      'text to parts',
+      (d) => {
+        const block = d.pages[1]!.blocks[0]!;
+        delete block['text'];
+        block['parts'] = ['The LORD is my shepherd;', 'I shall not want.'];
+      },
+    ],
+  ])('changes when the %s changes', async (_what, change) => {
+    expect(await variantV2(change)).not.toBe(VECTOR_V2_FINGERPRINT);
+  });
+});
+
+describe('computeFingerprint with verse repeat (#124 AC2, C12)', () => {
+  const withRepeat = (repeat: number) =>
+    variantV2((d) => (d.pages[0]!.blocks[1]!['repeat'] = repeat));
+
+  it('changes when repeat changes, and is deterministic', async () => {
+    const three = await withRepeat(3);
+    expect(three).not.toBe(VECTOR_V2_FINGERPRINT);
+    expect(await withRepeat(7)).not.toBe(three);
+    expect(await withRepeat(3)).toBe(three);
+  });
+
+  it('ignores key order and whitespace around repeat', async () => {
+    const doc = JSON.parse(vectorV2Text) as DocV2;
+    doc.pages[0]!.blocks[1] = { repeat: 3, text: 'שיר המעלות', label: 'א', type: 'verse' };
+    const expected = await withRepeat(3);
+    expect(await computeFingerprint(parsed(JSON.stringify(doc)))).toBe(expected);
+    expect(await computeFingerprint(parsed(JSON.stringify(doc, null, 2)))).toBe(expected);
+  });
+
+  it('hashes the raw file value and the validated value the same', async () => {
+    const doc = JSON.parse(vectorV2Text) as DocV2;
+    doc.pages[0]!.blocks[1]!['repeat'] = 7;
+    const raw = JSON.parse(JSON.stringify(doc)) as CanonicalJsonValue;
+    const validated = parsed(JSON.stringify(doc));
+    expect(validated).toEqual(raw);
+    expect(await computeFingerprint(validated)).toBe(await computeFingerprint(raw));
+  });
+
+  it('hashes 2.0 in the file as 2 (RFC 8785)', async () => {
+    const doc = JSON.parse(vectorV2Text) as DocV2;
+    doc.pages[0]!.blocks[1]!['repeat'] = 2;
+    const text = JSON.stringify(doc).replace('"repeat":2', '"repeat":2.0');
+    expect(text).toContain('"repeat":2.0');
+    expect(await computeFingerprint(parsed(text))).toBe(await withRepeat(2));
+  });
+});

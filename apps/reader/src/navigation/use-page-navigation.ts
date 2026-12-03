@@ -34,6 +34,8 @@ export interface PageNavigationOptions {
 function isEditable(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   if (target.closest('input, textarea, select')) return true;
+  // A control that keeps its keys, like the repeat counter (#124 design 8.3).
+  if (target.closest('[data-own-keys]')) return true;
   return target.closest('[contenteditable=""], [contenteditable="true"]') !== null;
 }
 

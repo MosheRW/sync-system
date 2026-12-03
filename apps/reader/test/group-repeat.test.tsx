@@ -1,0 +1,334 @@
+import { SyncClientError } from '@mosherw/sync-system-react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { FetchLike } from '../src/content/fetch-text.js';
+import { POINTER_KEY, testLoader } from './helpers/app.js';
+import { CODES, renderGroupApp } from './helpers/group.js';
+import { FakeSyncClient, GROUP_ID, connected } from './helpers/fake-sync-client.js';
+import { countedDocValue } from './helpers/repeat.js';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+// The counted book (test/helpers/repeat.ts): N = 3 (page 1, verse "א"),
+// 7 (page 1, hidden by the "evening" flag) and 2 (page 2, "verse 2").
+const URL_ = 'https://content.example.org/book.json';
+const SRC = { search: `?src=${encodeURIComponent(URL_)}` };
+const fetchImpl: FetchLike = () => Promise.resolve(new Response(JSON.stringify(countedDocValue())));
+
+const v2 = (pageIndex: number, counts: number[]) => ({
+  hasPosition: true,
+  position: { v: 2, pageIndex, counts },
+});
+
+async function metadata() {
+  const result = await testLoader(fetchImpl).load({ kind: 'url', url: URL_ });
+  if (!result.ok) throw new Error('load');
+  return { ...result.content.metadata };
+}
+
+async function open() {
+  const client = new FakeSyncClient();
+  client.codes = CODES;
+  const rendered = await renderGroupApp({ client, location: SRC, fetchImpl });
+  return { ...rendered, client, metadata: await metadata() };
+}
+
+async function asLeader(position = v2(0, [0, 0, 0])) {
+  const opened = await open();
+  act(() => opened.client.lead(position));
+  return opened;
+}
+
+async function asMember(
+  position: ReturnType<typeof v2> | { hasPosition: false } = v2(0, [0, 0, 0]),
+) {
+  const opened = await open();
+  opened.storage.setItem(
+    POINTER_KEY,
+    JSON.stringify({ v: 1, groupId: GROUP_ID, mode: 'following', ack: null, qrShown: false }),
+  );
+  act(() => opened.client.follow({ metadata: opened.metadata, ...position }));
+  return opened;
+}
+
+const badge = () => screen.getByRole('button', { name: /^Repeat counter/ });
+/** The visible fraction of each badge (a member's also holds a hidden sentence). */
+const shownBadges = () =>
+  Array.from(document.querySelectorAll('[data-repeat-badge]')).map((b) =>
+    b.tagName === 'BUTTON' ? b.textContent : b.querySelector('[aria-hidden="true"]')!.textContent,
+  );
+const sent = (client: FakeSyncClient) =>
+  (client.calls.get('updatePosition') ?? []).map((args) => args[0]);
+const live = () => document.querySelector('[aria-live="polite"]')!.textContent;
+
+describe('leader counts for the group (#124 AC8, C5, C6)', () => {
+  it('a tap updates the badge at once and sends a v2 position with the counts', async () => {
+    const { client } = await asLeader();
+    fireEvent.click(badge());
+    expect(badge().textContent).toBe('1/3');
+    expect(sent(client)).toEqual([{ v: 2, pageIndex: 0, counts: [1, 0, 0] }]);
+    expect(badge().getAttribute('aria-label')).not.toContain('Not sent yet');
+  });
+
+  it('page moves carry the counts too: a counted book never sends v1', async () => {
+    const { client } = await asLeader();
+    fireEvent.click(badge());
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    expect(sent(client).at(-1)).toEqual({ v: 2, pageIndex: 1, counts: [1, 0, 0] });
+  });
+
+  it('a group reset asks first, then sends zeros and returns focus to the badge (D1)', async () => {
+    const { client } = await asLeader(v2(0, [2, 0, 0]));
+    const counter = badge();
+    fireEvent.click(screen.getByRole('button', { name: /^Reset counter/ }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Reset the counter?' });
+    expect(dialog.textContent).toContain('Everyone in the group will see it go back to 0.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(counter.textContent).toBe('2/3');
+    expect(client.count('updatePosition')).toBe(0);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Reset counter/ }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Reset' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(counter.textContent).toBe('0/3');
+    expect(sent(client)).toEqual([{ v: 2, pageIndex: 0, counts: [0, 0, 0] }]);
+    expect(document.activeElement).toBe(counter);
+  });
+
+  it('starts from the group counts after a reload (resume as leader)', async () => {
+    await asLeader(v2(1, [2, 0, 1]));
+    expect(shownBadges()).toEqual(['2/3']);
+  });
+});
+
+describe('members see the leader counts (#124 AC8, AC9, AC10, D2)', () => {
+  it('shows the group counts read-only and follows each change', async () => {
+    const { client } = await asMember(v2(0, [1, 0, 0]));
+    expect(screen.queryByRole('button', { name: /^Repeat counter/ })).toBeNull();
+    expect(shownBadges()).toEqual(['1/3']);
+    act(() => client.patchGroup(v2(0, [2, 0, 0])));
+    expect(shownBadges()).toEqual(['2/3']);
+    expect(screen.queryByRole('button', { name: /Reset counter/ })).toBeNull();
+    expect(client.count('updatePosition')).toBe(0);
+  });
+
+  it('shows no badge until the counts are known (no 0/N flash)', async () => {
+    const { client } = await asMember({ hasPosition: false });
+    expect(shownBadges()).toEqual([]);
+    act(() => client.patchGroup(v2(0, [3, 0, 0])));
+    expect(shownBadges()).toEqual(['3/3']);
+  });
+
+  it('keeps the last good counts for invalid ones; follows the page when they only miss the book', async () => {
+    const { client } = await asMember(v2(0, [1, 0, 0]));
+    act(() => client.patchGroup(v2(0, [9, 0, 0])));
+    expect(shownBadges()).toEqual(['1/3']);
+    act(() =>
+      client.patchGroup({ hasPosition: true, position: { v: 2, pageIndex: 0, counts: [1] } }),
+    );
+    expect(shownBadges()).toEqual(['1/3']);
+    act(() =>
+      client.patchGroup({ hasPosition: true, position: { v: 2, pageIndex: 1, counts: [1, 0, 9] } }),
+    );
+    expect(screen.getByText(/^\d+ \/ \d+$/).textContent).toMatch(/^2 \//);
+    act(() => client.patchGroup({ hasPosition: true, position: { v: 1, pageIndex: 0 } }));
+    expect(shownBadges()).toEqual(['1/3']);
+  });
+
+  it('a malformed v2 position moves nothing', async () => {
+    const { client } = await asMember(v2(0, [1, 0, 0]));
+    act(() =>
+      client.patchGroup({
+        hasPosition: true,
+        position: { v: 2, pageIndex: 1, counts: [1, 0, 0], extra: true },
+      }),
+    );
+    expect(screen.getByText(/^\d+ \/ \d+$/).textContent).toMatch(/^1 \//);
+    expect(shownBadges()).toEqual(['1/3']);
+  });
+
+  it('keeps the last shown counts as its own after leaving (A2)', async () => {
+    const { client } = await asMember(v2(0, [2, 0, 0]));
+    act(() => client.setGroup(null));
+    expect(badge().textContent).toBe('2/3');
+    fireEvent.click(badge());
+    expect(badge().textContent).toBe('3/3');
+    expect(client.count('updatePosition')).toBe(0);
+  });
+});
+
+describe('remote changes are announced (#124 AC17, A5, C10)', () => {
+  it('announces a change on this page, not the first counts and not other pages', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { client } = await asMember(v2(0, [1, 0, 0]));
+    vi.setSystemTime(Date.now() + 5000);
+    expect(live()).not.toContain('of 3');
+    act(() => client.patchGroup(v2(0, [1, 0, 1])));
+    expect(live()).not.toContain('of 2');
+    vi.setSystemTime(Date.now() + 5000);
+    act(() => client.patchGroup(v2(0, [3, 0, 1])));
+    expect(live()).toMatch(/: done, 3 of 3$/);
+  });
+});
+
+describe('offline taps and leader changes (#124 AC14, AC15, C7, C8)', () => {
+  function rejoining(client: FakeSyncClient, role: 'leader' | 'member', counts: number[]) {
+    act(() =>
+      client.setSnapshot({
+        connection: { status: 'reconnecting', attempt: 1 } as never,
+        group: {
+          status: 'rejoining',
+          groupId: GROUP_ID,
+          role,
+          metadata: null,
+          ...v2(0, counts),
+        },
+      }),
+    );
+  }
+
+  it('taps offline stay local and pending, then the latest counts are sent once', async () => {
+    const { client } = await asLeader(v2(0, [0, 0, 0]));
+    rejoining(client, 'leader', [0, 0, 0]);
+    fireEvent.click(badge());
+    fireEvent.click(badge());
+    expect(badge().textContent).toBe('2/3');
+    const [fsi, pdi] = [String.fromCharCode(0x2068), String.fromCharCode(0x2069)];
+    expect(badge().getAttribute('aria-label')).toBe(
+      `Repeat counter, ${fsi}א${pdi}: 2 of 3. Tap to count. Not sent yet.`,
+    );
+    expect(client.count('updatePosition')).toBe(0);
+    // Back: the server's (older) position wins in group.resumed; ours is re-sent.
+    act(() => client.lead(v2(0, [0, 0, 0])));
+    expect(sent(client)).toEqual([{ v: 2, pageIndex: 0, counts: [2, 0, 0] }]);
+    expect(badge().getAttribute('aria-label')).not.toContain('Not sent yet');
+  });
+
+  it('a send that always fails is tried once per tap and once per reconnect (M1, C8)', async () => {
+    const { client } = await asLeader(v2(0, [0, 0, 0]));
+    const failing = vi.fn(() => {
+      throw new SyncClientError('MESSAGE_TOO_LARGE');
+    });
+    client.updatePosition = failing;
+    fireEvent.click(badge());
+    expect(failing).toHaveBeenCalledTimes(1);
+    expect(badge().textContent).toBe('1/3');
+    expect(badge().getAttribute('aria-label')).toContain('Not sent yet');
+    fireEvent.click(badge());
+    expect(failing).toHaveBeenCalledTimes(2);
+    act(() => client.setConnection({ status: 'reconnecting', attempt: 1 } as never));
+    expect(failing).toHaveBeenCalledTimes(2);
+    act(() => client.setConnection(connected()));
+    expect(failing).toHaveBeenCalledTimes(3);
+    // Nothing else changes: no more tries.
+    act(() => client.patchGroup({ locked: true }));
+    expect(failing).toHaveBeenCalledTimes(3);
+  });
+
+  it('a leader with offline taps that resumes as a member sends nothing; the group counts win', async () => {
+    const { client, metadata } = await asLeader(v2(0, [0, 0, 0]));
+    rejoining(client, 'leader', [0, 0, 0]);
+    fireEvent.click(badge());
+    act(() => client.follow({ metadata, ...v2(0, [0, 0, 1]) }));
+    expect(client.count('updatePosition')).toBe(0);
+    expect(screen.queryByRole('button', { name: /^Repeat counter/ })).toBeNull();
+    expect(shownBadges()).toEqual(['0/3']);
+  });
+
+  it('a member promoted to leader continues from the group counts (AC14)', async () => {
+    const { client } = await asMember(v2(0, [2, 0, 0]));
+    act(() => client.lead(v2(0, [2, 0, 0])));
+    expect(badge().textContent).toBe('2/3');
+    expect(client.count('updatePosition')).toBe(0);
+    fireEvent.click(badge());
+    expect(sent(client)).toEqual([{ v: 2, pageIndex: 0, counts: [3, 0, 0] }]);
+  });
+
+  it('a demoted leader becomes read-only with the same counts', async () => {
+    const { client, metadata } = await asLeader(v2(0, [1, 0, 0]));
+    act(() => client.follow({ metadata, ...v2(0, [1, 0, 0]) }));
+    expect(screen.queryByRole('button', { name: /^Repeat counter/ })).toBeNull();
+    expect(shownBadges()).toEqual(['1/3']);
+  });
+});
+
+describe('preview is read-only (#124 AC13, A1)', () => {
+  function startPreview() {
+    fireEvent.click(screen.getByRole('button', { name: /group options$/ }));
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Your group' })).getByRole('button', {
+        name: 'Preview pages',
+      }),
+    );
+  }
+
+  it('shows the group counts read-only, preview moves send nothing, bring sends v2', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { client } = await asLeader(v2(0, [2, 0, 1]));
+    startPreview();
+    expect(screen.queryByRole('button', { name: /^Repeat counter/ })).toBeNull();
+    expect(shownBadges()).toEqual(['2/3']);
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    expect(shownBadges()).toEqual(['1/2']);
+    expect(client.count('updatePosition')).toBe(0);
+    expect(client.previewMoves).toEqual([{ v: 2, pageIndex: 1, counts: [2, 0, 1] }]);
+    vi.setSystemTime(Date.now() + 1000);
+    fireEvent.click(
+      within(screen.getByRole('region', { name: 'Preview' })).getByRole('button', {
+        name: 'Bring group here',
+      }),
+    );
+    expect(sent(client)).toEqual([{ v: 2, pageIndex: 1, counts: [2, 0, 1] }]);
+    expect(badge().textContent).toBe('1/2');
+  });
+});
+
+describe('creating a group (#124 A2, L5)', () => {
+  it('starts the group with the reader own counts', async () => {
+    const { client } = await open();
+    fireEvent.click(badge());
+    client.impl.createGroup = () => {
+      client.lead(v2(0, [1, 0, 0]));
+      return {
+        groupId: GROUP_ID,
+        role: 'leader',
+        participantId: 'p-self',
+        joinMethods: ['A'],
+        codes: CODES,
+      };
+    };
+    act(() => client.setConnection(connected()));
+    fireEvent.click(screen.getByRole('button', { name: /group options$/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start a group' }));
+    await act(async () => {
+      fireEvent.click(
+        within(screen.getByRole('dialog')).getByRole('button', { name: 'Start group' }),
+      );
+      await Promise.resolve();
+    });
+    expect(client.args('createGroup')[1]).toEqual({ v: 2, pageIndex: 0, counts: [1, 0, 0] });
+    expect(badge().textContent).toBe('1/3');
+  });
+
+  it('a position over the server limit says so instead of a generic failure', async () => {
+    const { client } = await open();
+    client.impl.createGroup = () => {
+      throw new SyncClientError('MESSAGE_TOO_LARGE');
+    };
+    act(() => client.setConnection(connected()));
+    fireEvent.click(screen.getByRole('button', { name: /group options$/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start a group' }));
+    await act(async () => {
+      fireEvent.click(
+        within(screen.getByRole('dialog')).getByRole('button', { name: 'Start group' }),
+      );
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      "This text's group data is too large for this group service. Ask the person who runs it.",
+    );
+  });
+});

@@ -345,7 +345,7 @@ each starting and ending with a letter or digit, no `..` anywhere; namespace
 
 ### Schema-version policy
 
-The app declares the schema versions it can render: currently **1 to 1**. The
+The app declares the schema versions it can render: currently **1 to 2**. The
 version is checked before anything else in the file:
 
 | `schemaVersion`                         | Result                                  |
@@ -360,6 +360,142 @@ Nothing from a refused file is shown. Any change to the schema (a new field,
 value or limit), and any change to the fingerprint algorithm, means a new
 schema version; an app that does not know it refuses the file with "needs a
 newer app" instead of silently ignoring what the author relies on.
+
+## Content schema version 2
+
+Version 2 ([ADR 0028](../../docs/decisions/0028-content-schema-v2-verses-and-flags.md))
+adds verses, instruction lines, three display options and conditional blocks.
+Everything in version 1 stays as it is; a version 1 file keeps its meaning and
+its fingerprint. A version 1 file that uses any field or value below is
+refused.
+
+```ts
+interface ContentDocumentV2 {
+  schemaVersion: 2;
+  contentId: string; // as version 1
+  title?: string; // as version 1
+  lang?: string;
+  dir?: 'ltr' | 'rtl';
+  firstWordEmphasis?: boolean; // display options: document, page or verse
+  quoteMarks?: boolean;
+  justify?: boolean;
+  flags?: Flag[]; // 1-32 when present; IDs unique
+  pages: Page[]; // 1-5000
+}
+interface Flag {
+  id: string; // 1-32: a-z, 0-9 and "-", starting and ending with a letter or digit
+  label: string; // 1-100, shown on one line
+}
+interface Page {
+  dir?: 'ltr' | 'rtl';
+  lang?: string;
+  firstWordEmphasis?: boolean;
+  quoteMarks?: boolean;
+  justify?: boolean;
+  blocks: Block[]; // 1-1000
+}
+// Every block may also have `dir`, `lang` and `when` (a declared flag ID).
+type Block =
+  | { type?: 'paragraph' | 'heading'; text: string } // 0-20000, as version 1
+  | {
+      type: 'verse';
+      label?: string; // 1-32
+      text?: string; // 1-20000; exactly one of text and parts
+      parts?: [string, string]; // two halves, each 1-10000, not only whitespace
+      firstWordEmphasis?: boolean;
+      quoteMarks?: boolean;
+      justify?: boolean;
+      repeat?: number; // 2-1000: recited N times, a repeat counter (#124)
+    }
+  | { type: 'instruction'; text: string }; // 1-500
+```
+
+Example:
+
+```json
+{
+  "schemaVersion": 2,
+  "contentId": "acme/psalm-136",
+  "lang": "he",
+  "dir": "rtl",
+  "flags": [{ "id": "evening", "label": "ערב" }],
+  "pages": [
+    {
+      "firstWordEmphasis": true,
+      "blocks": [
+        { "type": "instruction", "text": "קוראים בקול:" },
+        { "type": "verse", "parts": ["הודו לה' כי טוב", "כי לעולם חסדו."] },
+        { "type": "verse", "label": "ט", "text": "את הירח וכוכבים...", "when": "evening" }
+      ]
+    }
+  ]
+}
+```
+
+How the reader shows them:
+
+- **Verse**: one paragraph. A `label` comes first, in the accent colour and
+  bold, then a space (an author who wants "א." or "(12)" writes it). Two
+  `parts` are shown as `A – B`: a no-break space, an en dash and a space
+  between them, so the dash stays at the end of the first half's line.
+- **Display options**, at document, page or verse level; the closest level
+  wins and `false` switches off an inherited `true`:
+  - `firstWordEmphasis`: the first word (up to the first whitespace, of the
+    first half for two parts) in the accent colour and bold. Never on a
+    verse with a label.
+  - `quoteMarks`: quote marks around the verse text (not the label), drawn
+    by CSS by the verse's language (`„…”` for Hebrew and Yiddish, `«…»` for
+    Arabic, `“…”` otherwise); they are not part of the text or of a copy.
+  - `justify`: justified, the last line at the verse's start side, at every
+    width.
+  - They apply to verses only. Paragraphs, headings and instructions ignore
+    them.
+- **Instruction**: a smaller, muted line with a bar at its start side. Screen
+  readers hear "Instruction:" (in the interface language) before it.
+- `dir: "auto"` on a two-part verse takes its direction from the first half.
+- **Repeat counter** (`repeat`, [ADR 0032](../../docs/decisions/0032-verse-repeat-counts-on-the-group-position.md)):
+  a verse recited N times gets a badge `c/N` beside it (`0/N` at first).
+  Tapping it, or Enter or Space on it, counts one; it stops at `N` (a check,
+  "done") and never wraps. **Reset** next to it sets it back to 0. On its own
+  the count lives only in memory: it survives page turns and is gone after a
+  reload. In a group only the leader counts and everyone sees the same count
+  (see [Repeat counters in a group](#repeat-counters-in-a-group)). The badge
+  is never part of the verse text or of a copy. Example:
+  `{ "type": "verse", "parts": ["הודו לה' כי טוב,", "כי לעולם חסדו."], "repeat": 3 }`.
+- **Flags and `when`**: a block with `when` is shown only while the reader has
+  that flag turned on (a book with `flags` gets a **Sections** button in the
+  header; flags start off). A hidden block takes no space. A page whose
+  blocks are all hidden still counts as a page; it shows "Nothing to show on
+  this page" with a button to show it. Every `when` must name a declared
+  flag. Flag choices stay on the device and are never sent to a group (see
+  [Reloads, phone locks and storage](#reloads-phone-locks-and-storage)).
+
+Limits for version 2 (on top of the version 1 ones, which are unchanged):
+
+| Limit                        | Value   |
+| ---------------------------- | ------- |
+| Paragraph and heading `text` | 0-20000 |
+| Verse `text`                 | 1-20000 |
+| Each verse half (`parts`)    | 1-10000 |
+| Verse `label`                | 1-32    |
+| Instruction `text`           | 1-500   |
+| Entries in `flags`           | 1-32    |
+| Flag `id` (and `when`)       | 1-32    |
+| Flag `label`                 | 1-100   |
+| Verse `repeat`               | 2-1000  |
+| Verses with `repeat`         | 0-256   |
+
+Validation is strict as in version 1, per block type: a field a type doesn't
+allow (a `label` on a paragraph, `parts` on an instruction) is an unknown
+field. Also refused: a verse with neither or both of `text` and `parts`,
+`parts` that is not a list of two texts, a half with only whitespace, an
+empty `flags` list, a repeated flag ID and a `when` that names no declared
+flag. `repeat` must be a whole number from 2 to 1000 (`2.0` counts as 2;
+`2.5`, `"3"`, `1`, `1001` and `null` are refused), is allowed on verses only,
+and a file may have at most 256 verses with `repeat` (the 257th is refused as
+too many). Files without `repeat` keep their fingerprints. The verse `label` and the flag `label` refuse bidi control characters
+(U+061C, U+200E, U+200F, U+202A-U+202E, U+2066-U+2069), so two labels can't
+look alike or show in a misleading order; body text keeps them.
 
 ## Fingerprint
 
@@ -410,6 +546,43 @@ Test vector (`test/fixtures/fingerprint-vector.json`):
 ```
 
 Fingerprint: `a8672a8d9ccb84e903c9167de7dbe3d1a7b4cd42f00d53a3872687c1e7f58aee`
+
+Version 2 uses the same algorithm. Every version 2 field counts, `flags`,
+`when` and the display options included, and so do blocks hidden by a flag:
+the fingerprint covers the whole file, whatever the reader shows. Test vector
+(`test/fixtures/fingerprint-vector-v2.json`):
+
+```json
+{
+  "schemaVersion": 2,
+  "contentId": "acme/fingerprint-vector-v2",
+  "title": "תהלים",
+  "dir": "rtl",
+  "lang": "he",
+  "justify": true,
+  "flags": [{ "id": "evening", "label": "ערב" }],
+  "pages": [
+    {
+      "quoteMarks": true,
+      "blocks": [
+        { "type": "instruction", "text": "אומרים:", "when": "evening" },
+        { "type": "verse", "label": "א", "text": "שיר המעלות" },
+        { "type": "verse", "parts": ["הודו לה׳ כי טוב", "כי לעולם חסדו"], "justify": false }
+      ]
+    },
+    {
+      "dir": "ltr",
+      "lang": "en",
+      "firstWordEmphasis": true,
+      "blocks": [
+        { "type": "verse", "label": "1", "text": "The LORD is my shepherd; I shall not want." }
+      ]
+    }
+  ]
+}
+```
+
+Fingerprint: `0c6a8c82af2b61e57f36061c1e250e4d0084abcd6b08279ccdeeb3ce9ec9b126`
 
 ### Group metadata and comparison
 
@@ -481,7 +654,207 @@ Schema v1 has no inline markup or spans.
    `/?book=<namespace>%2F<slug>`.
 
 The samples in `content/samples/` are public domain (Psalms in Hebrew, the
-opening of _Pride and Prejudice_) or written for this project.
+opening of _Pride and Prejudice_, Psalm 23 in the King James Version) or
+written for this project. `samples/verses-he` shows schema version 2: verse
+labels, two-part lines, instructions, the display options and two flags,
+`morning` and `evening`. `samples/repeat-he` (Psalm 136 in Hebrew) shows the
+repeat counter: the first verse is counted 3 times, the last 7.
+
+To write a version 2 book from plain text instead of JSON, use the
+[authoring aid](#authoring-aid), then follow the steps above with its output.
+
+## Authoring aid
+
+A local command that turns verse text in a simple line format into a schema
+version 2 file (#125). It checks the result with the reader's own parser, so
+it never writes a file the app would refuse.
+
+```sh
+pnpm --filter @mosherw/sync-system-reader author psalm-121.txt              # writes psalm-121.json next to it
+pnpm --filter @mosherw/sync-system-reader author psalm-121.txt --out book.json
+pnpm --filter @mosherw/sync-system-reader author psalm-121.txt --out -      # JSON on stdout
+pnpm --filter @mosherw/sync-system-reader author - < psalm-121.txt          # stdin to stdout
+```
+
+- Relative paths are taken from the directory you run the command in.
+- It never replaces an existing file unless you add `--force`, never writes
+  over its own input, and never creates directories. With `--force`, a
+  symlink at the output path is replaced by a regular file; the file it
+  pointed to is left alone.
+- Nothing is written unless the whole conversion succeeds.
+- It writes only where you tell it (or next to the input), never into
+  `content/` by itself: copy the file there as in
+  [Adding a bundled book](#adding-a-bundled-book).
+- It is offline: no network, no external text source. The input is at most
+  1 MiB of UTF-8 (a leading BOM is fine; invalid UTF-8 is refused).
+
+### Example
+
+`psalm-121.txt`:
+
+```text
+contentId: acme/psalm-121
+title: שיר למעלות
+lang: he
+dir: rtl
+flag: evening = ערב
+
+!quotes
+# שיר למעלות (תהילים קכ"א)
+> קוראים בקול:
+[א] אשא עיני אל ההרים, מאין יבא עזרי? | עזרי מעם ה', עשה שמים וארץ.
+[ב] !no-quotes אל יתן למוט רגלך, אל ינום שמרך.
+---
+@evening x3 ה' ישמרך מכל רע | ישמר את נפשך.
+```
+
+`psalm-121.json`, exactly as written:
+
+<!-- prettier-ignore -->
+```json
+{
+  "schemaVersion": 2,
+  "contentId": "acme/psalm-121",
+  "title": "שיר למעלות",
+  "lang": "he",
+  "dir": "rtl",
+  "flags": [
+    {
+      "id": "evening",
+      "label": "ערב"
+    }
+  ],
+  "pages": [
+    {
+      "quoteMarks": true,
+      "blocks": [
+        {
+          "type": "heading",
+          "text": "שיר למעלות (תהילים קכ\"א)"
+        },
+        {
+          "type": "instruction",
+          "text": "קוראים בקול:"
+        },
+        {
+          "type": "verse",
+          "label": "א",
+          "parts": [
+            "אשא עיני אל ההרים, מאין יבא עזרי?",
+            "עזרי מעם ה', עשה שמים וארץ."
+          ]
+        },
+        {
+          "type": "verse",
+          "label": "ב",
+          "text": "אל יתן למוט רגלך, אל ינום שמרך.",
+          "quoteMarks": false
+        }
+      ]
+    },
+    {
+      "blocks": [
+        {
+          "type": "verse",
+          "parts": [
+            "ה' ישמרך מכל רע",
+            "ישמר את נפשך."
+          ],
+          "when": "evening",
+          "repeat": 3
+        }
+      ]
+    }
+  ]
+}
+```
+
+The output is always the same for the same input: fixed key order, 2-space indent and a final newline, so diffs stay
+readable.
+
+### Format
+
+The file is UTF-8 text, one item per line (`\n`, `\r\n` or `\r`). Spaces and
+tabs at both ends of a line and of each value are removed; nothing else is
+changed. There is no HTML, markdown or escaping inside text: `<b>`, `&amp;`,
+`*`, quotes and backslashes are kept as written.
+
+**Header**, from the first line to the first blank line:
+
+| Line                    | Sets                                                         |
+| ----------------------- | ------------------------------------------------------------ |
+| `contentId: acme/slug`  | `contentId` (required)                                       |
+| `title: ...`            | `title` (split at the first `:`, so a title may hold colons) |
+| `lang: he`              | `lang`                                                       |
+| `dir: rtl`              | `dir`                                                        |
+| `flag: <id> = <label>`  | one entry of `flags`, in file order                          |
+| `!quotes`, `!justify`.. | book-level display options (below)                           |
+
+Each key except `flag` may appear once; keys are case-sensitive. `dir` and
+`lang` are never guessed. `dir: ltr` with a right-to-left language (`he`,
+`yi`, `ar`, `fa`, `ur`) gives a warning.
+
+**Body**, after the blank line:
+
+| Line                   | Result                                                                   |
+| ---------------------- | ------------------------------------------------------------------------ |
+| blank                  | ignored                                                                  |
+| `---`                  | a new page                                                               |
+| only option tokens     | options of the current page, before its first block                      |
+| `# text`               | a heading                                                                |
+| `> text`               | an instruction                                                           |
+| any other text         | a verse with `text`                                                      |
+| `first half \| second` | a verse with two `parts` (space, `\|`, space); the separator is not kept |
+
+**Modifiers** come before the line's text, separated by a space, in any
+order, each at most once:
+
+| Modifier       | Sets                                        | Allowed on                  |
+| -------------- | ------------------------------------------- | --------------------------- |
+| `@morning`     | `when` (the flag must be declared)          | heading, instruction, verse |
+| `[א]`          | the verse `label` (up to the first `]`)     | verse                       |
+| `x3`           | the verse `repeat` (`x` and a whole number) | verse                       |
+| `!quotes` etc. | a verse display option                      | verse                       |
+
+**Option tokens** (book, page or verse level): `!first-word` /
+`!no-first-word` (`firstWordEmphasis`), `!quotes` / `!no-quotes`
+(`quoteMarks`), `!justify` / `!no-justify` (`justify`).
+
+**Escape:** a verse that starts with `#`, `>`, `@`, `[`, `!`, `x` and a
+digit, `---` or `\` needs a `\` in front: `\# 1`, `\x2 is text`,
+`[1] \@home`. The `\` is removed. It is the only escape.
+
+Not in this version: page- or block-level `dir`/`lang` (write those in the
+JSON afterwards), paragraph blocks, comments. A `|` with a space on each
+side can't be written inside a verse's text; `|` without spaces is ordinary
+text, and headings and instructions are never split.
+
+### Errors and warnings
+
+Problems go to stderr as `<file>:<line>: error: <reason>`, or
+`<file>: error: header: <reason>` for a document-level problem. Format
+errors are all listed at once (up to 100), for example:
+
+```text
+psalm-121.txt:10: error: label "[" is never closed with "]"
+psalm-121.txt:12: error: unknown option "!bold"
+```
+
+Once the format is right, problems the reader's parser finds (limits,
+undeclared flags, bidi controls in labels, a `repeat` outside 2 to 1000, a
+missing `contentId`) are reported one at a time, in the reader's own words,
+on the line they come from:
+
+```text
+psalm-121.txt:13: error: unknown flag "evenning"
+psalm-121.txt: error: header: missing content ID
+psalm-121.txt:4: warning: "dir: ltr" with "lang: he", a right-to-left language; check the direction
+```
+
+- Control characters in text give a warning; they are kept as written.
+- Control and bidi characters in a message are shown as `\u{XXXX}`.
+- Exit codes: `0` success (warnings allowed), `1` the text has errors, `2`
+  usage, read or write errors.
 
 ## Groups
 
@@ -575,11 +948,58 @@ different version asks first.
 
 #### Group position format
 
-The leader sends, and members accept, exactly `{ "v": 1, "pageIndex": 3 }`:
-`v` is the payload version (`1`), `pageIndex` the zero-based page of the
-loaded book. Anything else (another version, an extra key, a page outside the
-book) is ignored: no move, no prompt. A change of the format bumps `v`. This
-is the readers' contract with each other; the sync server never reads it.
+The leader sends one of two versions; which one is chosen by the book
+([ADR 0032](../../docs/decisions/0032-verse-repeat-counts-on-the-group-position.md)):
+
+```
+v1  { "v": 1, "pageIndex": 3 }                       books without repeat
+v2  { "v": 2, "pageIndex": 3, "counts": [2, 0, 7] }  books with repeat
+```
+
+`pageIndex` is the zero-based page of the loaded book. `counts[k]` is the
+count of the k-th verse with `repeat` in the whole file, in document order
+(pages in order, blocks in order), including verses a flag hides. A book
+without `repeat` always sends exactly v1, byte for byte as before, so nothing
+changes for existing books or older readers. A book with `repeat` always
+sends v2. This reader accepts both.
+
+A received position is checked in two steps. First its shape: a plain object
+with exactly the keys of its version, `v` 1 or 2, a page inside the book, and
+for v2 a real array of 1 to 256 whole numbers from 0 to 1000. Anything else is
+ignored: no move, no prompt. Then the counts against the book: as many as the
+book's verses with `repeat`, and none above that verse's `N`. If they don't
+fit (a different version of the book) the page is still followed and the
+counts are ignored; the last good counts stay. A v1 position for a book with
+`repeat` moves the page and leaves the counts as they were. A change of the
+format bumps `v`. This is the readers' contract with each other; the sync
+server never reads it.
+
+The largest v2 position (page 4999, 256 counts of 1000) is 1315 bytes, so a
+book with `repeat` needs the app's `maxMessageBytes` to be **at least 1400**
+on the sync server (the default is 4096). Below that every position of such a
+book is refused: starting a group says the text's group data is too large for
+the group service, and a leader's counts stay "not sent yet".
+
+#### Repeat counters in a group
+
+- Only the leader counts; members and the vice-leader see the leader's count
+  as text, not a button, and it updates without a page turn. A late joiner or
+  a member who reconnects or reloads gets the current counts with the page; a
+  badge appears only once the counts are known.
+- Reset in a group asks first ("Reset the counter?"), because everyone's
+  count goes back to 0. On your own it resets at once.
+- A leader who is offline can keep counting. The badge shows a small ring and
+  its name says "Not sent yet" until the counts reach the sync client; when
+  the connection is back the latest counts are sent (the leader's counts
+  win). Counts that were never sent are lost on a reload, and dropped if the
+  lead passed to someone else meanwhile.
+- When the lead changes, the new leader continues from the group's counts.
+  Starting a group starts it with your own counts; leaving or the end of the
+  group keeps the last counts you saw.
+- While previewing, the leader's badges are read-only and nothing is sent;
+  Bring group here sends the page with the current counts.
+- Changes made by the leader are announced to members at most once a second
+  (a completion is never dropped), only for verses on the page they view.
 
 ### Leader views and lifecycle prompts
 
@@ -644,6 +1064,29 @@ A leader whose connection drops for less than the app's
 takes a few seconds, so a deployment that needs a full 30-second phone lock to
 be safe sets `disconnectGraceSeconds` to 45.
 
+Repeat counts are not stored by the reader. The sync client keeps the
+leader's latest position in the tab's `sessionStorage` as recovery data for a
+sync server restart (as above); for a book with `repeat` that position
+includes the counts: whole numbers only, no names or text, only in the
+leader's tab, removed with the group (leave, end, expiry). This is the one
+place counts touch the device, accepted at Gate 2 of #124
+([ADR 0032](../../docs/decisions/0032-verse-repeat-counts-on-the-group-position.md)).
+On your own, counts are in memory only and a reload starts again from 0.
+
+The flags a reader turns on (schema version 2) are the one thing kept in
+`localStorage`
+([ADR 0027](../../docs/decisions/0027-reader-flag-choices-in-local-storage.md)):
+one key per book, `reader:v1:flags:<contentId>`, holding
+`{"v":1,"on":["<flag id>", ...]}`. It is written only when a flag is turned
+on and removed when none is. Unlike the group state it **outlives the tab**,
+so on a shared device the next reader sees the same parts shown, and the keys
+name the books where a flag was used. The What to show sheet says
+"Remembered on this device. Hide all clears it."; **Hide all** (or clearing
+the site's data) removes the key. A stored value that is not valid is deleted.
+When storage is blocked or full, flags still work until the page is closed,
+and the sheet says they can't be saved. Flags are never sent to the sync
+server, never put in a URL and never change the page index.
+
 ### End-to-end checks
 
 `pnpm --filter @mosherw/sync-system-reader test:e2e` runs Playwright (Chromium only,
@@ -661,7 +1104,10 @@ book, paging, the error screens and the QR view. A second
 stack (its own sync server on `e2e/fixtures/apps.lifecycle.json`: the dev key,
 a 5 s grace and `auto` handoff) checks the leader lifecycle: preview doesn't
 move a member and Bring group here does, a 12-second drop hands the lead to
-the vice-leader, and the original leader takes it back. CI runs it in the
+the vice-leader, and the original leader takes it back. `repeat.spec.ts`
+checks the repeat counter: the leader counts with Enter and Space, a member,
+a late joiner and a reloaded member see the count, and a confirmed reset
+reaches everyone. CI runs it in the
 `e2e` job.
 
 ## Development
@@ -676,7 +1122,9 @@ Layout: `src/content` (schema, parser, fingerprint, loader, `?src` policy),
 `src/direction`, `src/navigation`, `src/config`, `src/app` (boot, routing),
 `src/group` (sync root, follow reducer, phases, deep links, storage),
 `src/components` (`group/` for the group UI), `src/i18n`, `e2e/` (Playwright), `plugins/library.ts` (build-time library index,
-`virtual:reader-library`), `server/` (the production server). The app imports
+`virtual:reader-library`), `server/` (the production server), `tools/author`
+(the [authoring aid](#authoring-aid), built by `tsconfig.tools.json` into
+`dist-tools/`, never part of the app or the image). The app imports
 the sync stack only through `@mosherw/sync-system-react`; ESLint enforces it and bans
 HTML sinks (`dangerouslySetInnerHTML`, `innerHTML`, ...): every external text
 is rendered as plain text.

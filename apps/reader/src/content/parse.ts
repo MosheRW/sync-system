@@ -1,8 +1,9 @@
 import type { ContentIdIssue } from './content-id.js';
 import type { ContentError, InvalidContentCode } from './errors.js';
-import { CONTENT_LIMITS, SUPPORTED_SCHEMA, type SchemaRange } from './limits.js';
+import { CONTENT_LIMITS, CONTENT_LIMITS_V2, SUPPORTED_SCHEMA, type SchemaRange } from './limits.js';
 import { truncate } from './quote.js';
 import { type ContentDocument, contentSchemaV1 } from './schema.js';
+import { type ContentDocumentV2, checkV2Rules, contentSchemaV2 } from './schema-v2.js';
 import type { z } from './zod.js';
 
 export type ParseResult =
@@ -68,9 +69,40 @@ export function parseContentValue(
     };
   }
 
-  const result = contentSchemaV1.safeParse(value, { reportInput: true });
-  if (result.success) return { ok: true, document: result.data };
-  const issue = result.error.issues[0];
+  // Exact dispatch (security C2): a version this build has no schema for is
+  // unsupported, even when a caller passes a wider range.
+  if (version === 1) {
+    const result = contentSchemaV1.safeParse(value, { reportInput: true });
+    if (result.success) return { ok: true, document: result.data };
+    return refused(result.error.issues[0]);
+  }
+  if (version === 2) {
+    const result = contentSchemaV2.safeParse(value, { reportInput: true });
+    if (!result.success) return refused(result.error.issues[0]);
+    // Per-type rules and cross-references, on the typed document only (L1).
+    const issue = checkV2Rules(result.data, quote);
+    if (issue) {
+      return {
+        ok: false,
+        error: {
+          kind: 'invalid-content',
+          path: pathLabel(issue.path),
+          code: issue.code,
+          detail: issue.detail,
+        },
+      };
+    }
+    // `checkV2Rules` has checked every per-type rule the type below states.
+    const document = result.data as ContentDocumentV2;
+    return { ok: true, document };
+  }
+  return {
+    ok: false,
+    error: { kind: 'schema-version-unsupported', version, min: supported.min, max: supported.max },
+  };
+}
+
+function refused(issue: z.core.$ZodIssue | undefined): ParseResult {
   if (!issue) return invalid('wrong-type', 'the file is not valid');
   return { ok: false, error: describeIssue(issue) };
 }
@@ -79,7 +111,7 @@ function invalid(code: InvalidContentCode, detail: string): ParseResult {
   return { ok: false, error: { kind: 'invalid-content', path: '', code, detail } };
 }
 
-/** `['pages', 2, 'blocks', 1, 'dir']` -> "Page 3, block 2". */
+/** `['pages', 2, 'blocks', 1, 'dir']` -> "Page 3, block 2"; `['flags', 0]` -> "flag 1". */
 export function pathLabel(path: readonly PropertyKey[]): string {
   const parts: string[] = [];
   for (let i = 0; i < path.length; i++) {
@@ -90,6 +122,9 @@ export function pathLabel(path: readonly PropertyKey[]): string {
       i++;
     } else if (key === 'blocks' && typeof next === 'number') {
       parts.push(`block ${next + 1}`);
+      i++;
+    } else if (key === 'flags' && typeof next === 'number') {
+      parts.push(`flag ${next + 1}`);
       i++;
     }
   }
@@ -120,29 +155,64 @@ function typeName(value: unknown): string {
   return `a ${typeof value}`;
 }
 
-const EXPECTED: Record<string, string> = {
-  string: 'text',
-  array: 'a list',
-  object: 'an object',
-  number: 'a number',
-};
+// `Map`s, never object literals indexed by a string (security L3).
+const EXPECTED = new Map<string, string>([
+  ['string', 'text'],
+  ['array', 'a list'],
+  ['tuple', 'a list of two texts'],
+  ['object', 'an object'],
+  ['number', 'a number'],
+  ['boolean', 'true or false'],
+  ['int', 'a whole number'],
+]);
 
-const FIELD_NAMES: Record<string, string> = {
-  dir: 'direction',
-  type: 'block type',
-  lang: 'language tag',
-  pages: 'pages',
-  blocks: 'blocks',
-  text: 'text',
-  title: 'title',
-  contentId: 'content ID',
-  schemaVersion: 'schema version',
-};
+const FIELD_NAMES = new Map<string, string>([
+  ['dir', 'direction'],
+  ['type', 'block type'],
+  ['lang', 'language tag'],
+  ['pages', 'pages'],
+  ['blocks', 'blocks'],
+  ['text', 'text'],
+  ['title', 'title'],
+  ['contentId', 'content ID'],
+  ['schemaVersion', 'schema version'],
+  ['label', 'label'],
+  ['parts', 'parts'],
+  ['when', 'condition'],
+  ['flags', 'flags'],
+  ['id', 'flag ID'],
+  ['firstWordEmphasis', 'first-word emphasis'],
+  ['quoteMarks', 'quote marks'],
+  ['justify', 'justify'],
+  ['repeat', 'repeat'],
+]);
+
+/** The code a custom issue asks for (`params.contentCode`): an explicit switch (L3). */
+function customCode(code: unknown): InvalidContentCode {
+  switch (code) {
+    case 'unknown-field':
+      return 'unknown-field';
+    case 'missing-field':
+      return 'missing-field';
+    case 'invalid-value':
+      return 'invalid-value';
+    default:
+      return 'wrong-type';
+  }
+}
 
 function describeIssue(issue: z.core.$ZodIssue): ContentError {
   const path = pathLabel(issue.path);
   const field = fieldOf(issue.path);
-  const name = field ? (FIELD_NAMES[field] ?? `"${truncate(field)}"`) : 'value';
+  const last = issue.path[issue.path.length - 1];
+  const name =
+    field === 'parts' && typeof last === 'number'
+      ? `part ${last + 1}`
+      : field === 'flags' && typeof last === 'number'
+        ? 'flag'
+        : field
+          ? (FIELD_NAMES.get(field) ?? `"${truncate(field)}"`)
+          : 'value';
   const make = (
     code: InvalidContentCode,
     detail: string,
@@ -157,7 +227,7 @@ function describeIssue(issue: z.core.$ZodIssue): ContentError {
       return make('unknown-field', `unknown field "${truncate(issue.keys[0] ?? '')}"`);
     case 'invalid_type': {
       if (issue.input === undefined) return make('missing-field', `missing ${name}`);
-      const expected = EXPECTED[issue.expected] ?? issue.expected;
+      const expected = EXPECTED.get(issue.expected) ?? issue.expected;
       return make('wrong-type', `${name} must be ${expected}, not ${typeName(issue.input)}`);
     }
     case 'invalid_value':
@@ -165,19 +235,39 @@ function describeIssue(issue: z.core.$ZodIssue): ContentError {
     case 'invalid_format':
       return make('invalid-lang', `${name} is not valid: ${quote(issue.input)}`);
     case 'too_small':
+      if (issue.origin === 'number') {
+        return make('invalid-value', `${name} must be at least ${String(issue.minimum)}`);
+      }
       if (field === 'blocks') return make('empty', 'has no blocks');
       if (field === 'pages') return make('empty', 'has no pages');
+      if (field === 'flags') return make('empty', 'has no flags');
+      if (field === 'parts' && issue.origin === 'array') {
+        return make('wrong-type', 'parts must be a list of two texts');
+      }
       return make('empty', `${name} is empty`);
     case 'too_big':
+      if (issue.origin === 'number') {
+        return make('invalid-value', `${name} must be at most ${String(issue.maximum)}`);
+      }
       if (field === 'blocks') {
         return make('too-many', `has more than ${CONTENT_LIMITS.blocksPerPage} blocks`);
       }
       if (field === 'pages') return make('too-many', `has more than ${CONTENT_LIMITS.pages} pages`);
+      if (field === 'flags') {
+        return make('too-many', `has more than ${CONTENT_LIMITS_V2.flags} flags`);
+      }
+      if (field === 'parts' && issue.origin === 'array') {
+        return make('wrong-type', 'parts must be a list of two texts');
+      }
       return make('too-long', `${name} is longer than ${String(issue.maximum)} characters`);
     case 'custom': {
-      const params = issue.params as { contentIdIssue?: ContentIdIssue } | undefined;
+      const params = issue.params as
+        { contentIdIssue?: ContentIdIssue; contentCode?: unknown } | undefined;
       if (params?.contentIdIssue) {
         return make('invalid-content-id', issue.message, params.contentIdIssue);
+      }
+      if (params?.contentCode !== undefined) {
+        return make(customCode(params.contentCode), `${name} ${issue.message}`);
       }
       return make('invalid-text', `${name} ${issue.message}`);
     }

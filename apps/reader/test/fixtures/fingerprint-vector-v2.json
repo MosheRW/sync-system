@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 2,
+  "contentId": "acme/fingerprint-vector-v2",
+  "title": "תהלים",
+  "dir": "rtl",
+  "lang": "he",
+  "justify": true,
+  "flags": [{ "id": "evening", "label": "ערב" }],
+  "pages": [
+    {
+      "quoteMarks": true,
+      "blocks": [
+        { "type": "instruction", "text": "אומרים:", "when": "evening" },
+        { "type": "verse", "label": "א", "text": "שיר המעלות" },
+        { "type": "verse", "parts": ["הודו לה׳ כי טוב", "כי לעולם חסדו"], "justify": false }
+      ]
+    },
+    {
+      "dir": "ltr",
+      "lang": "en",
+      "firstWordEmphasis": true,
+      "blocks": [
+        { "type": "verse", "label": "1", "text": "The LORD is my shepherd; I shall not want." }
+      ]
+    }
+  ]
+}
