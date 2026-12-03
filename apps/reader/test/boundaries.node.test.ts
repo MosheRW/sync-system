@@ -16,8 +16,35 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
+/**
+ * Module specifiers: `import`/`export ... from`, dynamic `import()`, bare
+ * side-effect `import 'x'`, and `require('x')`. Capture group 1 is the specifier.
+ */
 const IMPORT =
-  /(?:import|export)\s[^'"]*?from\s+['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g;
+  /(?:(?:import|export)\s[^'"]*?from\s+|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)['"]([^'"]+)['"]/g;
+
+describe('the import scanner', () => {
+  const found = (text: string) => [...text.matchAll(IMPORT)].map((m) => m[1]);
+
+  it.each([
+    ["import { a } from 'node:fs';", 'node:fs'],
+    ['import a, * as b from "x";', 'x'],
+    ["import type { A } from './a.js';", './a.js'],
+    ["export { a } from 'node:http';", 'node:http'],
+    ["export * from '../b.js';", '../b.js'],
+    ["await import('node:net');", 'node:net'],
+    ["import 'node:http';", 'node:http'],
+    ['import "./side-effect.css";', './side-effect.css'],
+    ["const cp = require('child_process');", 'child_process'],
+    ["require ( 'node:vm' )", 'node:vm'],
+  ])('finds the specifier in %s', (text, specifier) => {
+    expect(found(text)).toEqual([specifier]);
+  });
+
+  it('finds nothing in plain code or strings', () => {
+    expect(found("const from = 'x'; const s = 'import'; myrequire('y');")).toEqual([]);
+  });
+});
 
 describe('package boundaries (AC19)', () => {
   const files = sourceFiles(srcDir);
@@ -30,7 +57,7 @@ describe('package boundaries (AC19)', () => {
     for (const file of files) {
       const text = readFileSync(file, 'utf8');
       for (const match of text.matchAll(IMPORT)) {
-        const specifier = match[1] ?? match[2] ?? '';
+        const specifier = match[1] ?? '';
         const where = relative(appRoot, file);
         expect(specifier, where).not.toMatch(
           /^@mosherw\/sync-system-(server|protocol|client)(\/|$)/,
@@ -52,9 +79,7 @@ describe('dependencies stay confined (#24 security R10)', () => {
   const importers = (pattern: RegExp) =>
     files
       .filter((file) =>
-        [...readFileSync(file, 'utf8').matchAll(IMPORT)].some((m) =>
-          pattern.test(m[1] ?? m[2] ?? ''),
-        ),
+        [...readFileSync(file, 'utf8').matchAll(IMPORT)].some((m) => pattern.test(m[1] ?? '')),
       )
       .map((file) => relative(srcDir, file).split(sep).join('/'));
 
@@ -96,7 +121,7 @@ describe('the authoring aid stays a local, offline tool (#125 AC10, security C9)
   const contentDir = join(srcDir, 'content');
   const toolFiles = sourceFiles(toolsDir);
   const specifiers = (file: string) =>
-    [...readFileSync(file, 'utf8').matchAll(IMPORT)].map((m) => m[1] ?? m[2] ?? '');
+    [...readFileSync(file, 'utf8').matchAll(IMPORT)].map((m) => m[1] ?? '');
   const inside = (dir: string, target: string) => !relative(dir, target).startsWith('..');
   // Code only: comments may name what the code must not do.
   const code = (file: string) =>
@@ -138,6 +163,8 @@ describe('the authoring aid stays a local, offline tool (#125 AC10, security C9)
       expect(text, where).not.toMatch(/\beval\s*\(/);
       expect(text, where).not.toMatch(/\bnew\s+Function\b/);
       expect(text, where).not.toMatch(/\bimport\s*\(/);
+      expect(text, where).not.toMatch(/\brequire\s*\(/);
+      expect(text, where).not.toMatch(/\bcreateRequire\b/);
     }
   });
 
