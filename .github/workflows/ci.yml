@@ -72,6 +72,7 @@ jobs:
           docker compose -f compose.yaml config -q
           docker compose -f compose.yaml -f compose.redis.yaml config -q
           docker compose -f compose.yaml -f compose.redis.yaml -f compose.multi.yaml config -q
+          docker compose --env-file deploy/production/production.env.example -f compose.production.yaml config -q
 
       - name: Build
         run: pnpm build

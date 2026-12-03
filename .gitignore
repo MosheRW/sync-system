@@ -21,3 +21,6 @@ playwright-report
 
 # Stray archive of the agent setup; untracked at #37 Gate 2 (Q-L3), still in history.
 .claude.zip
+
+# A real production env file copied next to the example by mistake (#174).
+deploy/production/*.env

@@ -343,7 +343,7 @@ describe('CI workflow (AC28, L1, L8)', () => {
     expect(workflow.indexOf('name: Start Redis')).toBeLessThan(workflow.indexOf('run: pnpm test'));
   });
 
-  it('checks the three compose files and gives the check job 25 minutes (#35 AC23, AC31)', () => {
+  it('checks the four compose files and gives the check job 25 minutes (#35 AC23, AC31, #174)', () => {
     const check = workflow.slice(workflow.indexOf('  check:'), workflow.indexOf('  e2e:'));
     expect(check).toMatch(/timeout-minutes: 25/);
     const compose = check.slice(check.indexOf('name: Compose files'), check.indexOf('name: Build'));
@@ -351,6 +351,7 @@ describe('CI workflow (AC28, L1, L8)', () => {
       '-f compose.yaml config -q',
       '-f compose.yaml -f compose.redis.yaml config -q',
       '-f compose.yaml -f compose.redis.yaml -f compose.multi.yaml config -q',
+      '--env-file deploy/production/production.env.example -f compose.production.yaml config -q',
     ]) {
       expect(compose).toContain(`docker compose ${files}`);
     }

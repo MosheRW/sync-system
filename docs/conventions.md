@@ -3,7 +3,7 @@
 The project's accepted choices in one page. Accepted ADRs in
 [`docs/decisions/`](decisions/) hold the reasoning; this file holds the
 result. Change a choice with a new ADR, never by editing this file alone.
-The next free ADR number is 0033.
+The next free ADR number is 0034.
 
 ## Repository and tooling
 
@@ -200,3 +200,23 @@ Rules that follow from these choices:
 - Every user-visible change adds a `.changeset/*.md` file in its PR.
 - Agents never publish packages, push images, tag or create releases; the
   maintainer follows `RELEASING.md`.
+
+## Production compose (#174)
+
+| Decision            | Choice                                                                                                                                                                                                                                                                                            | ADR                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Files               | `compose.production.yaml` at the root (project name `sync-system-production`); its config, scripts and example env under `deploy/production/`; guide in `docs/production.md`                                                                                                                      | [architecture.md](issues/174/architecture.md)                        |
+| Topology            | One domain by path: `/ws` to the sync server, everything else to the reader; unprivileged nginx is the only service with published ports (`0.0.0.0:80`, `0.0.0.0:443`, IPv4 only); published GHCR images pinned by digest; one in-memory instance (not HA); one default network                   | [architecture.md](issues/174/architecture.md)                        |
+| First certificate   | Manual standalone bootstrap: the profile-gated `certbot-bootstrap` service (`profiles: [bootstrap]`), run with `run --rm --service-ports certbot-bootstrap` before `up -d`; without a certificate nginx is not started and stays `unhealthy`                                                      | [0033](decisions/0033-tls-certificates-in-the-production-compose.md) |
+| Renewal and reload  | The `certbot` service renews every 12 h with an explicit `--webroot -w /var/www/certbot`; one deploy hook copies only the certificate and key to `nginx-certs/<domain>/` (directory 0750, files 0440, `root:101`); a watcher in the nginx container runs `nginx -t` and reloads; no Docker socket | [0033](decisions/0033-tls-certificates-in-the-production-compose.md) |
+| Rate-limit defaults | Per IP: `/ws` 50 connections, `60r/m`, burst 50; reader 50 connections, `20r/s`, burst 200; overridable with the `NGINX_WS_*` and `NGINX_HTTP_*` env variables, validated before rendering                                                                                                        | [architecture.md](issues/174/architecture.md)                        |
+| Health routes       | `/health` and `/ready` are never public (404 at nginx); monitoring uses the compose healthchecks                                                                                                                                                                                                  | [spec.md](issues/174/spec.md)                                        |
+
+Rules that follow from these choices:
+
+- The dev compose files (`compose.yaml`, `compose.redis.yaml`,
+  `compose.multi.yaml`) must never be exposed to the internet.
+- Scripts under `deploy/production/` are POSIX `sh`, validate every env value
+  on the whole value before use, and never print a rejected value or any key
+  material.
+- Commit scope for these files: `compose`.

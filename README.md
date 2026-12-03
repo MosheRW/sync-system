@@ -29,8 +29,11 @@ only):
 docker compose up --build    # sync server on 127.0.0.1:8080, reader on http://127.0.0.1:8081
 ```
 
-Run the server in production from the published image: see
+**Production:** the sync server and the reading app on one domain, behind
+nginx with Let's Encrypt, from the published images: see
+[`docs/production.md`](docs/production.md). The server alone:
 [Install with Docker Compose](docs/operator-guide.md#install-with-docker-compose).
+The development compose files must not be exposed to the internet.
 Add groups to your own app:
 
 ```sh
@@ -44,6 +47,7 @@ and follow the [integration guide](docs/integration-guide.md).
 | For                       | Read                                                                                                                                                                                                                        |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Running the server        | [Operator guide](docs/operator-guide.md): install, config file, every env variable, Redis, several instances, upgrading, security                                                                                           |
+| Production deployment     | [`docs/production.md`](docs/production.md): the server and the reading app behind nginx with Let's Encrypt                                                                                                                  |
 | Startup errors            | [`docs/startup-errors.md`](docs/startup-errors.md): every message and its fix                                                                                                                                               |
 | Building an app           | [Integration guide](docs/integration-guide.md), with the reading app as the worked example                                                                                                                                  |
 | The client API            | [`packages/client/README.md`](packages/client/README.md)                                                                                                                                                                    |
