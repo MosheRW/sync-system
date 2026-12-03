@@ -15,6 +15,7 @@ import { loadConfig } from '../src/config/load.js';
 import { run } from '../src/main.js';
 import { childEnv } from './helpers/child-env.js';
 import { LogCapture } from './helpers/log-capture.js';
+import { secretFileDir } from './helpers/secret-files.js';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const devConfigPath = join(repoRoot, 'config', 'apps.dev.json');
@@ -198,6 +199,30 @@ describe('no false positives (#36 AC37a, AC41)', () => {
     expect(Object.keys(second)).toContain('REDIS_URL');
     for (const env of [base, { ...base, ...redis }, { ...base, ...second }]) {
       expect(() => loadConfig(asLocal(env))).not.toThrow();
+    }
+  });
+
+  it('loads the sync-server env of the production compose with no problem (#174 AC10)', () => {
+    const env = composeEnvironment('compose.production.yaml', 'sync-server');
+    expect(env['NODE_ENV']).toBe('production');
+    expect(env['TOKEN_SECRET_FILE']).toBe('/run/secrets/sync_token_secret');
+    expect(Object.keys(env)).not.toContain('TOKEN_SECRET');
+    const files = secretFileDir('sync-prod-compose-');
+    try {
+      // The mounted registry and secret replaced by test files; the dev
+      // registry would be refused in production.
+      const registry = files.file(
+        'apps.json',
+        JSON.stringify({
+          apps: [{ namespace: 'reading-app', apiKey: STRONG, minAppVersion: '1.0.0' }],
+        }),
+      );
+      const secret = files.file('token-secret', `${STRONG}\n`);
+      expect(() =>
+        loadConfig({ ...env, SYNC_CONFIG_PATH: registry, TOKEN_SECRET_FILE: secret }),
+      ).not.toThrow();
+    } finally {
+      files.cleanup();
     }
   });
 
