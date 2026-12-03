@@ -30,7 +30,7 @@ change to the server or reader images.
 
 ## Options
 
-1. **Self-managing pair, no socket (recommended).**
+1. **Self-managing pair, no socket** (the architect's recommendation, not chosen).
    - nginx starts through a small wrapper (`/bin/sh`, mounted read-only).
      It always serves port 80 (ACME webroot and the HTTPS redirect). The
      HTTPS server block is included only when the certificate files exist.
@@ -74,35 +74,104 @@ change to the server or reader images.
      alive until their WebSocket connections close (up to the 8 h session
      ceiling). The bootstrap is a host script that needs `docker compose
 exec` and `openssl` on the host. The key access problem stays.
-4. **Manual standalone bootstrap.** Before the first `up`, run
-   `docker compose run -p 80:80 certbot certonly --standalone`, then switch
-   to webroot renewals.
-   - Pros: no conditional nginx config.
-   - Cons: the first run takes two steps, and `up -d` before them gives a
-     crash-looping nginx. The stored authenticator is `standalone`, so every
-     renewal must override it. The reload and key access problems stay.
+4. **Manual standalone bootstrap (chosen at Gate 2).** Before the first
+   `up`, the operator obtains the first certificate with certbot in
+   standalone mode on port 80, then starts the stack, which renews with
+   webroot.
+   - Pros: no conditional nginx config and no HTTP-only phase: nginx always
+     starts with HTTPS or not at all. One issuance path, run by a person who
+     sees its output.
+   - Cons: the first run takes two steps, and `up -d` before them has no
+     certificate to serve. The stored authenticator is `standalone`, so
+     every renewal must override it. A certbot HTTP server faces the
+     internet for the seconds the bootstrap runs. The reload and key access
+     problems remain and need the option 1 mechanisms.
 
 ## Decision
 
-Option 1. It is the only option that meets every constraint: no Docker
-socket, no added capability, a one-command first run, a reload only on a
-real change and without restarting the stack, and nginx sees only the
-certificate and key it serves.
+Option 4, manual standalone bootstrap. **The user chose it at Gate 2**
+(2026-12-03) over the architect's recommendation, option 1. The parts of
+option 1 that do not depend on how the first certificate is obtained are
+kept: no Docker socket, the deploy hook that copies only the certificate and
+key into `nginx-certs`, the in-nginx watcher that reloads on a change, and
+the ACME account key only in certbot's own volume.
+
+How each con of option 4 is handled:
+
+- **Bootstrap step.** A profile-gated compose service, `certbot-bootstrap`
+  (`profiles: [bootstrap]`, so `up -d` never starts it), runs
+  `certbot certonly --standalone --http-01-port 8080` with host port
+  `0.0.0.0:80:8080`. The first run is:
+  1. `docker compose ... run --rm --service-ports certbot-bootstrap`
+  2. `docker compose ... up -d`
+
+  It runs as `user: "0:101"` with `read_only`, `cap_drop: ALL` and
+  `no-new-privileges`, like the renewal service. Port 8080 inside the
+  container needs no capability. It mounts only `letsencrypt` and
+  `nginx-certs` (not `acme-webroot`) plus the scripts, read-only. It passes
+  `--deploy-hook`, so `nginx-certs` is filled on the first issuance too.
+  If the certificate already exists, it issues nothing: it re-copies it into
+  `nginx-certs` and exits 0. The one exception is a staging certificate
+  while `ACME_STAGING=0`: it then gets a production one with
+  `--force-renewal`.
+
+- **Stored `standalone` authenticator.** Every renewal passes
+  `--webroot -w /var/www/certbot` explicitly
+  (`certbot renew --cert-name <domain> --webroot -w /var/www/certbot
+--deploy-hook ...`). Command-line values override the stored renewal
+  configuration, and certbot saves them after the next successful renewal.
+  The renewal check uses the same wrapper (`certbot.sh dry-run`). This
+  does not depend on what the renewal file says, works with any lineage,
+  and needs no edit of certbot's internal files. Rejected: rewriting
+  `renewal/<domain>.conf` with `sed` (it ties us to certbot's internal file
+  format), and `certbot reconfigure` during the bootstrap (it runs a test
+  renewal through webroot, and nginx is not running yet at that point).
+- **`up -d` with no certificate.** The nginx wrapper checks
+  `/etc/nginx/certs/<domain>/fullchain.pem` and `privkey.pem` (present and
+  readable) before it starts nginx. If they are missing, it does not start
+  nginx and does not exit. It prints one block to stderr ("NOT STARTED: no
+  TLS certificate for <domain>", the bootstrap command, and
+  `docs/production.md`), repeats it every 5 minutes, and waits for `TERM`.
+  The healthcheck fails, so within about 40 s the container is `unhealthy`.
+  `up -d` then fails with "dependency failed to start ... nginx is
+  unhealthy", because certbot waits for a healthy nginx.
+  - Exiting instead is rejected. With `restart: unless-stopped`, nginx
+    would restart-loop: compose sees a health status stuck at `starting`
+    and waits, so `up -d` can hang with no message.
+  - `restart: on-failure:N` or `no` is also rejected. They would cost nginx
+    its restart after a crash or a host reboot.
+  - Invalid env values take the same path (the message names the variable).
+- **Reload and key access.** These work as in option 1. The deploy hook
+  copies `privkey.pem`, then `fullchain.pem`, into
+  `nginx-certs/<domain>/` (directory 0750, files 0440, `root:101`, atomic
+  `mv`). The watcher in the nginx container hashes the two files every
+  30 s. On a change it runs `nginx -t` and then `nginx -s reload`. The
+  certificate path includes the domain, so after a domain change nginx
+  waits for a bootstrap instead of serving the old certificate.
 
 ## Consequences
 
-- `deploy/production/nginx/` holds a wrapper and a watcher script, and
-  `deploy/production/certbot/` holds the loop and the deploy hook. They are
-  plain POSIX `sh`, run with `/bin/sh <file>` (no executable bit needed), and
-  covered by the plan's static tests and smoke check.
+- `deploy/production/nginx/` holds the wrapper (`start.sh`) and the watcher
+  (`tls-watch.sh`). `deploy/production/certbot/` holds `certbot.sh`
+  (`bootstrap`, `loop`, `dry-run`) and the deploy hook. They are plain
+  POSIX `sh`, run with `/bin/sh <file>` (no executable bit needed), and
+  covered by the plan's tests and smoke check.
 - Named volumes: `letsencrypt` (certbot state and ACME account, certbot
-  only), `nginx-certs` (the served certificate and key, read-only in nginx),
-  `acme-webroot` (challenge files, read-only in nginx).
-- Verifying renewal: `certbot renew --dry-run` in the certbot container.
-  Forcing a reload is never needed. Restarting only nginx is the documented
-  fallback.
-- Changing the domain issues a new certificate on the next certbot start,
-  which the watcher picks up. The old lineage stays in the `letsencrypt`
-  volume until it is deleted.
-- Moving to a Docker socket or a different ACME client later needs a new
-  ADR.
+  services only), `nginx-certs` (the served certificate and key, read-only
+  in nginx), `acme-webroot` (challenge files, read-only in nginx, not
+  mounted in the bootstrap).
+- First run, a staging-to-production switch, a domain change, or a lost
+  `letsencrypt` volume: run `down`, then the bootstrap, then `up -d`. The
+  bootstrap needs host port 80 free, so nginx must be stopped.
+- The renewal loop never issues a certificate. Without a lineage it logs
+  the bootstrap instruction and waits.
+- Verifying renewal: `docker compose ... exec certbot /bin/sh
+/opt/sync-system/certbot.sh dry-run`. A bare `certbot renew` must not be
+  used until the first real renewal: before that, it would try
+  `standalone`.
+- During the bootstrap, certbot's standalone HTTP server is reachable on
+  host port 80 for the seconds the validation takes. It runs as a one-off
+  container with the same hardening as the renewal service. It is the only
+  time anything other than nginx faces the internet.
+- Moving to a Docker socket, automatic issuance, or a different ACME client
+  later needs a new ADR.
