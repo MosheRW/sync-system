@@ -27,6 +27,7 @@ export interface AuthoredBlock {
   text?: string;
   parts?: [string, string];
   when?: string;
+  repeat?: number;
   firstWordEmphasis?: boolean;
   quoteMarks?: boolean;
   justify?: boolean;
@@ -98,11 +99,25 @@ const KEEP_BLOCKS = CONTENT_LIMITS_V2.blocksPerPage + 1;
 /** Primary language subtags written right to left (warning only, Q6). */
 const RTL_LANGUAGES = new Set(['he', 'yi', 'ar', 'fa', 'ur']);
 
+/**
+ * A repeat count token (#124, ADR 0032): `x` and 1-9 digits, no leading
+ * zero. Anchored, bounded and unambiguous (security C7). The range is the
+ * reader's to check (AC2).
+ */
+const REPEAT_TOKEN = /^x[1-9][0-9]{0,8}$/;
+
 const SPACE = 0x20;
 const TAB = 0x09;
 
 function isBlank(code: number): boolean {
   return code === SPACE || code === TAB;
+}
+
+/** `x` followed by a digit starts a repeat count. */
+function isRepeatStart(line: string, pos: number): boolean {
+  if (line.charAt(pos) !== 'x') return false;
+  const next = line.charCodeAt(pos + 1);
+  return next >= 0x30 && next <= 0x39;
 }
 
 /** Removes spaces and tabs at both ends; nothing else (AC5, AC8). */
@@ -376,6 +391,7 @@ class Parser {
     let escaped = false;
     let when: string | undefined;
     let label: string | undefined;
+    let repeat: number | undefined;
     const options: Options = new Map();
     let modifiers = 0;
 
@@ -386,7 +402,7 @@ class Parser {
         pos++;
         break;
       }
-      if (first !== '@' && first !== '[' && first !== '!') break;
+      if (first !== '@' && first !== '[' && first !== '!' && !isRepeatStart(line, pos)) break;
 
       let end: number;
       if (first === '[') {
@@ -424,6 +440,19 @@ class Parser {
             return null;
           }
           when = token.slice(1);
+        } else if (first === 'x') {
+          if (!REPEAT_TOKEN.test(token)) {
+            this.error(
+              lineNo,
+              `bad repeat count ${quoted(token)}: write "x" and a whole number, such as x3; put "\\" before it if it is text`,
+            );
+            return null;
+          }
+          if (repeat !== undefined) {
+            this.error(lineNo, 'a line has at most one repeat count');
+            return null;
+          }
+          repeat = Number(token.slice(1));
         } else {
           const before = options.size;
           this.addOptions(lineNo, [token], options);
@@ -474,6 +503,10 @@ class Parser {
         this.error(lineNo, `display options are allowed on verses only, not on a ${type}`);
         return null;
       }
+      if (repeat !== undefined) {
+        this.error(lineNo, `a repeat count is allowed on verses only, not on a ${type}`);
+        return null;
+      }
       this.checkControls(lineNo, text);
       const block: AuthoredBlock = { type, text };
       if (when !== undefined) block.when = when;
@@ -487,6 +520,7 @@ class Parser {
     if (parts === undefined) block.text = text;
     else block.parts = parts;
     if (when !== undefined) block.when = when;
+    if (repeat !== undefined) block.repeat = repeat;
     applyOptions(block, options);
     this.checkControls(lineNo, text);
     return block;

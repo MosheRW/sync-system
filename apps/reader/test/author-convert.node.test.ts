@@ -12,7 +12,12 @@ const fixture = (name: string) =>
   readFileSync(join(root, 'test', 'fixtures', 'author', name), 'utf8');
 const char = (code: number) => String.fromCodePoint(code);
 
-const FIXTURES = ['verses-he.txt', 'psalm-23-kjv.txt', 'psalm-23-mixed.txt'];
+const FIXTURES = [
+  'verses-he.txt',
+  'psalm-23-kjv.txt',
+  'psalm-23-mixed.txt',
+  'psalm-136-repeat.txt',
+];
 
 function converted(text: string): string {
   const result = convertVerseText(text);
@@ -268,5 +273,30 @@ describe('linear work on a cap-sized input (security C7)', () => {
     const result = convertVerseText(`contentId: a/b\n\n${'#\n'.repeat((cap - 20) / 2)}`);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.errors).toHaveLength(MAX_ERRORS + 1);
+  });
+});
+
+describe('repeat counts pass the #124 parser (AC12)', () => {
+  it('writes repeat on the counted verses of the psalm 136 fixture', () => {
+    const json = converted(fixture('psalm-136-repeat.txt'));
+    expect(parseContentText(json).ok).toBe(true);
+    const doc = JSON.parse(json) as { pages: { blocks: { repeat?: number }[] }[] };
+    const counts = doc.pages.flatMap((page) => page.blocks.map((block) => block.repeat));
+    expect(counts).toEqual([undefined, undefined, 3, undefined, undefined, undefined, 7]);
+  });
+
+  it.each([
+    ['x1', 'contentId: a/b\n\nv\nx1 v', 4],
+    ['x1001', 'contentId: a/b\n\nx1001 v', 3],
+    [
+      'one counted verse too many',
+      `contentId: a/b\n\n${'x2 v\n'.repeat(CONTENT_LIMITS_V2.countedVerses + 1)}`,
+      3 + CONTENT_LIMITS_V2.countedVerses,
+    ],
+  ])("maps %s to its line with the reader's own detail", (_name, text, line) => {
+    const result = convertVerseText(text);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors).toEqual([{ line, message: readerDetail(text) }]);
   });
 });

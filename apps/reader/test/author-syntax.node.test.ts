@@ -376,3 +376,51 @@ describe('control characters (Gate 2, security L4)', () => {
     expect(body('a\tb\nשלום, עולם!').warnings).toEqual([]);
   });
 });
+
+describe('repeat count (#124, ADR 0032)', () => {
+  it('sets repeat on a verse, in the fixed key order', () => {
+    const [verse] = blocks('!quotes x3 @evening [א] הודו לה׳ כי טוב | כי לעולם חסדו');
+    expect(verse).toEqual({
+      type: 'verse',
+      label: 'א',
+      parts: ['הודו לה׳ כי טוב', 'כי לעולם חסדו'],
+      when: 'evening',
+      repeat: 3,
+      quoteMarks: true,
+    });
+    expect(Object.keys(verse!)).toEqual(['type', 'label', 'parts', 'when', 'repeat', 'quoteMarks']);
+  });
+
+  it('passes any count through for the reader to judge', () => {
+    expect(blocks('x1 a\nx1000 b\nx123456789 c').map((b) => b.repeat)).toEqual([
+      1, 1000, 123456789,
+    ]);
+  });
+
+  it.each([
+    ['xylophone', { type: 'verse', text: 'xylophone' }],
+    ['x', { type: 'verse', text: 'x' }],
+    ['x-ray', { type: 'verse', text: 'x-ray' }],
+    ['\\x2 is text', { type: 'verse', text: 'x2 is text' }],
+    ['[1] \\x2 is text', { type: 'verse', label: '1', text: 'x2 is text' }],
+    ['a x3 b', { type: 'verse', text: 'a x3 b' }],
+  ])('%s is plain text', (line, expected) => {
+    expect(blocks(line)).toEqual([expected]);
+  });
+
+  it.each([
+    ['a leading zero', 'x03 text', 'bad repeat count "x03"'],
+    ['zero', 'x0 text', 'bad repeat count "x0"'],
+    ['too many digits', 'x1234567890 text', 'bad repeat count "x1234567890"'],
+    ['letters after the digits', 'x2b text', 'bad repeat count "x2b"'],
+    ['two counts', 'x2 x3 text', 'at most one repeat count'],
+    ['no text', 'x3', 'no text after it'],
+    ['a count on a heading', 'x3 # heading', 'repeat count is allowed on verses only'],
+    ['a count on an instruction', 'x3 > do this', 'repeat count is allowed on verses only'],
+  ])('reports %s', (_name, line, message) => {
+    const result = body(line);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]!.line).toBe(5);
+    expect(result.errors[0]!.message).toContain(message);
+  });
+});
