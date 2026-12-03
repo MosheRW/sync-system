@@ -1,6 +1,6 @@
 # State: #125 feat(reader): authoring aid for verse texts
 - Path: full
-- Phase: implementation
+- Phase: validation
 - Branch: feat/125-verse-authoring-aid
 - PR: #168 (ready, base feat/124-repeat-counter)
 - Plan approved by user: yes
@@ -15,7 +15,12 @@
   failed-write cleanup tested; a duplicated trailing `---` reported once.
   Lint, reader typecheck (incl. tools), 1703 reader tests, reader and tools
   builds pass locally.
-- Last updated by: engineer
+- QA verdict (round 2): PASS (all 5 round-2 fixes verified; lint, reader
+  typecheck incl. tools, 1703 reader tests, reader and tools builds pass
+  locally; CLI checked by hand on a duplicated `---` and a 1 MiB + 1 byte
+  input; the writeChunk hook doesn't change normal writes; all 18 commits
+  signed)
+- Last updated by: qa
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: opus (pm NEXT_MODEL) → DONE
@@ -23,6 +28,7 @@
 - engineer implement: opus (Implementer model) → DONE
 - qa round 1: opus (engineer NEXT_MODEL) → PASS
 - engineer fix: opus (rule) → DONE
+- qa round 2: opus (rule: round 2+) → PASS
 ## Gate 1
 - Approved by the user 2026-12-03: all pm recommendations in spec.md accepted.
   Q1 CLI only, converter a pure reusable module; Q2 `--out` file or stdout, no
