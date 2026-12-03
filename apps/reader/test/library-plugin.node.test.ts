@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, expectTypeOf, it } from 'vitest';
@@ -10,6 +10,7 @@ import {
   loadDevConfig,
   readerLibrary,
 } from '../plugins/library.js';
+import { parseContentText } from '../src/content/parse.js';
 import type { LibraryEntry } from '../src/library/types.js';
 import type { entries as virtualEntries } from 'virtual:reader-library';
 
@@ -86,6 +87,7 @@ describe('buildLibraryIndex (AC38, AC39, ADR 0005 D1)', () => {
       'samples/mixed-he-en',
       'samples/pride-and-prejudice-en',
       'samples/psalms-he',
+      'samples/repeat-he',
       'samples/untitled',
       'samples/verses-he',
     ]);
@@ -109,6 +111,29 @@ describe('the verse sample (#123 AC20)', () => {
       lang: 'he',
       dir: 'rtl',
     });
+  });
+});
+
+describe('the repeat counter sample (#124 AC19)', () => {
+  it('is a valid v2 book with two counted verses, one labelled', () => {
+    const { entries } = buildLibraryIndex(samples);
+    expect(entries.find((e) => e.contentId === 'samples/repeat-he')).toMatchObject({
+      contentId: 'samples/repeat-he',
+      lang: 'he',
+      dir: 'rtl',
+    });
+    const result = parseContentText(
+      readFileSync(join(samples, 'samples', 'repeat-he.json'), 'utf8'),
+    );
+    if (!result.ok) throw new Error(JSON.stringify(result.error));
+    const counted = result.document.pages.flatMap((page) =>
+      page.blocks.filter((block) => 'repeat' in block && block.repeat !== undefined),
+    );
+    expect(counted.map((block) => ('repeat' in block ? block.repeat : 0))).toEqual([3, 7]);
+    expect(counted.map((block) => ('label' in block ? block.label : undefined))).toEqual([
+      'א',
+      undefined,
+    ]);
   });
 });
 
