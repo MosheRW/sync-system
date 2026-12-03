@@ -5,8 +5,8 @@
 - PR: #165
 - Plan approved by user: yes (Gate 2, 2026-12-03)
 - Security-sensitive: no
-- Review rounds: 1 (both PASS; fix round 1 applied security L1/L2 and QA advisory 1 at the user's request)
-- Last updated by: engineer
+- Review rounds: 2 (round 1 both PASS; fix round 1 applied security L1/L2 and QA advisory 1; round 2 QA PASS)
+- Last updated by: qa
 - Stack: Stacked on #166, merge bottom-up: #166 -> #165 -> #167
 ## Model log
 - pm groom: sonnet (default) → DONE
@@ -14,6 +14,7 @@
 - engineer implement: sonnet (architect Implementer model) → DONE
 - qa validation round 1: sonnet (NEXT_MODEL) → PASS
 - engineer fix round 1: opus (rule: fix rounds opus) → DONE
+- qa validation round 2: opus (rule: round 2 opus) → PASS
 ## Open questions
 - none
 ## Deviations from plan
