@@ -332,6 +332,9 @@ class Parser {
     let pageOptions: Options = new Map();
     let pageLine: number | null = null;
     let breakLine: number | null = null;
+    // A break already reported as following an empty page is not reported
+    // again as a break at the end (`a`, `---`, `---` is one error).
+    let reportedBreak: number | null = null;
     const finish = () => {
       if (page.blocks.length === 0 || pages.length >= KEEP_PAGES) return;
       const options: DisplayTarget = {};
@@ -349,6 +352,7 @@ class Parser {
       if (line === '---') {
         if (page.blocks.length === 0) {
           this.error(lineNo, 'page break after a page with no verses, headings or instructions');
+          reportedBreak = lineNo;
         }
         finish();
         page = { blocks: [] };
@@ -375,7 +379,9 @@ class Parser {
     }
 
     if (page.blocks.length === 0 && breakLine !== null && breakLine === pageLine) {
-      this.error(breakLine, 'page break at the end: the last page has no blocks');
+      if (breakLine !== reportedBreak) {
+        this.error(breakLine, 'page break at the end: the last page has no blocks');
+      }
     } else if (page.blocks.length === 0 && pageLine !== null) {
       this.error(pageLine, 'page options with no blocks after them');
     }

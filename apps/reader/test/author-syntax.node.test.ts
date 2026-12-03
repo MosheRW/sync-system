@@ -282,6 +282,7 @@ describe('errors (AC6)', () => {
     ['an empty first page', '---\na', 5, 'page break after a page with no'],
     ['an empty page', 'a\n---\n---\nb', 7, 'page break after a page with no'],
     ['a trailing page break', 'a\n---\n', 6, 'page break at the end'],
+    ['a duplicated trailing page break', 'a\n---\n---\n', 7, 'page break after a page with no'],
     ['page options with no blocks', '!justify\n', 5, 'page options with no blocks'],
     ['an unclosed label', '[א text', 5, 'never closed'],
     ['an empty label', '[ ] text', 5, 'empty label'],
