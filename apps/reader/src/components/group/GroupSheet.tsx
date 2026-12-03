@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useI18n } from '../../i18n/index.js';
 import { BackButton, Button } from './controls.js';
-import { Dialog } from './Dialog.js';
+import { Dialog } from '../Dialog.js';
 import styles from './group.module.css';
 
 /** One view of the Group sheet: its title, optional Back, body and footer (design 4.4). */

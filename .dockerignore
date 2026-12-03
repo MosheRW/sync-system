@@ -2,6 +2,7 @@ node_modules
 **/node_modules
 **/dist
 **/dist-server
+**/dist-tools
 .git
 .github
 .claude

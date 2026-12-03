@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 2,
+  "contentId": "samples/verses-he",
+  "title": "תהילים: פסוקים",
+  "lang": "he",
+  "dir": "rtl",
+  "flags": [
+    { "id": "morning", "label": "בוקר" },
+    { "id": "evening", "label": "ערב" }
+  ],
+  "pages": [
+    {
+      "quoteMarks": true,
+      "blocks": [
+        { "type": "heading", "text": "שיר למעלות (תהילים קכ\"א)" },
+        { "type": "instruction", "text": "קוראים בקול:" },
+        {
+          "type": "verse",
+          "parts": ["אשא עיני אל ההרים, מאין יבא עזרי?", "עזרי מעם ה', עשה שמים וארץ."]
+        },
+        { "type": "verse", "text": "אל יתן למוט רגלך, אל ינום שמרך." },
+        { "type": "verse", "text": "הנה לא ינום ולא יישן, שומר ישראל." },
+        { "type": "verse", "text": "ה' שמרך, ה' צלך על יד ימינך.", "quoteMarks": false },
+        {
+          "type": "instruction",
+          "text": "בבוקר ממשיכים כאן:",
+          "when": "morning"
+        },
+        {
+          "type": "verse",
+          "text": "יומם השמש לא יככה, וירח בלילה.",
+          "when": "morning"
+        },
+        {
+          "type": "instruction",
+          "text": "בערב מסיימים כאן:",
+          "when": "evening"
+        },
+        {
+          "type": "verse",
+          "parts": ["ה' ישמרך מכל רע", "ישמר את נפשך."],
+          "when": "evening"
+        },
+        {
+          "type": "verse",
+          "parts": ["ה' ישמר צאתך ובואך", "מעתה ועד עולם."]
+        }
+      ]
+    },
+    {
+      "justify": true,
+      "blocks": [
+        { "type": "heading", "text": "מזמור לדוד (תהילים כ\"ג)" },
+        { "type": "verse", "label": "א", "parts": ["מזמור לדוד: ה' רעי", "לא אחסר."] },
+        {
+          "type": "verse",
+          "label": "ב",
+          "parts": ["בנאות דשא ירביצני", "על מי מנחות ינהלני."]
+        },
+        {
+          "type": "verse",
+          "label": "ג",
+          "parts": ["נפשי ישובב", "ינחני במעגלי צדק למען שמו."]
+        },
+        {
+          "type": "verse",
+          "label": "ד",
+          "parts": ["גם כי אלך בגיא צלמות לא אירא רע, כי אתה עמדי", "שבטך ומשענתך המה ינחמני."]
+        },
+        {
+          "type": "verse",
+          "label": "ה",
+          "parts": ["תערך לפני שלחן נגד צררי", "דשנת בשמן ראשי, כוסי רויה."],
+          "justify": false
+        },
+        {
+          "type": "verse",
+          "label": "ו",
+          "parts": ["אך טוב וחסד ירדפוני כל ימי חיי", "ושבתי בבית ה' לארך ימים."]
+        }
+      ]
+    },
+    {
+      "firstWordEmphasis": true,
+      "blocks": [
+        { "type": "heading", "text": "הודו (תהילים קל\"ו)" },
+        { "type": "verse", "parts": ["הודו לה' כי טוב", "כי לעולם חסדו."] },
+        { "type": "verse", "parts": ["הודו לאלהי האלהים", "כי לעולם חסדו."] },
+        { "type": "verse", "parts": ["הודו לאדני האדנים", "כי לעולם חסדו."] },
+        { "type": "verse", "parts": ["לעשה נפלאות גדלות לבדו", "כי לעולם חסדו."] },
+        { "type": "verse", "parts": ["לעשה השמים בתבונה", "כי לעולם חסדו."] }
+      ]
+    },
+    {
+      "blocks": [
+        { "type": "heading", "text": "מזמור כ\"ג באנגלית" },
+        { "type": "verse", "label": "1", "text": "ה' רעי, לא אחסר." },
+        {
+          "type": "instruction",
+          "dir": "ltr",
+          "lang": "en",
+          "text": "Read responsively:"
+        },
+        {
+          "type": "verse",
+          "dir": "ltr",
+          "lang": "en",
+          "label": "1",
+          "parts": ["The LORD is my shepherd;", "I shall not want."]
+        },
+        {
+          "type": "verse",
+          "dir": "ltr",
+          "lang": "en",
+          "label": "2",
+          "parts": [
+            "He maketh me to lie down in green pastures:",
+            "he leadeth me beside the still waters."
+          ]
+        },
+        {
+          "type": "verse",
+          "dir": "ltr",
+          "lang": "en",
+          "label": "3",
+          "parts": [
+            "He restoreth my soul:",
+            "he leadeth me in the paths of righteousness for his name's sake."
+          ]
+        },
+        {
+          "type": "verse",
+          "dir": "ltr",
+          "lang": "en",
+          "label": "4",
+          "parts": [
+            "Yea, though I walk through the valley of the shadow of death, I will fear no evil:",
+            "for thou art with me; thy rod and thy staff they comfort me."
+          ],
+          "quoteMarks": true
+        },
+        {
+          "type": "verse",
+          "dir": "ltr",
+          "lang": "en",
+          "label": "5",
+          "parts": [
+            "Thou preparest a table before me in the presence of mine enemies:",
+            "thou anointest my head with oil; my cup runneth over."
+          ]
+        },
+        {
+          "type": "verse",
+          "dir": "ltr",
+          "lang": "en",
+          "label": "6",
+          "parts": [
+            "Surely goodness and mercy shall follow me all the days of my life:",
+            "and I will dwell in the house of the LORD for ever."
+          ]
+        }
+      ]
+    },
+    {
+      "blocks": [
+        { "type": "heading", "text": "ביום (תהילים קל\"ו)", "when": "morning" },
+        {
+          "type": "verse",
+          "parts": ["את השמש לממשלת ביום", "כי לעולם חסדו."],
+          "when": "morning"
+        }
+      ]
+    },
+    {
+      "blocks": [
+        {
+          "type": "verse",
+          "parts": ["לעשה אורים גדלים", "כי לעולם חסדו."],
+          "when": "morning"
+        },
+        {
+          "type": "verse",
+          "parts": ["את הירח וכוכבים לממשלות בלילה", "כי לעולם חסדו."],
+          "when": "evening"
+        }
+      ]
+    }
+  ]
+}

@@ -5,12 +5,14 @@ import { describe, expect, it } from 'vitest';
 import { contentSecurityPolicy } from '../server/headers.js';
 import { KNOWN_READER_VARIABLES } from '../src/config/known-vars.js';
 import { CONTENT_ID_PATTERN } from '../src/content/content-id.js';
-import { CONTENT_LIMITS, SUPPORTED_SCHEMA } from '../src/content/limits.js';
+import { CONTENT_LIMITS, CONTENT_LIMITS_V2, SUPPORTED_SCHEMA } from '../src/content/limits.js';
+import { flagKey } from '../src/flags/flag-store.js';
 
 const root = join(import.meta.dirname, '..');
 const readme = readFileSync(join(root, 'README.md'), 'utf8');
 const flat = readme.replace(/\s+/g, ' ');
 const vector = readFileSync(join(root, 'test', 'fixtures', 'fingerprint-vector.json'), 'utf8');
+const vectorV2 = readFileSync(join(root, 'test', 'fixtures', 'fingerprint-vector-v2.json'), 'utf8');
 const rootReadme = readFileSync(join(root, '..', '..', 'README.md'), 'utf8');
 
 describe('README drift guard (AC22)', () => {
@@ -21,6 +23,7 @@ describe('README drift guard (AC22)', () => {
       '## Configuration',
       '## Fetched content (`?src`)',
       '## Content schema (version 1)',
+      '## Content schema version 2',
       '### Content ID',
       '### Schema-version policy',
       '## Fingerprint',
@@ -28,6 +31,7 @@ describe('README drift guard (AC22)', () => {
       '## Direction rules',
       '### Writing mixed-direction text',
       '## Adding a bundled book',
+      '## Authoring aid',
       '## Groups',
       '### Sync settings',
       '#### Group position format',
@@ -108,6 +112,74 @@ describe('README drift guard (AC22)', () => {
     expect(flat).toContain('`Strict-Transport-Security`');
   });
 });
+
+describe('README documents schema version 2 (#123 AC5, AC23, security C12)', () => {
+  const section = readme
+    .slice(readme.indexOf('## Content schema version 2'), readme.indexOf('## Fingerprint'))
+    .replace(/\s+/g, ' ');
+  const L = CONTENT_LIMITS_V2;
+
+  it.each([
+    ['Verse `text`', `1-${L.verseTextLength}`],
+    ['Each verse half (`parts`)', `1-${L.partLength}`],
+    ['Verse `label`', `1-${L.labelLength}`],
+    ['Instruction `text`', `1-${L.instructionLength}`],
+    ['Entries in `flags`', `1-${L.flags}`],
+    ['Flag `id` (and `when`)', `1-${L.flagIdLength}`],
+    ['Flag `label`', `1-${L.flagLabelLength}`],
+    ['Verse `repeat`', `${L.repeatMin}-${L.repeatMax}`],
+    ['Verses with `repeat`', `0-${L.countedVerses}`],
+  ])('lists the limit %s as %s', (name, value) => {
+    expect(section).toMatch(new RegExp(`\\| ${escape(name)} \\| ${value} \\|`));
+  });
+
+  it('documents the bidi control rule for labels', () => {
+    expect(section).toContain('bidi control characters');
+  });
+
+  it('documents the v2 test vector and its fingerprint', () => {
+    expect(readme).toContain(vectorV2.trim());
+    expect(readme).toContain(
+      'Fingerprint: `0c6a8c82af2b61e57f36061c1e250e4d0084abcd6b08279ccdeeb3ce9ec9b126`',
+    );
+  });
+
+  it('documents the flag key in localStorage and how to clear it', () => {
+    const storage = readme
+      .slice(readme.indexOf('### Reloads, phone locks and storage'))
+      .replace(/\s+/g, ' ');
+    expect(storage).toContain(`\`${flagKey('<contentId>')}\``);
+    expect(storage).toContain('**outlives the tab**');
+    expect(storage).toContain('**Hide all**');
+  });
+});
+
+describe('README documents repeat counts (#124 AC21, security C13, C15)', () => {
+  const position = readme
+    .slice(readme.indexOf('#### Group position format'), readme.indexOf('### Leader views'))
+    .replace(/\s+/g, ' ');
+
+  it('documents both position versions and the size minimum', () => {
+    expect(position).toContain('v1 { "v": 1, "pageIndex": 3 }');
+    expect(position).toContain('v2 { "v": 2, "pageIndex": 3, "counts": [2, 0, 7] }');
+    expect(position).toContain('1315 bytes');
+    expect(position).toContain('**at least 1400**');
+    expect(position).toContain('#### Repeat counters in a group');
+  });
+
+  it('documents what the sync client keeps per tab', () => {
+    const storage = readme
+      .slice(readme.indexOf('### Reloads, phone locks and storage'))
+      .replace(/\s+/g, ' ');
+    expect(storage).toContain('Repeat counts are not stored by the reader.');
+    expect(storage).toContain("only in the leader's tab, removed with the group");
+  });
+});
+
+/** `text` as a literal inside a RegExp. */
+function escape(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 describe('root README', () => {
   it('lists the reader package and links its README', () => {

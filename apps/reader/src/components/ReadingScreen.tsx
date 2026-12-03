@@ -1,13 +1,23 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { LoadedContent } from '../content/loader.js';
+import { buildRepeatTable } from '../content/repeat.js';
 import { documentDir } from '../direction/effective.js';
+import { type FlagStore, createFlagStore } from '../flags/flag-store.js';
+import { type Flags, useFlags } from '../flags/use-flags.js';
 import { useI18n } from '../i18n/index.js';
 import { type MoveSource, usePageNavigation } from '../navigation/use-page-navigation.js';
-import { PageView } from './ContentBlock.js';
+import { useScrollAnchor } from '../navigation/use-scroll-anchor.js';
+import { useRepeatCounts } from '../repeat/use-repeat-counts.js';
+import { type RepeatView, countInfo } from '../repeat/view.js';
+import { AllHiddenNotice, pageFlags } from './AllHiddenNotice.js';
+import { PageView, visibleBlocks } from './ContentBlock.js';
 import { LiveAnnouncer } from './LiveAnnouncer.js';
 import { PageNav } from './PageNav.js';
 import { ReaderHeader } from './ReaderHeader.js';
 import styles from './ReadingScreen.module.css';
+import { verseName } from './RepeatCounter.js';
+import { SectionsButton } from './SectionsButton.js';
+import { WhatToShowSheet } from './WhatToShowSheet.js';
 
 export interface ReadingScreenProps {
   content: LoadedContent;
@@ -40,7 +50,22 @@ export interface ReadingScreenProps {
   announceAssertive?: { readonly text: string; readonly id: number } | null;
   /** The app moves the page (a group move): `goTo(index, 'app')` once per `id`. */
   jumpRequest?: { readonly index: number; readonly id: number } | null;
+  /**
+   * Where the reader's flag choices are kept (ADR 0027). Absent or `null`:
+   * in memory only, and the sheet says they can't be saved.
+   */
+  flagStore?: FlagStore | null;
+  /** In a group: the sheet says the choice isn't shared (#123 design F4). */
+  inGroup?: boolean;
+  /**
+   * The repeat counters from the group code (#124). Absent: the reader's own
+   * counts, in memory only (solo, D3). Own taps are announced here either way.
+   */
+  repeat?: RepeatView;
 }
+
+/** No storage: choices last until the page closes. */
+const MEMORY_FLAGS = createFlagStore(null);
 
 /** The article's ID, so group prompts can return focus to it (design 9). */
 export const ARTICLE_ID = 'reader-article';
@@ -65,6 +90,9 @@ export function ReadingScreen({
   announce = null,
   announceAssertive = null,
   jumpRequest = null,
+  flagStore = null,
+  inGroup = false,
+  repeat,
 }: ReadingScreenProps) {
   const { t, format } = useI18n();
   const { document: doc } = content;
@@ -82,6 +110,85 @@ export function ReadingScreen({
   const [announcement, setAnnouncement] = useState('');
   const [assertive, setAssertive] = useState('');
   const page = doc.pages[nav.index] ?? doc.pages[0]!;
+  // The reader's own flags (#123): never sent, never in the page index (AC16, AC19).
+  const stored = useFlags(doc, flagStore ?? MEMORY_FLAGS);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  // Keep the top block the reader sees in place when blocks appear or go (D5).
+  const anchor = useScrollAnchor(
+    articleRef,
+    () => screenRef.current?.querySelector('header')?.getBoundingClientRect().bottom ?? 0,
+    stored.on,
+  );
+  const flags: Flags = {
+    ...stored,
+    toggle: (id) => {
+      anchor.capture();
+      stored.toggle(id);
+    },
+    set: (id, on) => {
+      anchor.capture();
+      stored.set(id, on);
+    },
+    hideAll: () => {
+      anchor.capture();
+      stored.hideAll();
+    },
+  };
+  // Repeat counters (#124): the group's view, or the reader's own counts.
+  const table = useMemo(() => buildRepeatTable(doc), [doc]);
+  const solo = useRepeatCounts(table);
+  const { counts: soloCounts, count: soloCount, reset: soloReset } = solo;
+  const repeatView = useMemo((): RepeatView => {
+    const named = (pageIndex: number, blockIndex: number, template: string): string | null => {
+      const k = table.ordinalOf(pageIndex, blockIndex);
+      const info = view.countFor(pageIndex, blockIndex);
+      if (k === undefined || info === null) return null;
+      const verse = verseName(table.verses[k]!.label, info.verseNumber, t, format);
+      return format(template, { verse, count: info.count, total: info.total });
+    };
+    const view: RepeatView = repeat ?? {
+      countFor: (pageIndex, blockIndex) => countInfo(table, soloCounts, pageIndex, blockIndex),
+      mode: 'interactive',
+      pending: false,
+      onCount: (pageIndex, blockIndex) => {
+        const k = table.ordinalOf(pageIndex, blockIndex);
+        if (k !== undefined) soloCount(k);
+      },
+      // Solo: at once, no confirmation (D1); Reset goes, focus to the badge.
+      onReset: (pageIndex, blockIndex, badge) => {
+        const k = table.ordinalOf(pageIndex, blockIndex);
+        if (k === undefined) return;
+        const text = named(pageIndex, blockIndex, t.repeatAnnounceReset);
+        soloReset(k);
+        badge?.focus();
+        if (text !== null) setAnnouncement(text);
+      },
+    };
+    if (view.mode !== 'interactive' || view.onCount === undefined) return view;
+    const onCount = view.onCount;
+    return {
+      ...view,
+      // Own taps are announced at once (design 8.2); at N nothing happens.
+      onCount: (pageIndex, blockIndex) => {
+        const info = view.countFor(pageIndex, blockIndex);
+        if (info === null || info.count >= info.total) return;
+        onCount(pageIndex, blockIndex);
+        const k = table.ordinalOf(pageIndex, blockIndex)!;
+        const next = info.count + 1;
+        const verse = verseName(table.verses[k]!.label, info.verseNumber, t, format);
+        setAnnouncement(
+          format(next >= info.total ? t.repeatAnnounceDone : t.repeatAnnounceCount, {
+            verse,
+            count: next,
+            total: info.total,
+          }),
+        );
+      },
+    };
+  }, [repeat, table, soloCounts, soloCount, soloReset, t, format]);
+  const allHidden = visibleBlocks(page, flags.on).length === 0;
+  const allHiddenRef = useRef(allHidden);
+  allHiddenRef.current = allHidden;
   const screenRef = useRef<HTMLDivElement>(null);
 
   // The banner sticks under the sticky header, whose height changes with the
@@ -113,9 +220,11 @@ export function ReadingScreen({
   useEffect(() => {
     if (nav.lastMove !== null) {
       pageAnnouncedAt.current = Date.now();
-      setAnnouncement(format(t.pageAnnouncement, { n: nav.index + 1, total }));
+      // A page with every block hidden says so (#123 design 8.2).
+      const template = allHiddenRef.current ? t.pageAnnouncementAllHidden : t.pageAnnouncement;
+      setAnnouncement(format(template, { n: nav.index + 1, total }));
     }
-  }, [nav.index, nav.lastMove, total, format, t.pageAnnouncement]);
+  }, [nav.index, nav.lastMove, total, format, t.pageAnnouncement, t.pageAnnouncementAllHidden]);
 
   // One polite region for pages and group messages; a group message that
   // arrives with a page turn doesn't replace "Page n of N" (design 9).
@@ -187,7 +296,27 @@ export function ReadingScreen({
             key={`${nav.index}-${nav.endNudge?.count ?? 0}`}
             className={`${styles.pageFrame} ${enterFrom} ${nudge}`}
           >
-            <PageView doc={doc} page={page} />
+            <PageView
+              doc={doc}
+              page={page}
+              pageIndex={nav.index}
+              repeat={repeatView}
+              on={flags.on}
+              allHidden={
+                <AllHiddenNotice
+                  flags={pageFlags(page, flags.declared)}
+                  docDir={docDir}
+                  docLang={doc.lang}
+                  inGroup={inGroup}
+                  onShow={(id) => {
+                    flags.set(id, true);
+                    // The notice goes; a screen reader starts at the first block.
+                    articleRef.current?.focus();
+                  }}
+                  onChoose={() => setSheetOpen(true)}
+                />
+              }
+            />
           </div>
         </article>
         <div className={styles.overlay}>{overlay}</div>
@@ -204,6 +333,15 @@ export function ReadingScreen({
         docLang={doc.lang}
         index={nav.index}
         total={total}
+        sectionsSlot={
+          flags.declared.length > 0 ? (
+            <SectionsButton
+              count={flags.on.size}
+              expanded={sheetOpen}
+              onOpen={() => setSheetOpen(true)}
+            />
+          ) : null
+        }
         endSlot={headerEndSlot}
         below={belowHeader}
       />
@@ -215,6 +353,17 @@ export function ReadingScreen({
       ) : (
         column
       )}
+      {sheetOpen ? (
+        <WhatToShowSheet
+          flags={flags}
+          docDir={docDir}
+          docLang={doc.lang}
+          inGroup={inGroup}
+          onClose={() => setSheetOpen(false)}
+          // From the notice: back to the article when the notice is gone.
+          returnFocus={() => articleRef.current}
+        />
+      ) : null}
       <LiveAnnouncer message={announcement} assertive={assertive} />
     </div>
   );

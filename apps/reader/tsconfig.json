@@ -16,6 +16,7 @@
     "e2e",
     "plugins",
     "server",
+    "tools",
     "vite.config.ts",
     "vitest.config.ts",
     "playwright.config.ts"

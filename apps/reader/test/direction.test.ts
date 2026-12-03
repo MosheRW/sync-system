@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { blockDir, documentDir, effectiveLang, pageDir } from '../src/direction/effective.js';
+import {
+  blockDir,
+  documentDir,
+  effectiveLang,
+  effectiveOption,
+  pageDir,
+} from '../src/direction/effective.js';
 import { firstStrongDirection } from '../src/direction/first-strong.js';
 
 const LRM = '\u{200E}';
@@ -74,5 +80,34 @@ describe('effective direction (AC10)', () => {
     expect(effectiveLang({ lang: 'he' }, { lang: 'en' })).toBe('en');
     expect(effectiveLang({ lang: 'he' }, { lang: 'en' }, { lang: 'ar' })).toBe('ar');
     expect(effectiveLang({}, {}, {})).toBeUndefined();
+  });
+});
+
+describe('v2 effective values (#123 AC7, AC8, AC10, AC12)', () => {
+  it('resolves auto on a two-part verse from parts[0]', () => {
+    const parts: [string, string] = ['Hello', 'שלום'];
+    expect(blockDir({ dir: 'rtl' }, {}, { dir: 'auto', parts })).toBe('ltr');
+    const he: [string, string] = ['שלום', 'Hello'];
+    expect(blockDir({ dir: 'ltr' }, {}, { dir: 'auto', parts: he })).toBe('rtl');
+    const neutral: [string, string] = ['123', 'abc'];
+    expect(blockDir({ dir: 'rtl' }, {}, { dir: 'auto', parts: neutral })).toBe('rtl');
+  });
+
+  it('resolves a display option block > page > document > off', () => {
+    expect(effectiveOption({}, {}, {}, 'justify')).toBe(false);
+    expect(effectiveOption({ justify: true }, {}, undefined, 'justify')).toBe(true);
+    expect(effectiveOption({ justify: true }, { justify: false }, {}, 'justify')).toBe(false);
+    expect(effectiveOption({}, { quoteMarks: true }, { quoteMarks: false }, 'quoteMarks')).toBe(
+      false,
+    );
+    expect(
+      effectiveOption(
+        { firstWordEmphasis: false },
+        {},
+        { firstWordEmphasis: true },
+        'firstWordEmphasis',
+      ),
+    ).toBe(true);
+    expect(effectiveOption({ quoteMarks: true }, {}, {}, 'justify')).toBe(false);
   });
 });

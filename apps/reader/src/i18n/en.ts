@@ -200,6 +200,8 @@ export const en = {
   errNetwork: "Can't reach the group service. Check your connection, then try again.",
   errBusy: 'The group service is busy. Try again in a minute.',
   errServer: 'Something went wrong on the group service. Try again.',
+  errTooLarge:
+    "This text's group data is too large for this group service. Ask the person who runs it.",
   errSetup: "Groups aren't set up correctly in this app. Ask the person who runs it.",
   switchGroupTitle: 'Leave your current group and join this one?',
   switchGroupBody: 'You can be in one group at a time.',
@@ -404,6 +406,42 @@ export const en = {
   takingBack: 'Taking the lead…',
   takeBackNo: 'Keep following',
   announceTakeBack: 'You can take the lead back. Use Take the lead or Keep following.',
+  // #123 verses (design 7.4)
+  instructionPrefix: 'Instruction:',
+  // #123 sections control and what-to-show sheet (design 7.1, 7.2; Gate 2 L6)
+  sectionsButton: 'Sections',
+  sectionsButtonOn: 'Sections · {n}',
+  sectionsButtonName: 'Sections, {n} shown',
+  whatToShowTitle: 'What to show',
+  whatToShowIntro: 'Turn on the parts that apply now. Only this device changes.',
+  whatToShowGroup: "This choice isn't shared with the group.",
+  flagShown: 'Shown',
+  flagHidden: 'Hidden',
+  hideAll: 'Hide all',
+  done: 'Done',
+  flagsRemembered: 'Remembered on this device. Hide all clears it.',
+  flagsNotSaved: "These choices can't be saved on this device. They reset when you close it.",
+  // #123 all-hidden notice and announcement (design 7.3)
+  allHiddenHeading: 'Nothing to show on this page',
+  allHiddenBody: 'This page is only for: {labels}.',
+  allHiddenGroup: "The group may be reading a part you've hidden.",
+  allHiddenShowOne: 'Show "{label}"',
+  allHiddenChoose: 'Choose what to show',
+  pageAnnouncementAllHidden: 'Page {n} of {total}. Nothing to show on this page.',
+  // #124 repeat counter (design 7)
+  repeatBadgeName: 'Repeat counter, {verse}: {count} of {total}. Tap to count.',
+  repeatBadgeNameDone: 'Repeat counter, {verse}: {total} of {total}. Done.',
+  repeatBadgeNamePending: 'Not sent yet.',
+  repeatReadOnlyName: 'Repeat counter, {verse}: {count} of {total}. The leader counts.',
+  repeatReadOnlyNameDone: 'Repeat counter, {verse}: {total} of {total}. Done.',
+  repeatResetName: 'Reset counter, {verse}',
+  repeatVerseN: 'verse {n}',
+  repeatAnnounceCount: '{verse}: {count} of {total}',
+  repeatAnnounceDone: '{verse}: done, {total} of {total}',
+  repeatAnnounceReset: '{verse}: reset to 0 of {total}',
+  repeatResetTitle: 'Reset the counter?',
+  repeatResetBody: 'Everyone in the group will see it go back to 0.',
+  repeatResetConfirm: 'Reset',
 };
 
 export type Messages = { readonly [K in keyof typeof en]: string };

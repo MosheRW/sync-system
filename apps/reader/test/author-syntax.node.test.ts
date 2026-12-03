@@ -1,0 +1,427 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest';
+import { parseVerseText, splitLines, trimSpaces } from '../tools/author/syntax.js';
+
+const HEADER = 'contentId: samples/test\nlang: he\ndir: rtl\n\n';
+
+/** Parses a body under a fixed three-line header plus the blank line (body starts on line 5). */
+function body(text: string) {
+  return parseVerseText(HEADER + text);
+}
+
+function blocks(text: string) {
+  const result = body(text);
+  expect(result.errors).toEqual([]);
+  return result.document.pages.flatMap((page) => page.blocks);
+}
+
+function errorsOf(text: string) {
+  return parseVerseText(text).errors;
+}
+
+const char = (code: number) => String.fromCodePoint(code);
+
+describe('lines', () => {
+  it('splits on LF, CRLF and CR and drops a leading BOM', () => {
+    expect(splitLines(`${char(0xfeff)}a\r\nb\rc\nd`)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('trims only spaces and tabs', () => {
+    expect(trimSpaces(` \t a${char(0xa0)} \t`)).toBe(`a${char(0xa0)}`);
+  });
+});
+
+describe('header (AC1)', () => {
+  it('sets every header key, in the fixed order whatever the input order', () => {
+    const result = parseVerseText(
+      [
+        'flag: evening = ערב',
+        'dir: rtl',
+        '!quotes !no-justify',
+        'lang: he',
+        'title: תהילים: פסוקים',
+        'flag: morning = בוקר',
+        'contentId: samples/verses-he',
+        '!first-word',
+        '',
+        'verse',
+      ].join('\n'),
+    );
+    expect(result.errors).toEqual([]);
+    expect(Object.keys(result.document)).toEqual([
+      'schemaVersion',
+      'contentId',
+      'title',
+      'lang',
+      'dir',
+      'firstWordEmphasis',
+      'quoteMarks',
+      'justify',
+      'flags',
+      'pages',
+    ]);
+    expect(result.document).toMatchObject({
+      schemaVersion: 2,
+      contentId: 'samples/verses-he',
+      title: 'תהילים: פסוקים',
+      lang: 'he',
+      dir: 'rtl',
+      firstWordEmphasis: true,
+      quoteMarks: true,
+      justify: false,
+      flags: [
+        { id: 'evening', label: 'ערב' },
+        { id: 'morning', label: 'בוקר' },
+      ],
+    });
+  });
+
+  it('omits keys that are not set', () => {
+    const result = parseVerseText('contentId: a/b\n\nverse');
+    expect(result.document).toEqual({
+      schemaVersion: 2,
+      contentId: 'a/b',
+      pages: [{ blocks: [{ type: 'verse', text: 'verse' }] }],
+    });
+  });
+
+  it('passes header values through verbatim for the reader to judge', () => {
+    const result = parseVerseText('contentId: Not Valid\nlang: x\ndir: up\n\nverse');
+    expect(result.errors).toEqual([]);
+    expect(result.document).toMatchObject({ contentId: 'Not Valid', lang: 'x', dir: 'up' });
+  });
+
+  it('maps each flag to its line', () => {
+    const result = parseVerseText('contentId: a/b\nflag: a = A\nflag: b = B\n\nverse');
+    expect(result.sourceMap.get('flag 1')).toBe(2);
+    expect(result.sourceMap.get('flag 2')).toBe(3);
+  });
+
+  it.each([
+    ['unknown key', 'contentId: a/b\nauthor: me\n\nv', 2, 'unknown header key "author"'],
+    ['keys are case-sensitive', 'contentid: a/b\n\nv', 1, 'unknown header key "contentid"'],
+    ['duplicate key', 'contentId: a/b\ncontentId: c/d\n\nv', 2, 'header "contentId" is set twice'],
+    ['empty value', 'contentId: a/b\ntitle:\n\nv', 2, 'header "title" has no value'],
+    ['flag without " = "', 'contentId: a/b\nflag: morning\n\nv', 2, 'flag: <id> = <label>'],
+    ['unknown option', 'contentId: a/b\n!bold\n\nv', 2, 'unknown option "!bold"'],
+    ['duplicate option', 'contentId: a/b\n!quotes\n!no-quotes\n\nv', 3, 'repeats an option'],
+    [
+      'missing blank line',
+      'contentId: a/b\nאשא עיני אל ההרים\n',
+      2,
+      'did you forget the blank line after the header?',
+    ],
+  ])('reports %s', (_name, text, line, message) => {
+    const errors = errorsOf(text);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.line).toBe(line);
+    expect(errors[0]!.message).toContain(message);
+  });
+
+  it('reports a file with no body', () => {
+    expect(errorsOf('contentId: a/b\n')).toEqual([
+      { line: 2, message: expect.stringContaining('no verses') as string },
+    ]);
+    expect(errorsOf('contentId: a/b')).toEqual([
+      { line: 1, message: expect.stringContaining('no verses') as string },
+    ]);
+  });
+
+  it.each([['he'], ['he-IL'], ['yi'], ['ar'], ['fa'], ['ur'], ['HE']])(
+    'warns when lang %s is set with dir: ltr',
+    (lang) => {
+      const result = parseVerseText(`contentId: a/b\nlang: ${lang}\ndir: ltr\n\nv`);
+      expect(result.errors).toEqual([]);
+      expect(result.warnings).toEqual([
+        { line: 3, message: expect.stringContaining('right-to-left') as string },
+      ]);
+    },
+  );
+
+  it.each([['lang: en\ndir: ltr'], ['lang: he\ndir: rtl'], ['dir: ltr']])(
+    'does not warn for %j',
+    (lines) => {
+      expect(parseVerseText(`contentId: a/b\n${lines}\n\nv`).warnings).toEqual([]);
+    },
+  );
+});
+
+describe('body lines (AC1, AC4)', () => {
+  it('makes a plain line a verse with text only', () => {
+    expect(blocks('אשא עיני אל ההרים')).toEqual([{ type: 'verse', text: 'אשא עיני אל ההרים' }]);
+  });
+
+  it('makes headings and instructions', () => {
+    expect(blocks('# שיר למעלות\n> קוראים בקול:')).toEqual([
+      { type: 'heading', text: 'שיר למעלות' },
+      { type: 'instruction', text: 'קוראים בקול:' },
+    ]);
+  });
+
+  it('splits a two-part line without writing the separator', () => {
+    expect(blocks('אשא עיני אל ההרים | מאין יבא עזרי')).toEqual([
+      { type: 'verse', parts: ['אשא עיני אל ההרים', 'מאין יבא עזרי'] },
+    ]);
+  });
+
+  it('keeps "|" without spaces as text and never splits headings or instructions', () => {
+    expect(blocks('a|b\n# a | b\n> a | b')).toEqual([
+      { type: 'verse', text: 'a|b' },
+      { type: 'heading', text: 'a | b' },
+      { type: 'instruction', text: 'a | b' },
+    ]);
+  });
+
+  it('ignores blank lines and trims spaces and tabs around values', () => {
+    expect(blocks('\n  \t\n\t # כותרת \t\n   פסוק   |   שני  \n')).toEqual([
+      { type: 'heading', text: 'כותרת' },
+      { type: 'verse', parts: ['פסוק', 'שני'] },
+    ]);
+  });
+
+  it('makes pages at "---" and maps pages and blocks to lines', () => {
+    const result = body('a\nb\n---\nc\n');
+    expect(result.errors).toEqual([]);
+    expect(result.document.pages).toEqual([
+      {
+        blocks: [
+          { type: 'verse', text: 'a' },
+          { type: 'verse', text: 'b' },
+        ],
+      },
+      { blocks: [{ type: 'verse', text: 'c' }] },
+    ]);
+    expect([...result.sourceMap]).toEqual([
+      ['Page 1, block 1', 5],
+      ['Page 1, block 2', 6],
+      ['Page 1', 5],
+      ['Page 2, block 1', 8],
+      ['Page 2', 7],
+    ]);
+  });
+});
+
+describe('modifiers (AC1)', () => {
+  it('sets when, label and verse options in any order, in the fixed key order', () => {
+    const lines = [
+      '@evening [ו] !no-justify ה׳ ישמרך | ישמר את נפשך',
+      '!quotes !first-word [ז] @evening ה׳ ישמרך | ישמר את נפשך',
+    ];
+    const [a, b] = blocks(lines.join('\n'));
+    expect(a).toEqual({
+      type: 'verse',
+      label: 'ו',
+      parts: ['ה׳ ישמרך', 'ישמר את נפשך'],
+      when: 'evening',
+      justify: false,
+    });
+    expect(Object.keys(b!)).toEqual([
+      'type',
+      'label',
+      'parts',
+      'when',
+      'firstWordEmphasis',
+      'quoteMarks',
+    ]);
+  });
+
+  it('takes @flag on headings, instructions and verses', () => {
+    expect(blocks('@morning # בוקר\n@morning > ממשיכים\n@morning פסוק')).toEqual([
+      { type: 'heading', text: 'בוקר', when: 'morning' },
+      { type: 'instruction', text: 'ממשיכים', when: 'morning' },
+      { type: 'verse', text: 'פסוק', when: 'morning' },
+    ]);
+  });
+
+  it('reads a label up to the first "]" and trims it', () => {
+    expect(blocks('[ 12a ] text ] more')).toEqual([
+      { type: 'verse', label: '12a', text: 'text ] more' },
+    ]);
+  });
+
+  it('applies page options to the page and keeps the levels apart', () => {
+    const result = body('!justify !no-quotes\na\n---\n!first-word\n!no-justify b\n');
+    expect(result.errors).toEqual([]);
+    expect(result.document.pages).toEqual([
+      { quoteMarks: false, justify: true, blocks: [{ type: 'verse', text: 'a' }] },
+      { firstWordEmphasis: true, blocks: [{ type: 'verse', text: 'b', justify: false }] },
+    ]);
+    expect(Object.keys(result.document.pages[0]!)).toEqual(['quoteMarks', 'justify', 'blocks']);
+  });
+});
+
+describe('escape (AC1, AC5)', () => {
+  it.each([
+    ['\\# not a heading', { type: 'verse', text: '# not a heading' }],
+    ['\\> not an instruction', { type: 'verse', text: '> not an instruction' }],
+    ['\\--- dashes', { type: 'verse', text: '--- dashes' }],
+    ['\\@home', { type: 'verse', text: '@home' }],
+    ['\\[1] in brackets', { type: 'verse', text: '[1] in brackets' }],
+    ['\\!bang', { type: 'verse', text: '!bang' }],
+    ['\\\\ backslash', { type: 'verse', text: '\\ backslash' }],
+    ['[1] \\# hash', { type: 'verse', label: '1', text: '# hash' }],
+    ['\\a | b', { type: 'verse', parts: ['a', 'b'] }],
+  ])('%s', (line, expected) => {
+    expect(blocks(line)).toEqual([expected]);
+  });
+
+  it('keeps markup, entities, quotes and backslashes inside text verbatim', () => {
+    const text = 'a <b>b</b> &amp; *c* _d_ "e" \'f\' \\n g\th `i` {j}';
+    expect(blocks(text)).toEqual([{ type: 'verse', text }]);
+  });
+});
+
+describe('errors (AC6)', () => {
+  it.each([
+    [
+      'page options after a block',
+      'a\n!justify',
+      6,
+      "page options must come before the page's first block",
+    ],
+    ['an empty first page', '---\na', 5, 'page break after a page with no'],
+    ['an empty page', 'a\n---\n---\nb', 7, 'page break after a page with no'],
+    ['a trailing page break', 'a\n---\n', 6, 'page break at the end'],
+    ['a duplicated trailing page break', 'a\n---\n---\n', 7, 'page break after a page with no'],
+    ['page options with no blocks', '!justify\n', 5, 'page options with no blocks'],
+    ['an unclosed label', '[א text', 5, 'never closed'],
+    ['an empty label', '[ ] text', 5, 'empty label'],
+    ['a label with no space after it', '[א]text', 5, 'followed by a space'],
+    ['two labels', '[א] [ב] text', 5, 'at most one label'],
+    ['two flags', '@a @b text', 5, 'at most one "@flag"'],
+    ['an empty flag name', '@ text', 5, 'flag name must follow'],
+    ['a modifier with no text', '@morning', 5, 'no text after it'],
+    ['a label with no text', '[א]', 5, 'no text after it'],
+    ['an unknown verse option', '!bold text', 5, 'unknown option "!bold"'],
+    ['a repeated verse option', '!quotes !no-quotes text', 5, 'repeats an option'],
+    ['a label on a heading', '[א] # heading', 5, 'allowed on verses only'],
+    ['an option on an instruction', '!quotes > do this', 5, 'allowed on verses only'],
+    ['a heading with no text', '#', 5, 'heading with no text'],
+    ['"#" without a space', '#heading', 5, 'must be followed by a space'],
+    ['">" without a space', '>do', 5, 'must be followed by a space'],
+    ['a page break with text', '--- more', 5, 'exactly "---"'],
+    ['an escape with no text', '\\', 5, 'no text after the markers'],
+    ['two separators', 'a | b | c', 5, 'exactly one " | "'],
+    ['a missing second half', 'a |', 5, 'both sides'],
+    ['a missing first half', '| b', 5, 'both sides'],
+    ['a lone separator', '|', 5, 'both sides'],
+    ['a separator in the middle of nothing', 'a | |', 5, 'both sides'],
+  ])('reports %s on its line', (_name, text, line, message) => {
+    const result = body(text);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]!.line).toBe(line);
+    expect(result.errors[0]!.message).toContain(message);
+  });
+
+  it('reports every syntax error, not only the first', () => {
+    const result = body('[א\n!bold x\nok\n#bad\n');
+    expect(result.errors.map((e) => e.line)).toEqual([5, 6, 8]);
+  });
+
+  it('reports a body with no blocks', () => {
+    expect(body('\n\n').errors).toEqual([
+      { line: 7, message: expect.stringContaining('no verses') as string },
+    ]);
+  });
+});
+
+describe('prototype keys are plain data (security C6)', () => {
+  it.each([
+    ['contentId: a/b\nflag: __proto__ = x\n\nv'],
+    ['contentId: a/b\n\n@__proto__ text'],
+    ['contentId: a/b\n\n@constructor text'],
+  ])('%j builds a normal document', (text) => {
+    const result = parseVerseText(text);
+    expect(result.errors).toEqual([]);
+    expect(Object.getPrototypeOf(result.document)).toBe(Object.prototype);
+    expect(Object.keys(result.document)).toEqual(
+      expect.arrayContaining(['schemaVersion', 'contentId', 'pages']),
+    );
+    expect(({} as Record<string, unknown>)['x']).toBeUndefined();
+  });
+
+  it.each([['__proto__'], ['constructor'], ['toString']])(
+    'a header key %s is an unknown key',
+    (key) => {
+      const result = parseVerseText(`contentId: a/b\n${key}: x\n\nv`);
+      expect(result.errors).toEqual([
+        { line: 2, message: expect.stringContaining('unknown header key') as string },
+      ]);
+      expect(Object.keys(result.document)).toEqual(['schemaVersion', 'contentId', 'pages']);
+    },
+  );
+
+  it.each([['!__proto__'], ['!constructor']])('an option %s is an unknown option', (token) => {
+    expect(body(`${token} text`).errors).toEqual([
+      { line: 5, message: expect.stringContaining('unknown option') as string },
+    ]);
+  });
+});
+
+describe('control characters (Gate 2, security L4)', () => {
+  it.each([[0x00], [0x07], [0x0b], [0x1b], [0x1f], [0x7f], [0x85], [0x9f]])(
+    'warns about U+%s and keeps it',
+    (code) => {
+      const text = `a${char(code)}b`;
+      const result = body(`${text}\n# h${char(code)}\n> i${char(code)}\nx | y${char(code)}`);
+      expect(result.errors).toEqual([]);
+      expect(result.document.pages[0]!.blocks[0]).toEqual({ type: 'verse', text });
+      expect(result.warnings.map((w) => w.line)).toEqual([5, 6, 7, 8]);
+      expect(result.warnings[0]!.message).toContain(
+        `U+${code.toString(16).toUpperCase().padStart(4, '0')}`,
+      );
+    },
+  );
+
+  it('does not warn about tabs or ordinary text', () => {
+    expect(body('a\tb\nשלום, עולם!').warnings).toEqual([]);
+  });
+});
+
+describe('repeat count (#124, ADR 0032)', () => {
+  it('sets repeat on a verse, in the fixed key order', () => {
+    const [verse] = blocks('!quotes x3 @evening [א] הודו לה׳ כי טוב | כי לעולם חסדו');
+    expect(verse).toEqual({
+      type: 'verse',
+      label: 'א',
+      parts: ['הודו לה׳ כי טוב', 'כי לעולם חסדו'],
+      when: 'evening',
+      repeat: 3,
+      quoteMarks: true,
+    });
+    expect(Object.keys(verse!)).toEqual(['type', 'label', 'parts', 'when', 'repeat', 'quoteMarks']);
+  });
+
+  it('passes any count through for the reader to judge', () => {
+    expect(blocks('x1 a\nx1000 b\nx123456789 c').map((b) => b.repeat)).toEqual([
+      1, 1000, 123456789,
+    ]);
+  });
+
+  it.each([
+    ['xylophone', { type: 'verse', text: 'xylophone' }],
+    ['x', { type: 'verse', text: 'x' }],
+    ['x-ray', { type: 'verse', text: 'x-ray' }],
+    ['\\x2 is text', { type: 'verse', text: 'x2 is text' }],
+    ['[1] \\x2 is text', { type: 'verse', label: '1', text: 'x2 is text' }],
+    ['a x3 b', { type: 'verse', text: 'a x3 b' }],
+  ])('%s is plain text', (line, expected) => {
+    expect(blocks(line)).toEqual([expected]);
+  });
+
+  it.each([
+    ['a leading zero', 'x03 text', 'bad repeat count "x03"'],
+    ['zero', 'x0 text', 'bad repeat count "x0"'],
+    ['too many digits', 'x1234567890 text', 'bad repeat count "x1234567890"'],
+    ['letters after the digits', 'x2b text', 'bad repeat count "x2b"'],
+    ['two counts', 'x2 x3 text', 'at most one repeat count'],
+    ['no text', 'x3', 'no text after it'],
+    ['a count on a heading', 'x3 # heading', 'repeat count is allowed on verses only'],
+    ['a count on an instruction', 'x3 > do this', 'repeat count is allowed on verses only'],
+  ])('reports %s', (_name, line, message) => {
+    const result = body(line);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]!.line).toBe(5);
+    expect(result.errors[0]!.message).toContain(message);
+  });
+});

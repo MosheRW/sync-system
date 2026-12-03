@@ -1,0 +1,581 @@
+import { CONTENT_LIMITS_V2 } from '../../src/content/limits.js';
+import { pathLabel } from '../../src/content/parse.js';
+import { truncate } from '../../src/content/quote.js';
+import type { DisplayOption } from '../../src/content/schema-v2.js';
+
+// The verse text format (#125 architecture section 4): lines -> a schema v2
+// document object, a source map onto the reader's error paths, and the
+// syntax diagnostics. Pure: no I/O, no length or range checks (the reader's
+// `parseContentText` owns those, AC2). Linear scanning with `startsWith` and
+// `indexOf`; every lookup keyed by file text is a `Map` and every object is
+// built with fixed keys (security C6, C7).
+
+/** A problem or a warning. `line` is 1-based; `null` when no line applies. */
+export interface Diagnostic {
+  line: number | null;
+  message: string;
+}
+
+export interface AuthoredFlag {
+  id: string;
+  label: string;
+}
+
+export interface AuthoredBlock {
+  type: 'heading' | 'instruction' | 'verse';
+  label?: string;
+  text?: string;
+  parts?: [string, string];
+  when?: string;
+  repeat?: number;
+  firstWordEmphasis?: boolean;
+  quoteMarks?: boolean;
+  justify?: boolean;
+}
+
+export interface AuthoredPage {
+  firstWordEmphasis?: boolean;
+  quoteMarks?: boolean;
+  justify?: boolean;
+  blocks: AuthoredBlock[];
+}
+
+export interface AuthoredDocument {
+  schemaVersion: 2;
+  contentId?: string;
+  title?: string;
+  lang?: string;
+  dir?: string;
+  firstWordEmphasis?: boolean;
+  quoteMarks?: boolean;
+  justify?: boolean;
+  flags?: AuthoredFlag[];
+  pages: AuthoredPage[];
+}
+
+export interface SyntaxResult {
+  document: AuthoredDocument;
+  /** `pathLabel(...)` of a page, block or flag -> its input line. */
+  sourceMap: Map<string, number>;
+  /** At most `MAX_DIAGNOSTICS`, then one "and N more errors" entry. */
+  errors: Diagnostic[];
+  /** At most `MAX_DIAGNOSTICS`, then one "and N more warnings" entry. */
+  warnings: Diagnostic[];
+}
+
+/** Errors and warnings kept before "and N more" (security C7). */
+export const MAX_DIAGNOSTICS = 100;
+
+type Options = Map<DisplayOption, boolean>;
+
+/** Option tokens, the same at book, page and verse level. */
+const OPTION_TOKENS = new Map<string, readonly [DisplayOption, boolean]>([
+  ['!first-word', ['firstWordEmphasis', true]],
+  ['!no-first-word', ['firstWordEmphasis', false]],
+  ['!quotes', ['quoteMarks', true]],
+  ['!no-quotes', ['quoteMarks', false]],
+  ['!justify', ['justify', true]],
+  ['!no-justify', ['justify', false]],
+]);
+
+type HeaderKey = 'contentId' | 'title' | 'lang' | 'dir' | 'flag';
+
+const HEADER_KEYS = new Map<string, HeaderKey>([
+  ['contentId', 'contentId'],
+  ['title', 'title'],
+  ['lang', 'lang'],
+  ['dir', 'dir'],
+  ['flag', 'flag'],
+]);
+
+/**
+ * Pages and blocks per page kept beyond the reader's caps: one more than it
+ * allows, so its own `too-many` error still reports the file (AC7), while a
+ * huge input can't build a document too large to serialise (security C7).
+ */
+const KEEP_PAGES = CONTENT_LIMITS_V2.pages + 1;
+const KEEP_BLOCKS = CONTENT_LIMITS_V2.blocksPerPage + 1;
+
+/** Primary language subtags written right to left (warning only, Q6). */
+const RTL_LANGUAGES = new Set(['he', 'yi', 'ar', 'fa', 'ur']);
+
+/**
+ * A repeat count token (#124, ADR 0032): `x` and 1-9 digits, no leading
+ * zero. Anchored, bounded and unambiguous (security C7). The range is the
+ * reader's to check (AC2).
+ */
+const REPEAT_TOKEN = /^x[1-9][0-9]{0,8}$/;
+
+const SPACE = 0x20;
+const TAB = 0x09;
+
+function isBlank(code: number): boolean {
+  return code === SPACE || code === TAB;
+}
+
+/** `x` followed by a digit starts a repeat count. */
+function isRepeatStart(line: string, pos: number): boolean {
+  if (line.charAt(pos) !== 'x') return false;
+  const next = line.charCodeAt(pos + 1);
+  return next >= 0x30 && next <= 0x39;
+}
+
+/** Removes spaces and tabs at both ends; nothing else (AC5, AC8). */
+export function trimSpaces(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && isBlank(value.charCodeAt(start))) start++;
+  while (end > start && isBlank(value.charCodeAt(end - 1))) end--;
+  return value.slice(start, end);
+}
+
+function quoted(value: string): string {
+  return `"${truncate(value)}"`;
+}
+
+/**
+ * Splits on `\r\n`, `\r` or `\n` in one linear pass (C7). A leading BOM is
+ * dropped.
+ */
+export function splitLines(text: string): string[] {
+  const source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  return source.split(/\r\n|\r|\n/);
+}
+
+/** Code points U+0000-U+0008, U+000B-U+001F, U+007F-U+009F (security L4). */
+function firstControl(value: string): number | null {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code === TAB) continue;
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return code;
+  }
+  return null;
+}
+
+function hex(code: number): string {
+  return `U+${code.toString(16).toUpperCase().padStart(4, '0')}`;
+}
+
+type DisplayTarget = { firstWordEmphasis?: boolean; quoteMarks?: boolean; justify?: boolean };
+
+/** The document fields before `pages`, in the fixed output order. */
+type DocumentHead = Omit<AuthoredDocument, 'schemaVersion' | 'pages'>;
+
+/** Copies the options onto a target in the fixed key order. */
+function applyOptions(target: DisplayTarget, options: Options) {
+  const firstWord = options.get('firstWordEmphasis');
+  if (firstWord !== undefined) target.firstWordEmphasis = firstWord;
+  const quotes = options.get('quoteMarks');
+  if (quotes !== undefined) target.quoteMarks = quotes;
+  const justify = options.get('justify');
+  if (justify !== undefined) target.justify = justify;
+}
+
+/** Each token of a line, split on single spaces (empty tokens skipped). */
+function tokens(line: string): string[] {
+  return line.split(' ').filter((token) => token.length > 0);
+}
+
+/** True when every token of the line is an option token candidate (`!...`). */
+function isOptionLine(line: string): boolean {
+  return line.startsWith('!') && tokens(line).every((token) => token.startsWith('!'));
+}
+
+class Parser {
+  readonly errors: Diagnostic[] = [];
+  readonly warnings: Diagnostic[] = [];
+  readonly sourceMap = new Map<string, number>();
+  hasErrors = false;
+  droppedErrors = 0;
+  droppedWarnings = 0;
+
+  error(line: number | null, message: string) {
+    this.hasErrors = true;
+    if (this.errors.length < MAX_DIAGNOSTICS) this.errors.push({ line, message });
+    else this.droppedErrors++;
+  }
+
+  warn(line: number | null, message: string) {
+    if (this.warnings.length < MAX_DIAGNOSTICS) this.warnings.push({ line, message });
+    else this.droppedWarnings++;
+  }
+
+  /** Closes both lists with their "and N more" entries. */
+  closeLists() {
+    if (this.droppedErrors > 0) {
+      this.errors.push({ line: null, message: `and ${this.droppedErrors} more errors` });
+    }
+    if (this.droppedWarnings > 0) {
+      this.warnings.push({ line: null, message: `and ${this.droppedWarnings} more warnings` });
+    }
+  }
+
+  /** Adds option tokens to `options`; reports unknown and repeated ones. */
+  addOptions(line: number, list: readonly string[], options: Options) {
+    for (const token of list) {
+      const option = OPTION_TOKENS.get(token);
+      if (!option) {
+        this.error(line, `unknown option ${quoted(token)}`);
+        continue;
+      }
+      if (options.has(option[0])) {
+        this.error(line, `option ${quoted(token)} repeats an option already set here`);
+        continue;
+      }
+      options.set(option[0], option[1]);
+    }
+  }
+
+  parse(text: string): AuthoredDocument {
+    const lines = splitLines(text);
+    const head: DocumentHead = {};
+    const pages: AuthoredPage[] = [];
+    const bodyStart = this.header(lines, head);
+    if (bodyStart !== null) this.body(lines, bodyStart, pages);
+    // Built last, so the keys come out in the fixed order (AC3).
+    return { schemaVersion: 2, ...head, pages };
+  }
+
+  /** Header lines up to the first blank line. Returns the body's first index. */
+  header(lines: readonly string[], document: DocumentHead): number | null {
+    const values = new Map<HeaderKey, string>();
+    const valueLines = new Map<HeaderKey, number>();
+    const flags: AuthoredFlag[] = [];
+    const bookOptions: Options = new Map();
+    let index = 0;
+    for (; index < lines.length; index++) {
+      const lineNo = index + 1;
+      const line = trimSpaces(lines[index]!);
+      if (line === '') break;
+      if (isOptionLine(line)) {
+        this.addOptions(lineNo, tokens(line), bookOptions);
+        continue;
+      }
+      const colon = line.indexOf(':');
+      const rawKey = colon < 0 ? '' : trimSpaces(line.slice(0, colon));
+      if (rawKey === '' || rawKey.includes(' ')) {
+        this.error(
+          lineNo,
+          'expected a header line "key: value"; did you forget the blank line after the header?',
+        );
+        // The rest is probably body text: stop reading the header here.
+        return null;
+      }
+      const key = HEADER_KEYS.get(rawKey);
+      if (!key) {
+        this.error(
+          lineNo,
+          `unknown header key ${quoted(rawKey)} (use contentId, title, lang, dir or flag)`,
+        );
+        continue;
+      }
+      const value = trimSpaces(line.slice(colon + 1));
+      if (value === '') {
+        this.error(lineNo, `header ${quoted(rawKey)} has no value`);
+        continue;
+      }
+      if (key === 'flag') {
+        const separator = value.indexOf(' = ');
+        if (separator < 0) {
+          this.error(lineNo, 'a flag is written "flag: <id> = <label>"');
+          continue;
+        }
+        this.sourceMap.set(pathLabel(['flags', flags.length]), lineNo);
+        flags.push({
+          id: trimSpaces(value.slice(0, separator)),
+          label: trimSpaces(value.slice(separator + 3)),
+        });
+        continue;
+      }
+      if (values.has(key)) {
+        this.error(lineNo, `header ${quoted(rawKey)} is set twice`);
+        continue;
+      }
+      values.set(key, value);
+      valueLines.set(key, lineNo);
+    }
+
+    // Fixed key order (AC3), whatever the order of the header lines.
+    const contentId = values.get('contentId');
+    if (contentId !== undefined) document.contentId = contentId;
+    const title = values.get('title');
+    if (title !== undefined) document.title = title;
+    const lang = values.get('lang');
+    if (lang !== undefined) document.lang = lang;
+    const dir = values.get('dir');
+    if (dir !== undefined) document.dir = dir;
+    applyOptions(document, bookOptions);
+    if (flags.length > 0) document.flags = flags;
+
+    if (dir === 'ltr' && lang !== undefined) {
+      const primary = (lang.split('-')[0] ?? '').toLowerCase();
+      if (RTL_LANGUAGES.has(primary)) {
+        this.warn(
+          valueLines.get('dir') ?? null,
+          `"dir: ltr" with "lang: ${truncate(lang)}", a right-to-left language; check the direction`,
+        );
+      }
+    }
+
+    if (index >= lines.length) {
+      this.error(
+        lines.length,
+        'no verses: the body starts after the first blank line following the header',
+      );
+      return null;
+    }
+    return index + 1;
+  }
+
+  body(lines: readonly string[], start: number, pages: AuthoredPage[]) {
+    let page: AuthoredPage = { blocks: [] };
+    let pageOptions: Options = new Map();
+    let pageLine: number | null = null;
+    let breakLine: number | null = null;
+    // A break already reported as following an empty page is not reported
+    // again as a break at the end (`a`, `---`, `---` is one error).
+    let reportedBreak: number | null = null;
+    const finish = () => {
+      if (page.blocks.length === 0 || pages.length >= KEEP_PAGES) return;
+      const options: DisplayTarget = {};
+      applyOptions(options, pageOptions);
+      if (pageLine !== null) {
+        this.sourceMap.set(pathLabel(['pages', pages.length]), pageLine);
+      }
+      pages.push({ ...options, blocks: page.blocks });
+    };
+
+    for (let index = start; index < lines.length; index++) {
+      const lineNo = index + 1;
+      const line = trimSpaces(lines[index]!);
+      if (line === '') continue;
+      if (line === '---') {
+        if (page.blocks.length === 0) {
+          this.error(lineNo, 'page break after a page with no verses, headings or instructions');
+          reportedBreak = lineNo;
+        }
+        finish();
+        page = { blocks: [] };
+        pageOptions = new Map();
+        pageLine = lineNo;
+        breakLine = lineNo;
+        continue;
+      }
+      if (isOptionLine(line)) {
+        if (page.blocks.length > 0) {
+          this.error(lineNo, "page options must come before the page's first block");
+          continue;
+        }
+        pageLine ??= lineNo;
+        this.addOptions(lineNo, tokens(line), pageOptions);
+        continue;
+      }
+      const block = this.block(lineNo, line);
+      if (!block) continue;
+      pageLine ??= lineNo;
+      if (page.blocks.length >= KEEP_BLOCKS) continue;
+      this.sourceMap.set(pathLabel(['pages', pages.length, 'blocks', page.blocks.length]), lineNo);
+      page.blocks.push(block);
+    }
+
+    if (page.blocks.length === 0 && breakLine !== null && breakLine === pageLine) {
+      if (breakLine !== reportedBreak) {
+        this.error(breakLine, 'page break at the end: the last page has no blocks');
+      }
+    } else if (page.blocks.length === 0 && pageLine !== null) {
+      this.error(pageLine, 'page options with no blocks after them');
+    }
+    finish();
+    if (pages.length === 0 && !this.hasErrors) {
+      this.error(lines.length, 'no verses, headings or instructions after the header');
+    }
+  }
+
+  /** One block line: modifiers, then the kind marker, then the text. */
+  block(lineNo: number, line: string): AuthoredBlock | null {
+    let pos = 0;
+    let escaped = false;
+    let when: string | undefined;
+    let label: string | undefined;
+    let repeat: number | undefined;
+    const options: Options = new Map();
+    let modifiers = 0;
+
+    for (;;) {
+      const first = line.charAt(pos);
+      if (first === '\\') {
+        escaped = true;
+        pos++;
+        break;
+      }
+      if (first !== '@' && first !== '[' && first !== '!' && !isRepeatStart(line, pos)) break;
+
+      let end: number;
+      if (first === '[') {
+        const close = line.indexOf(']', pos + 1);
+        if (close < 0) {
+          this.error(lineNo, 'label "[" is never closed with "]"');
+          return null;
+        }
+        const value = trimSpaces(line.slice(pos + 1, close));
+        if (value === '') {
+          this.error(lineNo, 'empty label "[]"');
+          return null;
+        }
+        if (label !== undefined) {
+          this.error(lineNo, 'a line has at most one label');
+          return null;
+        }
+        label = value;
+        end = close + 1;
+        if (end < line.length && line.charCodeAt(end) !== SPACE) {
+          this.error(lineNo, 'a label "[...]" must be followed by a space');
+          return null;
+        }
+      } else {
+        const space = line.indexOf(' ', pos);
+        end = space < 0 ? line.length : space;
+        const token = line.slice(pos, end);
+        if (first === '@') {
+          if (token.length === 1) {
+            this.error(lineNo, 'a flag name must follow "@"');
+            return null;
+          }
+          if (when !== undefined) {
+            this.error(lineNo, 'a line has at most one "@flag"');
+            return null;
+          }
+          when = token.slice(1);
+        } else if (first === 'x') {
+          if (!REPEAT_TOKEN.test(token)) {
+            this.error(
+              lineNo,
+              `bad repeat count ${quoted(token)}: write "x" and a whole number, such as x3; put "\\" before it if it is text`,
+            );
+            return null;
+          }
+          if (repeat !== undefined) {
+            this.error(lineNo, 'a line has at most one repeat count');
+            return null;
+          }
+          repeat = Number(token.slice(1));
+        } else {
+          const before = options.size;
+          this.addOptions(lineNo, [token], options);
+          if (options.size === before) return null;
+        }
+      }
+      modifiers++;
+      if (end >= line.length) {
+        this.error(lineNo, 'a modifier with no text after it');
+        return null;
+      }
+      pos = end + 1;
+      while (pos < line.length && line.charCodeAt(pos) === SPACE) pos++;
+    }
+
+    const rest = line.slice(pos);
+    let type: AuthoredBlock['type'] = 'verse';
+    let body = rest;
+    if (!escaped) {
+      const marker = rest.charAt(0);
+      if (marker === '#' || marker === '>') {
+        if (rest.length > 1 && !isBlank(rest.charCodeAt(1))) {
+          this.error(
+            lineNo,
+            `"${marker}" must be followed by a space; write "\\${marker}" for a verse that starts with it`,
+          );
+          return null;
+        }
+        type = marker === '#' ? 'heading' : 'instruction';
+        body = rest.slice(1);
+      } else if (modifiers === 0 && rest.startsWith('---')) {
+        this.error(lineNo, 'a page break is exactly "---"; write "\\---" for verse text');
+        return null;
+      }
+    }
+    const text = trimSpaces(body);
+    if (text === '') {
+      this.error(lineNo, type === 'verse' ? 'no text after the markers' : `${type} with no text`);
+      return null;
+    }
+
+    if (type !== 'verse') {
+      if (label !== undefined) {
+        this.error(lineNo, `a label is allowed on verses only, not on a ${type}`);
+        return null;
+      }
+      if (options.size > 0) {
+        this.error(lineNo, `display options are allowed on verses only, not on a ${type}`);
+        return null;
+      }
+      if (repeat !== undefined) {
+        this.error(lineNo, `a repeat count is allowed on verses only, not on a ${type}`);
+        return null;
+      }
+      this.checkControls(lineNo, text);
+      const block: AuthoredBlock = { type, text };
+      if (when !== undefined) block.when = when;
+      return block;
+    }
+
+    const block: AuthoredBlock = { type: 'verse' };
+    if (label !== undefined) block.label = label;
+    const parts = this.parts(lineNo, text);
+    if (parts === null) return null;
+    if (parts === undefined) block.text = text;
+    else block.parts = parts;
+    if (when !== undefined) block.when = when;
+    if (repeat !== undefined) block.repeat = repeat;
+    applyOptions(block, options);
+    this.checkControls(lineNo, text);
+    return block;
+  }
+
+  /**
+   * `A | B` -> the two halves; `undefined` for a one-part verse; `null` after
+   * an error. The separator is never written (AC4).
+   */
+  parts(lineNo: number, text: string): [string, string] | undefined | null {
+    const separator = text.indexOf(' | ');
+    if (separator < 0) {
+      if (text === '|' || text.startsWith('| ') || text.endsWith(' |')) {
+        this.error(lineNo, 'a two-part line needs text on both sides of " | "');
+        return null;
+      }
+      return undefined;
+    }
+    if (text.indexOf(' | ', separator + 3) >= 0) {
+      this.error(lineNo, 'a two-part line has exactly one " | "');
+      return null;
+    }
+    const first = trimSpaces(text.slice(0, separator));
+    const second = trimSpaces(text.slice(separator + 3));
+    if (first === '' || second === '' || first === '|' || second === '|') {
+      this.error(lineNo, 'a two-part line needs text on both sides of " | "');
+      return null;
+    }
+    return [first, second];
+  }
+
+  /** Warns about control characters in text (Gate 2, security L4); never changes them. */
+  checkControls(lineNo: number, text: string) {
+    const code = firstControl(text);
+    if (code !== null) {
+      this.warn(lineNo, `text contains the control character ${hex(code)}; it is kept as written`);
+    }
+  }
+}
+
+/** Parses the verse text format. Never throws. */
+export function parseVerseText(text: string): SyntaxResult {
+  const parser = new Parser();
+  const document = parser.parse(text);
+  parser.closeLists();
+  return {
+    document,
+    sourceMap: parser.sourceMap,
+    errors: parser.errors,
+    warnings: parser.warnings,
+  };
+}

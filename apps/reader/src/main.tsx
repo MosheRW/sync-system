@@ -8,7 +8,7 @@ import { boot } from './app/boot.js';
 import { createContentLoader } from './content/loader.js';
 import { stripLaterTickets, takeQrTicket } from './group/deep-link.js';
 import { createPastedLinkSignal } from './group/pasted-link.js';
-import { safeSessionStorage } from './group/session-store.js';
+import { safeLocalStorage, safeSessionStorage } from './group/session-store.js';
 import './styles/tokens.css';
 import './styles/global.css';
 
@@ -50,6 +50,7 @@ if (container) {
         entries={entries}
         loader={loader}
         storage={safeSessionStorage()}
+        flagStorage={safeLocalStorage()}
         qrLanding={qrLanding}
         pastedLinks={pastedLinks}
       />

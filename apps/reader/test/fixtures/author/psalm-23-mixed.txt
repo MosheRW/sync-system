@@ -1,0 +1,11 @@
+contentId: samples/psalm-23-mixed
+title: מזמור כ"ג / Psalm 23
+lang: he
+dir: rtl
+
+# מזמור לדוד (Psalm 23)
+> קוראים שורה בעברית ושורה באנגלית (KJV):
+[א] מזמור לדוד: ה' רעי, לא אחסר. | The LORD is my shepherd; I shall not want.
+[ב] בנאות דשא ירביצני, על מי מנחות ינהלני. | He maketh me to lie down in green pastures: he leadeth me beside the still waters.
+[ג] נפשי ישובב | He restoreth my soul.
+[1] The LORD (ה') is my shepherd.

@@ -28,8 +28,15 @@ export interface PreviewMode {
   readonly end: () => void;
 }
 
-/** The leader's preview on the reading page (#25 architecture 7.3, AC40, AC41). */
-export function usePreviewMode(pageCount: number): PreviewMode {
+/**
+ * The leader's preview on the reading page (#25 architecture 7.3, AC40, AC41).
+ * `counts`: the leader's repeat counts, so a counted book's preview position
+ * (sent by "Bring group here") is v2 like every other leader send (#124).
+ */
+export function usePreviewMode(
+  pageCount: number,
+  counts: () => readonly number[] | null,
+): PreviewMode {
   const preview = usePreview();
   const client = useSyncClient();
   const connection = useConnection();
@@ -38,8 +45,14 @@ export function usePreviewMode(pageCount: number): PreviewMode {
   const viewIndex = preview.active ? decodePosition(preview.previewPosition, pageCount) : null;
   const { start: startPreview, move: movePreview, bringGroupHere, returnToGroup, end } = preview;
 
-  const start = useCallback((index: number) => startPreview(encodePosition(index)), [startPreview]);
-  const move = useCallback((index: number) => movePreview(encodePosition(index)), [movePreview]);
+  const start = useCallback(
+    (index: number) => startPreview(encodePosition(index, counts())),
+    [startPreview, counts],
+  );
+  const move = useCallback(
+    (index: number) => movePreview(encodePosition(index, counts())),
+    [movePreview, counts],
+  );
   const bring = useCallback(
     (isLeader: boolean): LeaderError | null => {
       // The core ends the preview before it sends: check what fails first.
