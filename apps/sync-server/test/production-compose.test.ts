@@ -847,3 +847,44 @@ describe.skipIf(sh === undefined)(
     });
   },
 );
+
+describe('production docs (#174 AC15, AC17, security M3, L7, L9, N1, N4)', () => {
+  const guide = read('docs/production.md');
+
+  it('is linked from the README and the operator guide, with the dev-compose warning', () => {
+    for (const [path, link] of [
+      ['README.md', '](docs/production.md)'],
+      ['docs/operator-guide.md', '](production.md)'],
+    ] as const) {
+      const text = read(path).replace(/\s+/g, ' ');
+      expect(text, path).toContain(link);
+      expect(text, path).toContain('must not be exposed to the internet');
+    }
+    expect(read('apps/reader/README.md')).toContain('](../../docs/production.md)');
+  });
+
+  it('covers the first run, the certificate tasks and the security notes', () => {
+    const text = guide.replace(/\s+/g, ' ');
+    for (const needle of [
+      'Single instance, not highly available',
+      'must not be exposed to the internet',
+      '$dc run --rm --service-ports certbot-bootstrap',
+      'NOT STARTED: no TLS certificate for',
+      'port is already allocated',
+      'ACME_STAGING=1',
+      'certbot.sh dry-run',
+      "Don't run a bare `certbot renew`",
+      'certbot delete --non-interactive --cert-name',
+      '$dc down -v',
+      'never set `COMPOSE_PROFILES=bootstrap`',
+      'maxConnections',
+      'docker buildx imagetools inspect',
+      'Protect both like the token secret',
+      'writable only by root',
+      "The reader's API key is public",
+      'smoke-check.sh',
+    ]) {
+      expect(text, needle).toContain(needle);
+    }
+  });
+});

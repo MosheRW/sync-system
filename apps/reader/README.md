@@ -80,6 +80,10 @@ These two are the only official names. Anything else, for example the same
 image name under the `mosherw` namespace on Docker Hub (only GHCR uses
 `mosherw`), is not this project.
 
+For the reader and the sync server on one domain behind nginx with Let's
+Encrypt (the reader connects to `wss://<domain>/ws`), use the production
+compose: see [`docs/production.md`](../../docs/production.md).
+
 **Release status:** the first image, `1.0.0` (git tag `reader-v1.0.0`), is
 published only after #27 and #28 are closed. Until then, build it locally
 with `docker compose up --build reader` (see [Run](#run)).

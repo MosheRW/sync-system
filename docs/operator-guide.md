@@ -13,6 +13,10 @@ payload for ephemeral groups and never reads it.
 
 ## Install with Docker Compose
 
+For the all-in-one stack (sync server, reading app, nginx and Let's Encrypt
+on one domain) use the production compose file: see
+[`docs/production.md`](production.md). This section runs the server alone.
+
 The server ships as one image, in two registries with the same tags:
 
 | Registry                  | Image                                            |
@@ -114,6 +118,11 @@ default).
   every message and its fix is in [`docs/startup-errors.md`](startup-errors.md).
 
 ## Run with the development compose files
+
+**The development compose files (`compose.yaml`, `compose.redis.yaml`,
+`compose.multi.yaml`) must not be exposed to the internet.** They use public
+development keys and secrets. For a public deployment use
+[`docs/production.md`](production.md).
 
 ```sh
 docker compose up --build sync-server
@@ -1279,7 +1288,8 @@ restart, and the recovery below is only needed when Redis lost its data.
   termination so clients connect with `wss://`. Without it the API key, join
   codes, QR tickets, tokens and reading positions travel in cleartext.
 - **Use a reverse proxy** for TLS and for **per-IP connection and request
-  limits**. The server caps global, pending and per-app connections, but it
+  limits**. The production compose ([`docs/production.md`](production.md))
+  is a reference nginx setup. The server caps global, pending and per-app connections, but it
   deliberately does not look at client IPs (behind a proxy they are the
   proxy's, and IPs stay out of the app and its logs).
 - **Logs** never contain client IPs, display names, API keys, positions,
