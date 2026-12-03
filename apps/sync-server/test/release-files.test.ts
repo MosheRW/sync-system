@@ -1751,10 +1751,11 @@ describe('Node image bump mode (#139, ADR 0029, security C7, C8)', () => {
 describe('release candidate 1.0.0 (AC48, AC49)', () => {
   const GROUP_DIRS = [...PUBLISHED_DIRS, 'apps/sync-server'] as const;
 
-  it.each(GROUP_DIRS)('%s is at 1.0.0 with a 1.0.0 changelog entry', (dir) => {
-    expect(manifest(dir).version).toBe('1.0.0');
+  it.each(GROUP_DIRS)('%s is at 1.1.0 and keeps its 1.0.0 changelog entry', (dir) => {
+    expect(manifest(dir).version).toBe('1.1.0');
     const changelog = read(join(dir, 'CHANGELOG.md'));
     expect(changelog).toMatch(new RegExp(`^# ${manifest(dir).name}$`, 'm'));
+    expect(changelog).toMatch(/^## 1\.1\.0$/m);
     expect(changelog).toMatch(/^## 1\.0\.0$/m);
   });
 
