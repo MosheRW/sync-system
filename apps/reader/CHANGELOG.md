@@ -24,6 +24,16 @@ reader release ([ADR 0023](../../docs/decisions/0023-reader-version-tag-and-imag
 - New sample `samples/verses-he` (public-domain Psalms in Hebrew and Psalm 23
   in the King James Version).
 - The group components' `Dialog` moved to `src/components/Dialog.tsx`.
+- Repeat counter (#124,
+  [ADR 0032](../../docs/decisions/0032-verse-repeat-counts-on-the-group-position.md)):
+  a verse with `repeat` (2-1000, schema version 2, at most 256 per file)
+  shows a `c/N` badge that counts each tap up to `N`, with a Reset. On your
+  own the count is in memory only. In a group the leader counts and every
+  member sees it live; the counts travel in a new group position version
+  `{ "v": 2, "pageIndex", "counts" }`, sent only for books with `repeat`
+  (other books still send exactly `{ "v": 1, "pageIndex" }`). Such books need
+  the sync app's `maxMessageBytes` to be at least 1400. New sample
+  `samples/repeat-he` (Psalm 136 in Hebrew).
 
 ## 1.0.0
 

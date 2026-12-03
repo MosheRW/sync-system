@@ -405,6 +405,7 @@ type Block =
       firstWordEmphasis?: boolean;
       quoteMarks?: boolean;
       justify?: boolean;
+      repeat?: number; // 2-1000: recited N times, a repeat counter (#124)
     }
   | { type: 'instruction'; text: string }; // 1-500
 ```
@@ -452,6 +453,15 @@ How the reader shows them:
 - **Instruction**: a smaller, muted line with a bar at its start side. Screen
   readers hear "Instruction:" (in the interface language) before it.
 - `dir: "auto"` on a two-part verse takes its direction from the first half.
+- **Repeat counter** (`repeat`, [ADR 0032](../../docs/decisions/0032-verse-repeat-counts-on-the-group-position.md)):
+  a verse recited N times gets a badge `c/N` beside it (`0/N` at first).
+  Tapping it, or Enter or Space on it, counts one; it stops at `N` (a check,
+  "done") and never wraps. **Reset** next to it sets it back to 0. On its own
+  the count lives only in memory: it survives page turns and is gone after a
+  reload. In a group only the leader counts and everyone sees the same count
+  (see [Repeat counters in a group](#repeat-counters-in-a-group)). The badge
+  is never part of the verse text or of a copy. Example:
+  `{ "type": "verse", "parts": ["הודו לה' כי טוב,", "כי לעולם חסדו."], "repeat": 3 }`.
 - **Flags and `when`**: a block with `when` is shown only while the reader has
   that flag turned on (a book with `flags` gets a **Sections** button in the
   header; flags start off). A hidden block takes no space. A page whose
@@ -472,13 +482,18 @@ Limits for version 2 (on top of the version 1 ones, which are unchanged):
 | Entries in `flags`           | 1-32    |
 | Flag `id` (and `when`)       | 1-32    |
 | Flag `label`                 | 1-100   |
+| Verse `repeat`               | 2-1000  |
+| Verses with `repeat`         | 0-256   |
 
 Validation is strict as in version 1, per block type: a field a type doesn't
 allow (a `label` on a paragraph, `parts` on an instruction) is an unknown
 field. Also refused: a verse with neither or both of `text` and `parts`,
 `parts` that is not a list of two texts, a half with only whitespace, an
 empty `flags` list, a repeated flag ID and a `when` that names no declared
-flag. The verse `label` and the flag `label` refuse bidi control characters
+flag. `repeat` must be a whole number from 2 to 1000 (`2.0` counts as 2;
+`2.5`, `"3"`, `1`, `1001` and `null` are refused), is allowed on verses only,
+and a file may have at most 256 verses with `repeat` (the 257th is refused as
+too many). Files without `repeat` keep their fingerprints. The verse `label` and the flag `label` refuse bidi control characters
 (U+061C, U+200E, U+200F, U+202A-U+202E, U+2066-U+2069), so two labels can't
 look alike or show in a misleading order; body text keeps them.
 
@@ -642,7 +657,8 @@ The samples in `content/samples/` are public domain (Psalms in Hebrew, the
 opening of _Pride and Prejudice_, Psalm 23 in the King James Version) or
 written for this project. `samples/verses-he` shows schema version 2: verse
 labels, two-part lines, instructions, the display options and two flags,
-`morning` and `evening`.
+`morning` and `evening`. `samples/repeat-he` (Psalm 136 in Hebrew) shows the
+repeat counter: the first verse is counted 3 times, the last 7.
 
 ## Groups
 
@@ -736,11 +752,58 @@ different version asks first.
 
 #### Group position format
 
-The leader sends, and members accept, exactly `{ "v": 1, "pageIndex": 3 }`:
-`v` is the payload version (`1`), `pageIndex` the zero-based page of the
-loaded book. Anything else (another version, an extra key, a page outside the
-book) is ignored: no move, no prompt. A change of the format bumps `v`. This
-is the readers' contract with each other; the sync server never reads it.
+The leader sends one of two versions; which one is chosen by the book
+([ADR 0032](../../docs/decisions/0032-verse-repeat-counts-on-the-group-position.md)):
+
+```
+v1  { "v": 1, "pageIndex": 3 }                       books without repeat
+v2  { "v": 2, "pageIndex": 3, "counts": [2, 0, 7] }  books with repeat
+```
+
+`pageIndex` is the zero-based page of the loaded book. `counts[k]` is the
+count of the k-th verse with `repeat` in the whole file, in document order
+(pages in order, blocks in order), including verses a flag hides. A book
+without `repeat` always sends exactly v1, byte for byte as before, so nothing
+changes for existing books or older readers. A book with `repeat` always
+sends v2. This reader accepts both.
+
+A received position is checked in two steps. First its shape: a plain object
+with exactly the keys of its version, `v` 1 or 2, a page inside the book, and
+for v2 a real array of 1 to 256 whole numbers from 0 to 1000. Anything else is
+ignored: no move, no prompt. Then the counts against the book: as many as the
+book's verses with `repeat`, and none above that verse's `N`. If they don't
+fit (a different version of the book) the page is still followed and the
+counts are ignored; the last good counts stay. A v1 position for a book with
+`repeat` moves the page and leaves the counts as they were. A change of the
+format bumps `v`. This is the readers' contract with each other; the sync
+server never reads it.
+
+The largest v2 position (page 4999, 256 counts of 1000) is 1315 bytes, so a
+book with `repeat` needs the app's `maxMessageBytes` to be **at least 1400**
+on the sync server (the default is 4096). Below that every position of such a
+book is refused: starting a group says the text's group data is too large for
+the group service, and a leader's counts stay "not sent yet".
+
+#### Repeat counters in a group
+
+- Only the leader counts; members and the vice-leader see the leader's count
+  as text, not a button, and it updates without a page turn. A late joiner or
+  a member who reconnects or reloads gets the current counts with the page; a
+  badge appears only once the counts are known.
+- Reset in a group asks first ("Reset the counter?"), because everyone's
+  count goes back to 0. On your own it resets at once.
+- A leader who is offline can keep counting. The badge shows a small ring and
+  its name says "Not sent yet" until the counts reach the sync client; when
+  the connection is back the latest counts are sent (the leader's counts
+  win). Counts that were never sent are lost on a reload, and dropped if the
+  lead passed to someone else meanwhile.
+- When the lead changes, the new leader continues from the group's counts.
+  Starting a group starts it with your own counts; leaving or the end of the
+  group keeps the last counts you saw.
+- While previewing, the leader's badges are read-only and nothing is sent;
+  Bring group here sends the page with the current counts.
+- Changes made by the leader are announced to members at most once a second
+  (a completion is never dropped), only for verses on the page they view.
 
 ### Leader views and lifecycle prompts
 
@@ -805,6 +868,15 @@ A leader whose connection drops for less than the app's
 takes a few seconds, so a deployment that needs a full 30-second phone lock to
 be safe sets `disconnectGraceSeconds` to 45.
 
+Repeat counts are not stored by the reader. The sync client keeps the
+leader's latest position in the tab's `sessionStorage` as recovery data for a
+sync server restart (as above); for a book with `repeat` that position
+includes the counts: whole numbers only, no names or text, only in the
+leader's tab, removed with the group (leave, end, expiry). This is the one
+place counts touch the device, accepted at Gate 2 of #124
+([ADR 0032](../../docs/decisions/0032-verse-repeat-counts-on-the-group-position.md)).
+On your own, counts are in memory only and a reload starts again from 0.
+
 The flags a reader turns on (schema version 2) are the one thing kept in
 `localStorage`
 ([ADR 0027](../../docs/decisions/0027-reader-flag-choices-in-local-storage.md)):
@@ -836,7 +908,10 @@ book, paging, the error screens and the QR view. A second
 stack (its own sync server on `e2e/fixtures/apps.lifecycle.json`: the dev key,
 a 5 s grace and `auto` handoff) checks the leader lifecycle: preview doesn't
 move a member and Bring group here does, a 12-second drop hands the lead to
-the vice-leader, and the original leader takes it back. CI runs it in the
+the vice-leader, and the original leader takes it back. `repeat.spec.ts`
+checks the repeat counter: the leader counts with Enter and Space, a member,
+a late joiner and a reloaded member see the count, and a confirmed reset
+reaches everyone. CI runs it in the
 `e2e` job.
 
 ## Development

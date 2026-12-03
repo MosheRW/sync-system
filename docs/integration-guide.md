@@ -88,8 +88,12 @@ The server never reads either; they are your app's contract with itself.
   a different version of the same book asks first
   ([Group metadata and comparison](../apps/reader/README.md#group-metadata-and-comparison)).
 - **Position** is what the leader moves. The reader's is
-  `{ "v": 1, "pageIndex": 3 }`
-  ([`position.ts`](../apps/reader/src/group/position.ts)).
+  `{ "v": 1, "pageIndex": 3 }`, or `{ "v": 2, "pageIndex": 3, "counts": [2, 0] }`
+  for a book with repeat counters, where the version is chosen by the book
+  ([`position.ts`](../apps/reader/src/group/position.ts),
+  [ADR 0032](decisions/0032-verse-repeat-counts-on-the-group-position.md)).
+  Shared state beyond the page can ride on the position this way, as long as
+  it stays small and every reader that can meet it understands it.
 - Treat both as **untrusted input** on receipt: check the exact shape (the
   reader's `parseLeaderMetadata` and `decodePosition` accept exactly their
   keys and ignore anything else), and render any text as text, never HTML.
