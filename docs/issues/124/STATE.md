@@ -1,22 +1,33 @@
 # State: #124 feat(reader): repeat counter for verses recited several times
 - Path: full
-- Phase: architecture
+- Phase: implementation
 - Branch: feat/124-repeat-counter
-- PR: #169 (draft, base feat/123-verse-display)
-- Plan approved by user: no
+- PR: #169 (ready for review, base feat/123-verse-display)
+- Plan approved by user: yes (Gate 2, 2026-12-03)
 - Security-sensitive: yes
 - Review rounds: 0
-- Last updated by: security
+- Last updated by: engineer
 ## Model log
 - pm groom: sonnet (default) → DONE
 - designer: sonnet (default; badge follows #123 patterns) → DONE
 - architect: opus (designer NEXT_MODEL + rule: sync-protocol state, security-sensitive) → DONE
 - security plan: opus (rule) → PASS
+- engineer implement: opus (rule/Implementer model) → DONE
+## Gate 2 decisions (user, 2026-12-03: all recommendations approved)
+- ADR 0032: A1 (dense counts array by counted-verse ordinal) and B1 (version chosen by the book: books without `repeat` send byte-identical v1, books with `repeat` always send v2, new readers accept both). ADR 0032 Accepted; row in docs/conventions.md; next free ADR 0033.
+- A3: "pending" = not yet handed to a connected sync client (no packages/client change).
+- A4: documented exception to Gate 1 Q6: counts are in the sync client's per-tab sessionStorage recovery data (leader's tab only); the reader stores nothing (ADR 0032, README "Reloads, phone locks and storage", security C15).
+- Design defaults D1-D5 and architecture defaults A1, A2, A5 accepted as written.
+- Security controls C1-C15 mandatory; advisories fixed: M1 (bounded sends, test with an always-failing updatePosition; the hook returns ActionResult, it never throws), L1 (-0 normalised), L4 (key stride from the block limits, with a test), L5 (README 1400-byte minimum; create shows a payload-size error).
 ## Open questions
-- None open. Gate 1: approved by the user 2026-12-03, all recommendations (Q1 to Q9 resolved; field is the optional verse attribute `repeat`, integer 2 to 1000, schema v2).
-- Designer defaults for the user to veto at Gate 2 (design.md section 12): reset asks for confirmation only in a group; solo count starts at 0 each load.
-- Gate 2: ADR 0032 (B1 book-keyed position v2 vs B2 value-keyed); defaults D1-D5 (design) and A1-A5 (architecture.md section 2), incl. A3 pending = not yet handed to a connected client, A4 counts in the sync client's per-tab recovery data.
-- Security plan review (docs/issues/124/security.md): PASS, medium 1, low 5. Gate 2 user decisions: ADR 0032 B1 vs B2 (security recommends B1, L3); accept A4 counts in the sync client's per-tab recovery data as a documented Q6 exception (L2).
+- None.
 ## Deviations from plan
 - Stacked on #123 (PR #130, branch feat/123-verse-display); merge bottom-up (#123, #124, #125). Branch cut from origin/feat/123-verse-display, not main.
 - Merged origin/feat/123-verse-display into this branch (merge commit) on 2026-12-03 before design.
+- `RepeatView.countFor` also returns the verse's order on the page (`verseNumber`), and `onReset` gets the badge element, so names and focus return need no extra lookups.
+- The verse row CSS (`.verseRow`) lives in `Verses.module.css`, not `RepeatCounter.module.css`, so the verse-run spacing selectors can see it.
+- Page keys: `use-page-navigation.ts` skips elements inside `[data-own-keys]` (the counter cluster), since a focused button was not excluded before; tested in `reading-screen.test.tsx`.
+- `ConfirmDialog` gained an optional `returnFocus` passthrough (focus back to the badge after a confirmed reset; on Cancel it goes back to Reset, the opener).
+- L5: `errors.ts` maps `MESSAGE_TOO_LARGE` to a new message `errTooLarge` (en, he) instead of the generic create failure.
+- Group, preview and create tests are in the new `group-repeat.test.tsx` (not added to `preview.test.tsx` / `verse-block.test.tsx`); a C9 grep test was added to `boundaries.node.test.ts`; `test/helpers/repeat.ts` holds the counted test book.
+- The e2e trusted-types tour lists the new sample; `library-plugin.node.test.ts` lists it too.

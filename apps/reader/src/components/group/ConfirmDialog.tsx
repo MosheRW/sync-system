@@ -23,6 +23,8 @@ export interface ConfirmDialogProps {
   confirmInactive?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  /** Where focus goes after closing when the opener is gone (the Dialog's `returnFocus`). */
+  returnFocus?: () => HTMLElement | null;
 }
 
 /**
@@ -42,6 +44,7 @@ export function ConfirmDialog({
   confirmInactive = false,
   onConfirm,
   onCancel,
+  returnFocus,
 }: ConfirmDialogProps) {
   const { t } = useI18n();
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -51,6 +54,7 @@ export function ConfirmDialog({
       title={title}
       onCancel={onCancel}
       initialFocus={cancelRef}
+      {...(returnFocus !== undefined ? { returnFocus } : {})}
       footer={
         <>
           <Button ref={cancelRef} variant="secondary" inactive={pending} onClick={onCancel}>

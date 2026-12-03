@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Block, ContentDocument, Page } from '../content/schema.js';
+import type { RepeatView } from '../repeat/view.js';
 import { blockDir } from '../direction/effective.js';
 import { InstructionBlock } from './InstructionBlock.js';
 import styles from './ReadingScreen.module.css';
@@ -16,6 +17,9 @@ export interface ContentBlockProps {
   block: Block;
   /** The block's index in the page in the file (`data-block-index`, scroll anchoring). */
   index?: number;
+  /** The page's index in the file and the repeat counters (#124). */
+  pageIndex?: number;
+  repeat?: RepeatView | undefined;
 }
 
 /**
@@ -25,11 +29,22 @@ export interface ContentBlockProps {
  * child, never HTML (AC4). Verses and instructions (schema v2, #123) have
  * their own components; paragraphs and headings are unchanged.
  */
-export function ContentBlock({ doc, page, block, index }: ContentBlockProps) {
+export function ContentBlock({ doc, page, block, index, pageIndex, repeat }: ContentBlockProps) {
   const dir = blockDir(doc, page, block);
   const lang = block.lang ?? page.lang;
   if (block.type === 'verse') {
-    return <VerseBlock doc={doc} page={page} block={block} dir={dir} lang={lang} index={index} />;
+    return (
+      <VerseBlock
+        doc={doc}
+        page={page}
+        block={block}
+        dir={dir}
+        lang={lang}
+        index={index}
+        pageIndex={pageIndex}
+        repeat={repeat}
+      />
+    );
   }
   if (block.type === 'instruction') {
     return <InstructionBlock block={block} dir={dir} lang={lang} index={index} />;
@@ -79,12 +94,17 @@ export function PageView({
   page,
   on = NONE,
   allHidden = null,
+  pageIndex,
+  repeat,
 }: {
   doc: ContentDocument;
   page: Page;
   on?: ReadonlySet<string>;
   /** Shown instead when every block of the page is hidden (design 6.3). */
   allHidden?: ReactNode;
+  /** The page's index in the file, for the repeat counters (#124). */
+  pageIndex?: number;
+  repeat?: RepeatView | undefined;
 }) {
   const shown = visibleBlocks(page, on);
   return (
@@ -92,7 +112,15 @@ export function PageView({
       {shown.length === 0
         ? allHidden
         : shown.map(({ block, index }) => (
-            <ContentBlock key={index} doc={doc} page={page} block={block} index={index} />
+            <ContentBlock
+              key={index}
+              doc={doc}
+              page={page}
+              block={block}
+              index={index}
+              {...(pageIndex !== undefined ? { pageIndex } : {})}
+              repeat={repeat}
+            />
           ))}
     </div>
   );

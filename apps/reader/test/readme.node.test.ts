@@ -127,6 +127,8 @@ describe('README documents schema version 2 (#123 AC5, AC23, security C12)', () 
     ['Entries in `flags`', `1-${L.flags}`],
     ['Flag `id` (and `when`)', `1-${L.flagIdLength}`],
     ['Flag `label`', `1-${L.flagLabelLength}`],
+    ['Verse `repeat`', `${L.repeatMin}-${L.repeatMax}`],
+    ['Verses with `repeat`', `0-${L.countedVerses}`],
   ])('lists the limit %s as %s', (name, value) => {
     expect(section).toMatch(new RegExp(`\\| ${escape(name)} \\| ${value} \\|`));
   });
@@ -149,6 +151,28 @@ describe('README documents schema version 2 (#123 AC5, AC23, security C12)', () 
     expect(storage).toContain(`\`${flagKey('<contentId>')}\``);
     expect(storage).toContain('**outlives the tab**');
     expect(storage).toContain('**Hide all**');
+  });
+});
+
+describe('README documents repeat counts (#124 AC21, security C13, C15)', () => {
+  const position = readme
+    .slice(readme.indexOf('#### Group position format'), readme.indexOf('### Leader views'))
+    .replace(/\s+/g, ' ');
+
+  it('documents both position versions and the size minimum', () => {
+    expect(position).toContain('v1 { "v": 1, "pageIndex": 3 }');
+    expect(position).toContain('v2 { "v": 2, "pageIndex": 3, "counts": [2, 0, 7] }');
+    expect(position).toContain('1315 bytes');
+    expect(position).toContain('**at least 1400**');
+    expect(position).toContain('#### Repeat counters in a group');
+  });
+
+  it('documents what the sync client keeps per tab', () => {
+    const storage = readme
+      .slice(readme.indexOf('### Reloads, phone locks and storage'))
+      .replace(/\s+/g, ' ');
+    expect(storage).toContain('Repeat counts are not stored by the reader.');
+    expect(storage).toContain("only in the leader's tab, removed with the group");
   });
 });
 

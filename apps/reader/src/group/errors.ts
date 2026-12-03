@@ -82,6 +82,9 @@ export function errorView(error: SyncClientError): ErrorView | null {
     case 'CODES_EXHAUSTED':
     case 'APP_GROUP_LIMIT':
       return { key: 'errBusy', focus: 'message' };
+    case 'MESSAGE_TOO_LARGE':
+      // A counted book's position is over this server's size limit (#124 L5).
+      return { key: 'errTooLarge', focus: 'message' };
     case 'INVALID_API_KEY':
     case 'HANDSHAKE_REJECTED':
       return { key: 'errSetup', focus: 'message' };
