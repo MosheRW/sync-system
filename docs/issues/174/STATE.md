@@ -1,6 +1,6 @@
 # State: #174 feat: production compose with nginx and Let's Encrypt for server and reader
 - Path: full
-- Phase: grooming
+- Phase: grooming (Gate 1 confirmed)
 - Branch: feat/174-production-compose
 - PR: none
 - Plan approved by user: no
@@ -9,11 +9,9 @@
 - Last updated by: pm
 ## Model log
 - pm grooming: sonnet (default) → DONE
+- pm spec update: sonnet (default) → DONE
 ## Open questions
-- Per-IP rate-limit values at nginx
-- Is /health or /ready public for uptime monitors
-- Reader READER_SYNC_URL runtime vs build time; verify against published image
-- Initial pinned image tags (confirm in GHCR)
-- IPv6 listen by default
+- Resolved at Gate 1: IPv4 only; conservative env-overridable rate limits; /health and /ready private
+- For architect to verify: READER_SYNC_URL runtime vs build time; existing GHCR tags to pin
 ## Deviations from plan
 - none

@@ -33,7 +33,7 @@ The repo ships only dev compose files (`compose.yaml`: loopback ports, public de
 - [ ] Reader is configured with `READER_SYNC_URL=wss://<domain>/ws` and its API key from the operator's secrets; it is documented that the key is public in a browser app (limits come from the apps file).
 - [ ] Hardening follows the dev nginx pattern where applicable: images pinned (nginx by digest), `read_only`, `cap_drop: ALL`, `no-new-privileges`, healthchecks, restart policy, memory limits; nginx sends HSTS and standard security headers and disables `server_tokens`.
 - [ ] Per-IP connection/request rate limiting is applied at nginx for `/ws` (and the reader), per the operator guide's "Deployment security" guidance.
-- [ ] Docs (operator guide section and/or linked doc) cover: prerequisites (DNS A/AAAA record, ports 80/443 open), configuration variables, first-run, upgrade (bump pinned tags), renewal check, logs, backup note (in-memory: restart drops groups), and a warning that this is single instance, not HA.
+- [ ] Docs (operator guide section and/or linked doc) cover: prerequisites (DNS A record, ports 80/443 open), configuration variables, first-run, upgrade (bump pinned tags), renewal check, logs, backup note (in-memory: restart drops groups), and a warning that this is single instance, not HA.
 - [ ] `docker compose config` validates for the new file with example env values, and a smoke check (script or documented steps) verifies HTTPS redirect, reader response and a WebSocket handshake through nginx. CI/repo checks still pass.
 - [ ] README/operator guide cross-link the production compose and state that the dev compose files must not be exposed to the internet.
 
@@ -45,9 +45,12 @@ The repo ships only dev compose files (`compose.yaml`: loopback ports, public de
 - A WAF, CDN, or DDoS protection beyond nginx per-IP limits.
 - Changes to the server or reader application code (unless the architect finds a blocker, which returns to Gate 2).
 
+## Decided at Gate 1
+5. **IPv4 only:** nginx listens on IPv4 only (no `listen [::]`); docs prerequisites mention an A record only. (User decision.)
+6. **Rate limits:** per-IP limits use conservative defaults chosen by the architect, overridable via env variables. (Recommended default; user did not object.)
+7. **Health endpoints private:** `/health` and `/ready` are not exposed through nginx. (Recommended default; user did not object.)
+
 ## Open questions
-1. Per-IP rate-limit values at nginx (connections per IP to `/ws`, new connections per second, reader request rate)? Proposal: the architect picks conservative defaults, overridable via env.
-2. Should `/health` (or `/ready`) be reachable publicly for external uptime monitors, or only from inside the host/network? Default in these criteria: not public.
-3. Does the reader need a path prefix or the `/ws` same-origin address to be configured at runtime (`READER_SYNC_URL`) or at image build time? The architect must verify against the published reader image.
-4. Which pinned versions to start with (latest released 1.1.0 server; reader-v1.0.0)? Architect to confirm the tags that exist in GHCR.
-5. Should IPv6 (AAAA) be listened on by default?
+None for the user. For the architect to verify (not user questions):
+- Whether `READER_SYNC_URL` is runtime-configurable in the published reader image or fixed at build time.
+- Which pinned GHCR tags exist (latest released server 1.1.0; reader-v1.0.0).
