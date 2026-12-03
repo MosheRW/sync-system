@@ -332,12 +332,15 @@ describe('content schema v2: malformed files (AC3, architecture section 5)', () 
     },
   );
 
-  it.each(['\u2066', '\u2067', '\u2068', '\u2069'])(
-    'refuses the isolate control %s in labels (L4)',
-    (char) => {
+  it.each(['2066', '2067', '2068', '2069'])(
+    'refuses the isolate control U+%s in a verse label and a flag label (L4)',
+    (hex) => {
+      const char = String.fromCodePoint(Number.parseInt(hex, 16));
       expect(errorOf(withDoc((d) => (block(d, 0, 2)['label'] = char)))).toMatchObject({
         code: 'invalid-text',
       });
+      const inFlag = withDoc((d) => (d.flags![1]!['label'] = `${char}\u05e2\u05e8\u05d1`));
+      expect(errorOf(inFlag)).toMatchObject({ code: 'invalid-text', path: 'flag 2' });
     },
   );
 
