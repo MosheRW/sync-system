@@ -68,6 +68,10 @@ const client = new SyncClient({ url, apiKey, appVersion: '1.0.0', WebSocket: Sma
 
 Any constructor that fits the WHATWG subset in `WebSocketLike` works.
 
+Use `ws` 8.23.0 or later. Older versions let a server that floods pings
+exhaust the client's memory with queued pongs
+([GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)).
+
 If no `WebSocket` exists and none is injected, the constructor still works and
 `connect()` rejects with `NO_WEBSOCKET` (never a `ReferenceError`).
 
