@@ -51,7 +51,8 @@ function parseTimer(raw: unknown): { data: TimerData | undefined } | undefined {
   }
   if (typeof value !== 'object' || value === null) return undefined;
   const { at, data } = value as { at?: unknown; data?: unknown };
-  if (typeof at !== 'number' || !Number.isSafeInteger(at)) return undefined;
+  // Same range RELEASE_CLAIM accepts (0 <= at < 2^53) (#164).
+  if (typeof at !== 'number' || !Number.isSafeInteger(at) || at < 0) return undefined;
   if (data === undefined) return { data: undefined };
   const { term, at: dataAt } = data as { term?: unknown; at?: unknown };
   if (
@@ -73,7 +74,8 @@ function parseTimer(raw: unknown): { data: TimerData | undefined } | undefined {
  * due time and at least every TIMER_POLL_MS; it claims due timers with a
  * lease (Lua) and fires them; the handler's commit removes the timer unless
  * it was armed again. A timer whose handler failed runs again after the
- * lease. Each poll also drops members of groups that are gone (F13).
+ * lease (also when it threw: a throwing handler does not stop the rest of
+ * the batch). Each poll also drops members of groups that are gone (F13).
  *
  * A claim whose reply was lost (a command timeout: the connection is
  * dropped, so the reply is never delivered and nothing of it was fired) is
@@ -351,7 +353,16 @@ export class RedisTimerBackend implements TimerBackend {
       }
       const { namespace, groupId, kind } = parsed;
       this.ctx.logger.debug({ event: 'timer_claimed', kind }, 'timer claimed');
-      this.fire?.(namespace, groupId, kind, timer.data, () => this.consume(parsed, leaseEnd));
+      try {
+        this.fire?.(namespace, groupId, kind, timer.data, () => this.consume(parsed, leaseEnd));
+      } catch (err) {
+        // A handler bug: the rest of the batch still fires (#164); this
+        // timer stays leased and runs again after its lease (ADR 0013).
+        this.ctx.logger.error(
+          { event: 'timer_fire_failed', kind, err: safeErr(err) },
+          'timer handler failed',
+        );
+      }
     }
     return { claimed: (items.length - 1) / 2, freed };
   }

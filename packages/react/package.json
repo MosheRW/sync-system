@@ -1,6 +1,6 @@
 {
   "name": "@mosherw/sync-system-react",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "React and Next.js bindings for @mosherw/sync-system-client: provider, hooks and render-prop helpers, safe during server rendering.",
   "license": "GPL-3.0-only",
   "repository": {
@@ -58,6 +58,6 @@
     "react-dom": "^19.3.1",
     "typescript": "~6.0.3",
     "vitest": "^4.1.12",
-    "ws": "^8.18.0"
+    "ws": "^8.23.0"
   }
 }

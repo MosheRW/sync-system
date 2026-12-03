@@ -1,6 +1,6 @@
 {
   "name": "@mosherw/sync-system-client",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Framework-free sync client: connection, handshake, groups, throttling and reconnect.",
   "license": "GPL-3.0-only",
   "repository": {
@@ -47,6 +47,6 @@
     "@types/ws": "^8.18.1",
     "typescript": "~6.0.3",
     "vitest": "^4.1.12",
-    "ws": "^8.18.0"
+    "ws": "^8.23.0"
   }
 }

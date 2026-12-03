@@ -1,5 +1,36 @@
 # @mosherw/sync-system-server
 
+## 1.1.0
+
+### Minor Changes
+
+- 3a6d64f: **Secrets from files (#58):** `TOKEN_SECRET_FILE`, `TOKEN_SECRET_PREVIOUS_FILE`
+  and `REDIS_URL_FILE` read the value from a file once at startup (Docker or
+  Kubernetes secrets), as an alternative to `TOKEN_SECRET`,
+  `TOKEN_SECRET_PREVIOUS` and `REDIS_URL`. Setting both `X` and `X_FILE` is a
+  `Config error`; one trailing newline is removed; files over 4 KiB are
+  refused. The content is never printed, and the path only for an entry that
+  exists. Token secrets are also kept out of logs and string conversions in
+  more places. Unset, nothing changes.
+
+### Patch Changes
+
+- 498795b: The per-app create budget (Redis key `lb:<ns>`) now ends 1 ms after the app's latest group instead of when it would be full again, so it never outlives the app's groups; with a burst above the sustained rate times the group's life, the full burst is back once every group of the app has ended. Expired live groups are freed from Redis in batches of 64, so a large backlog after an outage no longer blocks Redis in one script call.
+- 2fb8526: A stalled Redis pub/sub link now costs one resync, even with `REDIS_COMMAND_TIMEOUT_MS` above the 5 s heartbeat: only one link probe is in flight at a time, and a late probe failure of a link that was already replaced is ignored. Before, such late results could replace the new, healthy link and close every session on the instance with 1001 again.
+- ad7ba90: A timer whose Redis claim reply was lost (a stall longer than `REDIS_COMMAND_TIMEOUT_MS`) now fires about one poll after the link is back, instead of up to 30 s late.
+- f510eba: Several instances on Redis now share the per-app wrong-door budget (60 wrong door codes per app per minute for method A joins): it is counted once in Redis instead of once per instance, so the door-code guessing budget no longer multiplies by the number of instances. Correct door codes are still not charged. A door attempt whose budget step cannot reach Redis closes with `1001` like other storage failures. The per-app `tokens.check` budget stays per instance, as documented in the operator guide. One instance without Redis is unchanged.
+- bd48f84: Several instances on Redis now share the per-app join-attempt budget (600 attempts per app per minute for `group.joinByCode` and `group.joinByQr`): it is counted once in Redis instead of once per instance, so the code-guessing budget no longer multiplies by the number of instances. A join attempt whose budget step cannot reach Redis closes with `1001` like other storage failures. One instance without Redis is unchanged.
+- cf1e033: **A just-started instance can take over a group (#42):** when a grace period
+  ends, a member attached to an instance that started in the last few seconds
+  (before its peers' next heartbeat) is now a successor; before, the group could
+  stay paused until the leader came back or the frozen bound ended it, most
+  often during a rolling deploy. A take-back now also tells the current leader
+  on such an instance that it lost the lead. A cache miss is confirmed with one
+  Redis read per grace end or take-back.
+- 3683efd: A timer handler that throws no longer stops the other timers claimed in the same poll: it is logged (`timer_fire_failed`, error name and frames only) and runs again after its lease. A stored timer with a negative `at` is now dropped as invalid instead of firing once after the lease.
+- 6ae7f33: The server now depends on `ws` 8.23.0 or later, which fixes a memory exhaustion from queued pongs when a peer floods pings (GHSA-37g9-w4hg-h9qr). The server does not answer pings automatically (`autoPong` is off), so this is a hardening update. The client README now tells Node users who inject `ws` to use 8.23.0 or later.
+- @mosherw/sync-system-protocol@1.1.0
+
 ## 1.0.0
 
 ### Major Changes
