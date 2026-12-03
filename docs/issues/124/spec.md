@@ -59,31 +59,36 @@ Accessibility, content, quality
 - Authoring aid (#125) and any external text source.
 - A reader release or version bump.
 
-## Open questions (each with the PM's recommendation)
+## Decisions (Gate 1: approved by the user 2026-12-03, all recommendations)
+
+All nine questions below are resolved: every PM recommendation was accepted.
+Orchestrator contract decision (so #125 can align): the content field is an
+optional verse attribute named `repeat` (integer 2 to 1000) in schema v2.
+Each question keeps its recommendation text as the decision.
 
 Q1. Who may tap in a group?
-Recommendation: leader only (and the vice-leader only if the group already gives it leader powers). Reason: `position.update` is leader-only and opaque to the server, so counts can ride on the position payload with no server or protocol change (AC12). Members' badges are read-only in a group. The alternative (any member taps) needs a new server message and a change to `packages/protocol`: much bigger and riskier. Defer it to a follow-up issue.
+Decision (accepted): leader only (and the vice-leader only if the group already gives it leader powers). Reason: `position.update` is leader-only and opaque to the server, so counts can ride on the position payload with no server or protocol change (AC12). Members' badges are read-only in a group. The alternative (any member taps) needs a new server message and a change to `packages/protocol`: much bigger and riskier. Defer it to a follow-up issue.
 
 Q2. What happens at N?
-Recommendation: stop at N and show a "done" state (`7/7`, announced); further taps do nothing. Reset (by the Q1 holder) returns it to 0. Reason: with no wrap, a stray tap cannot silently undo a finished count.
+Decision (accepted): stop at N and show a "done" state (`7/7`, announced); further taps do nothing. Reset (by the Q1 holder) returns it to 0. Reason: with no wrap, a stray tap cannot silently undo a finished count.
 
 Q3. Per verse or per section?
-Recommendation: per verse only. The #123 schema on the branch has verses, pages and blocks and no section unit; a repeated section can be done by marking each verse. Please confirm that "sections" in the issue text need not exist.
+Decision (accepted): per verse only. The #123 schema on the branch has verses, pages and blocks and no section unit; a repeated section can be done by marking each verse. Confirmed: "sections" in the issue text need not exist.
 
 Q4. Offline and conflicts?
-Recommendation: the leader's counts are the single truth. A leader tap while offline updates the leader's screen at once, and the latest counts are sent when the connection returns (last write wins, as the position is resent). Members are read-only, so there are no concurrent writers and AC16 holds by construction.
+Decision (accepted): the leader's counts are the single truth. A leader tap while offline updates the leader's screen at once, and the latest counts are sent when the connection returns (last write wins, as the position is resent). Members are read-only, so there are no concurrent writers and AC16 holds by construction.
 
 Q5. Compatibility of the position payload with older readers?
-Recommendation: the architect chooses and documents one rule. Today `decodePosition` rejects any extra key and any `v` other than 1, so a naive addition would stop old members from following pages. Preferred: new readers accept both shapes and the payload change does not break page following for old readers if that is possible; otherwise a clear "needs update" is acceptable because members of a group normally run the same reader image.
+Decision (accepted): the architect chooses and documents one rule. Today `decodePosition` rejects any extra key and any `v` other than 1, so a naive addition would stop old members from following pages. Preferred: new readers accept both shapes and the payload change does not break page following for old readers if that is possible; otherwise a clear "needs update" is acceptable because members of a group normally run the same reader image.
 
 Q6. Persistence across reconnect, late join and leader change?
-Recommendation: counts live with the group's position (the server already keeps it as an opaque value), so a late joiner or reconnecting member receives them with the position and a new leader continues from them (AC9, AC14). They are not stored on the device and are gone when the group ends.
+Decision (accepted): counts live with the group's position (the server already keeps it as an opaque value), so a late joiner or reconnecting member receives them with the position and a new leader continues from them (AC9, AC14). They are not stored on the device and are gone when the group ends.
 
 Q7. Accessibility announcements?
-Recommendation: as in AC17: announce each change politely to the person who tapped, remote changes at most once per second, and completion at N.
+Decision (accepted): as in AC17: announce each change politely to the person who tapped, remote changes at most once per second, and completion at N.
 
 Q8. Maximum N?
-Recommendation: 2 to 1000 (covers 7, 18, 100), fixed per schema version and documented; the architect may tighten it for payload size.
+Decision (accepted): 2 to 1000 (covers 7, 18, 100), fixed per schema version and documented; the architect may tighten it for payload size.
 
 Q9. Extend schema v2 or add v3?
-Recommendation: extend v2 with one optional field, because v2 is not released yet (#123 is unmerged), so no extra version is needed. If #123 ships first, the architect uses v3 instead.
+Decision (accepted): extend v2 with one optional field, because v2 is not released yet (#123 is unmerged), so no extra version is needed. If #123 ships first, the architect uses v3 instead.
