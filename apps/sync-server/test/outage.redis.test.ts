@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { parseRedisSettings } from '../src/config/redis.js';
+import { REDIS_RECONNECT_MAX_MS } from '../src/limits/constants.js';
 import { createLogger } from '../src/logging/logger.js';
 import { StorageReplyError, StorageUnavailableError } from '../src/storage/errors.js';
 import { type RedisLink, connectRedis } from '../src/storage/redis/connect.js';
@@ -11,6 +12,16 @@ import { TEST_REDIS_URL, describeRedis, inspector, randomPrefix } from './helper
 import { TcpProxy } from './helpers/tcp-proxy.js';
 import { type TestServer, httpGet, startTestServer } from './helpers/test-server.js';
 import { waitUntil } from './helpers/wait.js';
+
+// The suite's connect timeout (#152: short ones are load-flaky). A full stall
+// accepts the TCP connection and never answers, so a reconnect attempt that
+// started during the stall can only end at this timeout, and one may still be
+// in flight when the proxy is restored.
+const CONNECT_TIMEOUT_SECONDS = 10;
+// Worst case after restore (#172): the in-flight attempt runs out its connect
+// timeout, then the reconnect back-off waits up to its cap, then the next
+// attempt and probe need a margin. Derived so it always exceeds the timeout.
+const STALLED_RECONNECT_WAIT_MS = CONNECT_TIMEOUT_SECONDS * 1000 + REDIS_RECONNECT_MAX_MS + 5_000;
 
 describeRedis('while Redis is unreachable (#35 AC26, AC27, ADR 0014, security C4, C8)', () => {
   let inspect: Awaited<ReturnType<typeof inspector>>;
@@ -56,7 +67,7 @@ describeRedis('while Redis is unreachable (#35 AC26, AC27, ADR 0014, security C4
         // The outages under test are a cut or a full stall, which any timeout
         // ends; Q-B5's fence windows stay its own (redisTimings).
         REDIS_COMMAND_TIMEOUT_MS: String(STALL_TOLERANT.commandTimeoutMs),
-        REDIS_CONNECT_TIMEOUT_SECONDS: '10',
+        REDIS_CONNECT_TIMEOUT_SECONDS: String(CONNECT_TIMEOUT_SECONDS),
       })!,
       { logger: createLogger({ level: 'trace', destination: logs }), nodeEnv: 'test' },
     );
@@ -173,11 +184,11 @@ describeRedis('while Redis is unreachable (#35 AC26, AC27, ADR 0014, security C4
     await waitUntil(() => {
       const status = server.server.storage();
       return status.kind === 'redis' && status.state === 'connected';
-    }, 10_000);
+    }, STALLED_RECONNECT_WAIT_MS);
     expect((await httpGet(server.port, '/ready')).status).toBe(200);
     const client = await server.connectReady();
     expect(client.isClosed).toBe(false);
-  }, 20_000);
+  }, 35_000);
 
   it('a failed commit writes nothing and closes the group (AC26)', async () => {
     const server = await start();
