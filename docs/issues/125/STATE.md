@@ -43,14 +43,16 @@
 - Architect merged origin/feat/124-repeat-counter (spec only at the time) and the newer origin/feat/123-verse-display into this branch before planning.
 - Engineer merged `origin/feat/124-repeat-counter` twice (db5ff68 before
   chunk 1, b8e3d02 before chunk 4, which brought #124's `repeat` field).
-- Memory bound for a 16 MiB input (C7): `syntax.ts` keeps at most one page
+- Memory bound for a cap-sized input (C7; the cap was 16 MiB until review
+  round 2, now 1 MiB): `syntax.ts` keeps at most one page
   more than `CONTENT_LIMITS_V2.pages` and one block more than
   `blocksPerPage` per page (the reader's own constants, imported, not
   copied), so the reader still reports its own `too-many` error; and it
   stores at most 100 errors and 100 warnings, then "and N more". Serialising
   is wrapped so an engine string-length failure is an error, not a crash.
-  A valid worst-case 16 MiB book (5M blocks) converts in about 13 s; that is
-  the reader parser's own cost.
+  A valid worst-case 16 MiB book (5M blocks) converted in about 13 s, the
+  reader parser's own cost; review round 2 lowered the input cap to 1 MiB
+  (security advisory), so that worst case is now about 1/16 of it.
 - Format details the plan left open: a header line whose key holds a space is
   reported as the missing blank line; a body line starting with `---` that
   is not exactly `---` is an error (escape with `\`); `#`/`>` must be

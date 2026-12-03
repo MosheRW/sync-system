@@ -21,7 +21,7 @@ import { parseArgs } from 'node:util';
 import { type Diagnostic, convertVerseText } from './convert.js';
 
 /** Largest input read, in bytes (a tool limit, not a schema limit). */
-export const MAX_INPUT_BYTES = 16 * 1024 * 1024;
+export const MAX_INPUT_BYTES = 1024 * 1024;
 
 export const USAGE = 'usage: author <input.txt | -> [--out <file> | -] [--force]';
 

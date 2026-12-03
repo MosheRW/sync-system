@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CONTENT_LIMITS_V2 } from '../src/content/limits.js';
 import { parseContentText } from '../src/content/parse.js';
+import { MAX_INPUT_BYTES } from '../tools/author/cli.js';
 import { MAX_ERRORS, convertVerseText } from '../tools/author/convert.js';
 import { parseVerseText } from '../tools/author/syntax.js';
 
@@ -255,7 +256,7 @@ describe('prototype keys are data, not structure (security C6)', () => {
 });
 
 describe('linear work on a cap-sized input (security C7)', () => {
-  const cap = 16 * 1024 * 1024;
+  const cap = MAX_INPUT_BYTES;
 
   it('handles one very long line', () => {
     const result = convertVerseText(`contentId: a/b\n\n${'a'.repeat(cap - 20)}`);

@@ -149,8 +149,9 @@ The `author` script is `tsc -p tsconfig.tools.json && node dist-tools/tools/auth
 `process.cwd()`.
 
 CLI behaviour:
-- Input `-` reads stdin. Input over **16 MiB** (tool constant, not a schema
-  limit) is refused before decoding; stdin reading stops at the cap.
+- Input `-` reads stdin. Input over **1 MiB** (a tool constant, not a schema
+  limit; lowered from 16 MiB in review round 2) is refused before decoding;
+  stdin reading stops at the cap.
 - Decoding uses `TextDecoder('utf-8', { fatal: true })`: invalid UTF-8 is an
   error, never silently replaced.
 - Default output: the input path with its extension replaced by `.json`;
@@ -257,7 +258,7 @@ open the result with `?book=` after copying it per "Adding a bundled book".
   space and more text.
 - **Windows**: CRLF input, `INIT_CWD`, and rename-over-existing with
   `--force` (Node's `renameSync` replaces on Windows).
-- **Huge input**: capped at 16 MiB; parsing is linear; the error list is
+- **Huge input**: capped at 1 MiB; parsing is linear; the error list is
   capped at 100.
 
 ## 10. Security

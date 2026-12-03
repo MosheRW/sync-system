@@ -686,7 +686,7 @@ pnpm --filter @mosherw/sync-system-reader author - < psalm-121.txt          # st
   `content/` by itself: copy the file there as in
   [Adding a bundled book](#adding-a-bundled-book).
 - It is offline: no network, no external text source. The input is at most
-  16 MiB of UTF-8 (a leading BOM is fine; invalid UTF-8 is refused).
+  1 MiB of UTF-8 (a leading BOM is fine; invalid UTF-8 is refused).
 
 ### Example
 

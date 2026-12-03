@@ -251,8 +251,8 @@ describe('bounded, strict input (security C1)', () => {
     expect(stderr).toContain('larger than 64 bytes');
   });
 
-  it('defaults to 16 MiB', () => {
-    expect(MAX_INPUT_BYTES).toBe(16 * 1024 * 1024);
+  it('defaults to 1 MiB', () => {
+    expect(MAX_INPUT_BYTES).toBe(1024 * 1024);
   });
 
   it('refuses invalid UTF-8 instead of replacing it', async () => {
