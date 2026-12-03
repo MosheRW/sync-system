@@ -60,5 +60,5 @@
 - CLI extras: short options `-o`, `-f`, `-h`, a `--help` (usage on stdout,
   exit 0), and a `<input>: wrote <path>` line on stderr after writing a file.
 - The `author-cli` tests check C3's cleanup on a failed rename through an
-  injectable `rename` in the exported `replaceFile`; a write failure inside
-  `writeNewFile` (disk full) is not simulated.
+  injectable `rename` in the exported `replaceFile`, and on a failed write
+  (disk full) through an injectable `CliIo.writeChunk` (review round 2).

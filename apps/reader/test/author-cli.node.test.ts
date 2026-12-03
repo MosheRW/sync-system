@@ -302,6 +302,36 @@ describe('safe writes (security C2, C3)', () => {
     expect(read('target.json')).toBe('old');
   });
 
+  /** Writes one byte, then fails as a full disk would. */
+  const failingWrite = () => {
+    let calls = 0;
+    return (_fd: number, data: Uint8Array, offset: number) => {
+      calls += 1;
+      if (calls > 1 || data.length - offset <= 1) {
+        throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+      }
+      return 1;
+    };
+  };
+
+  it('removes the new output file when a write fails, and exits 2', async () => {
+    write('in.txt', VALID);
+    const { code, stderr } = await run(['in.txt'], { writeChunk: failingWrite() });
+    expect(code).toBe(EXIT_USAGE);
+    expect(stderr).toBe(`in.txt: error: cannot write ${file('in.json')} (ENOSPC)\n`);
+    expect(readdirSync(dir)).toEqual(['in.txt']);
+  });
+
+  it('removes the temp file and keeps the old output when a write fails with --force', async () => {
+    write('in.txt', VALID);
+    write('in.json', 'old');
+    const { code, stderr } = await run(['in.txt', '--force'], { writeChunk: failingWrite() });
+    expect(code).toBe(EXIT_USAGE);
+    expect(stderr).toContain('(ENOSPC)');
+    expect(readdirSync(dir).sort()).toEqual(['in.json', 'in.txt']);
+    expect(read('in.json')).toBe('old');
+  });
+
   it('never follows a symlink at the output path', async (context) => {
     write('in.txt', VALID);
     write('elsewhere.json', 'theirs');

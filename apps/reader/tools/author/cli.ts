@@ -39,7 +39,14 @@ export interface CliIo {
   env: Readonly<Record<string, string | undefined>>;
   /** Defaults to `MAX_INPUT_BYTES`; tests pass a small cap. */
   maxInputBytes?: number;
+  /** Defaults to `fs.writeSync`; tests inject a failing write (C3). */
+  writeChunk?: WriteChunk;
 }
+
+/** Writes part of `data` from `offset`; returns the bytes written. */
+export type WriteChunk = (fd: number, data: Uint8Array, offset: number) => number;
+
+const writeChunkSync: WriteChunk = (fd, data, offset) => writeSync(fd, data, offset);
 
 /**
  * True for a code point that must not reach a terminal raw (security C5):
@@ -130,19 +137,23 @@ function sameFile(a: string, b: string): boolean {
   }
 }
 
-function writeAll(fd: number, data: Uint8Array) {
+function writeAll(fd: number, data: Uint8Array, write: WriteChunk) {
   let offset = 0;
-  while (offset < data.length) offset += writeSync(fd, data, offset);
+  while (offset < data.length) offset += write(fd, data, offset);
 }
 
 /**
  * Creates `path` exclusively (`wx`: never follows or replaces an existing
  * entry) and writes `data`. On any error the file it created is removed (C3).
  */
-export function writeNewFile(path: string, data: Uint8Array): void {
+export function writeNewFile(
+  path: string,
+  data: Uint8Array,
+  write: WriteChunk = writeChunkSync,
+): void {
   const fd = openSync(path, 'wx');
   try {
-    writeAll(fd, data);
+    writeAll(fd, data, write);
     closeSync(fd);
   } catch (error) {
     try {
@@ -163,9 +174,10 @@ export function replaceFile(
   target: string,
   data: Uint8Array,
   rename: (from: string, to: string) => void = renameSync,
+  write: WriteChunk = writeChunkSync,
 ): void {
   const temp = join(dirname(target), `.${basename(target)}.${randomUUID()}.tmp`);
-  writeNewFile(temp, data);
+  writeNewFile(temp, data, write);
   try {
     rename(temp, target);
   } catch (error) {
@@ -183,7 +195,13 @@ function unlinkQuietly(path: string) {
 }
 
 /** Checks the target, then writes (C2-C4). Throws `UsageError` for a refusal. */
-function writeOutput(target: string, input: string | null, json: string, force: boolean): void {
+function writeOutput(
+  target: string,
+  input: string | null,
+  json: string,
+  force: boolean,
+  write: WriteChunk,
+): void {
   if (input !== null && resolve(target) === resolve(input)) {
     throw new UsageError('the output would replace the input file');
   }
@@ -195,7 +213,7 @@ function writeOutput(target: string, input: string | null, json: string, force: 
   const existing = statOrNull(target, false);
   if (!existing) {
     try {
-      writeNewFile(target, data);
+      writeNewFile(target, data, write);
     } catch (error) {
       if (codeOf(error) === 'EEXIST') {
         throw new UsageError(`${target} already exists; use --force to replace it`);
@@ -211,7 +229,7 @@ function writeOutput(target: string, input: string | null, json: string, force: 
   if (!existing.isFile() && !existing.isSymbolicLink()) {
     throw new UsageError(`${target} is not a regular file; not replacing it`);
   }
-  replaceFile(target, data);
+  replaceFile(target, data, renameSync, write);
 }
 
 /** Runs the command; returns the exit code. Every stderr line is cleaned (C5). */
@@ -295,7 +313,13 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       ? resolve(base, out)
       : join(parse(inputPath!).dir, `${parse(inputPath!).name}.json`);
   try {
-    writeOutput(target, inputPath, result.json, values.force === true);
+    writeOutput(
+      target,
+      inputPath,
+      result.json,
+      values.force === true,
+      io.writeChunk ?? writeChunkSync,
+    );
   } catch (error) {
     if (error instanceof UsageError) say(`${name}: error: ${error.message}`);
     else say(`${name}: error: cannot write ${target} (${codeOf(error)})`);
