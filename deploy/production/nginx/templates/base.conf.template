@@ -1,0 +1,76 @@
+# Rendered by the image's envsubst step into /etc/nginx/rendered/base.conf
+# (production compose, #174). Only ${SYNC_DOMAIN} and the ${NGINX_WS_*} and
+# ${NGINX_HTTP_*} values are replaced (NGINX_ENVSUBST_FILTER in start.sh),
+# after start.sh has validated them (security RC1). nginx's own variables
+# such as $binary_remote_addr are left alone.
+
+map $http_upgrade $connection_upgrade {
+  default upgrade;
+  '' close;
+}
+
+# Docker's DNS, so the upstream names are resolved at run time: recreating
+# the sync server or the reader needs no nginx restart, and nginx starts
+# before they are up. IPv4 only (Gate 1).
+resolver 127.0.0.11 valid=10s ipv6=off;
+resolver_timeout 5s;
+
+upstream sync_server {
+  zone sync_server 64k;
+  server sync-server:8080 resolve;
+}
+
+upstream reader {
+  zone reader 64k;
+  server reader:8080 resolve;
+  keepalive 16;
+}
+
+# Per-IP limits (security RC8). The sync server's own limits stay
+# authoritative; nginx can't see messages inside an open WebSocket.
+limit_conn_zone $binary_remote_addr zone=ws_conn:10m;
+limit_req_zone $binary_remote_addr zone=ws_req:10m rate=${NGINX_WS_RATE};
+limit_conn_zone $binary_remote_addr zone=http_conn:10m;
+limit_req_zone $binary_remote_addr zone=http_req:10m rate=${NGINX_HTTP_RATE};
+limit_conn_status 429;
+limit_req_status 429;
+# Rejections are logged at info, below error_log's warn, so client IPs are
+# not written at the default level.
+limit_conn_log_level info;
+limit_req_log_level info;
+
+# Port 80 on the host: the ACME HTTP-01 challenge for renewals, and a
+# redirect to HTTPS for everything else. The redirect always names
+# ${SYNC_DOMAIN}, never $host, so there is no Host-header open redirect.
+server {
+  listen 8080 default_server;
+  server_name _;
+
+  # Client timeouts (security RC4).
+  client_header_timeout 10s;
+  client_body_timeout 10s;
+  keepalive_timeout 15s;
+
+  # root, not alias, and no autoindex (security RC6).
+  location ^~ /.well-known/acme-challenge/ {
+    root /var/www/certbot;
+    default_type text/plain;
+  }
+
+  location / {
+    return 301 https://${SYNC_DOMAIN}$request_uri;
+  }
+}
+
+# Healthcheck only, on loopback inside the container (never published).
+server {
+  listen 127.0.0.1:8081;
+
+  location = / {
+    return 204;
+  }
+
+  location / {
+    return 404;
+  }
+}

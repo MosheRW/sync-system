@@ -1,0 +1,92 @@
+# Rendered by the image's envsubst step into /etc/nginx/rendered/https.conf
+# (production compose, #174). Always included: start.sh starts nginx only
+# when the certificate for ${SYNC_DOMAIN} is present (ADR 0033).
+
+# TLS settings at http level, so they also apply to the default server that
+# answers the handshake. Mozilla "intermediate" (ECDHE only, no dhparam).
+ssl_protocols TLSv1.2 TLSv1.3;
+ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+ssl_prefer_server_ciphers off;
+ssl_session_cache shared:SSL:10m;
+ssl_session_timeout 1d;
+ssl_session_tickets off;
+# No OCSP stapling: Let's Encrypt ended its OCSP service.
+
+# Any other SNI, or none: the handshake is rejected. A request that reaches
+# this server anyway (our SNI, another Host) gets an explicit 421.
+server {
+  listen 8443 ssl default_server;
+  http2 on;
+  ssl_reject_handshake on;
+
+  return 421;
+}
+
+server {
+  listen 8443 ssl;
+  http2 on;
+  server_name ${SYNC_DOMAIN};
+
+  ssl_certificate /etc/nginx/certs/${SYNC_DOMAIN}/fullchain.pem;
+  ssl_certificate_key /etc/nginx/certs/${SYNC_DOMAIN}/privkey.pem;
+
+  # Client timeouts (security RC4). The idle time of an open WebSocket is
+  # governed by proxy_read_timeout in location = /ws.
+  client_header_timeout 10s;
+  client_body_timeout 10s;
+  keepalive_timeout 15s;
+  client_max_body_size 16k;
+
+  # Security headers on every response of this server (security RC3).
+  # Never add an add_header inside a location: nginx would then drop all of
+  # these for that location. No Content-Security-Policy here: the reader
+  # sends its own, and two CSP headers intersect (security L10).
+  add_header Strict-Transport-Security "max-age=31536000" always;
+  add_header X-Content-Type-Options "nosniff" always;
+  add_header Referrer-Policy "no-referrer" always;
+  add_header X-Frame-Options "DENY" always;
+
+  # The sync server: the WebSocket endpoint only (security RC9). The
+  # upstream always receives /ws, whatever spelling matched (security L2).
+  location = /ws {
+    limit_conn ws_conn ${NGINX_WS_CONN_PER_IP};
+    limit_req zone=ws_req burst=${NGINX_WS_BURST} nodelay;
+
+    proxy_pass http://sync_server/ws;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_connect_timeout 5s;
+    # Above the server's 30 s heartbeat, so idle sockets stay open.
+    proxy_read_timeout 120s;
+    proxy_send_timeout 120s;
+    proxy_buffering off;
+  }
+
+  # Neither the sync server's nor the reader's health routes are public
+  # (Gate 1 decision 7). Monitoring uses the compose healthchecks.
+  location = /health {
+    return 404;
+  }
+
+  location = /ready {
+    return 404;
+  }
+
+  # Everything else is the reader (GET and HEAD only).
+  location / {
+    limit_conn http_conn ${NGINX_HTTP_CONN_PER_IP};
+    limit_req zone=http_req burst=${NGINX_HTTP_BURST} nodelay;
+    limit_except GET HEAD {
+      deny all;
+    }
+
+    proxy_pass http://reader;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_connect_timeout 5s;
+    # The server level sends these two; the reader sends them too.
+    proxy_hide_header X-Content-Type-Options;
+    proxy_hide_header Referrer-Policy;
+  }
+}
