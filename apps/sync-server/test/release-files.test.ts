@@ -1748,7 +1748,7 @@ describe('Node image bump mode (#139, ADR 0029, security C7, C8)', () => {
   });
 });
 
-describe('release candidate 1.0.0 (AC48, AC49)', () => {
+describe('release candidate 1.1.0 (AC48, AC49)', () => {
   const GROUP_DIRS = [...PUBLISHED_DIRS, 'apps/sync-server'] as const;
 
   it.each(GROUP_DIRS)('%s is at 1.1.0 and keeps its 1.0.0 changelog entry', (dir) => {
