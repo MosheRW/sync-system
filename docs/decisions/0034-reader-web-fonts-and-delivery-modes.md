@@ -140,7 +140,7 @@ preload; same-origin files from the HTTP cache make the swap short).
 | `system`         | none                                                                                                                                            | unchanged                                                                                       |
 
 Only those two directives ever change, only in `google` mode, and only by
-these two constant origins. `require-trusted-types-for 'script'` and
+these two constant sources. `require-trusted-types-for 'script'` and
 `trusted-types 'none'` stay in every mode: a `<link rel="stylesheet">` in the
 served HTML is not a Trusted Types sink and no script creates one. The
 Google `<link>` carries `referrerpolicy="no-referrer"` (the page already
