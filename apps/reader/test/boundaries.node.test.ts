@@ -116,7 +116,10 @@ describe('localStorage stays confined (ADR 0027, #123)', () => {
 });
 
 describe('the authoring aid stays a local, offline tool (#125 AC10, security C9)', () => {
-  const toolsDir = join(appRoot, 'tools');
+  // The authoring aid only: tools/fonts (#176) is a by-hand build tool that
+  // needs network and Docker, kept out of the app by the next check.
+  const allToolsDir = join(appRoot, 'tools');
+  const toolsDir = join(allToolsDir, 'author');
   const serverDir = join(appRoot, 'server');
   const contentDir = join(srcDir, 'content');
   const toolFiles = sourceFiles(toolsDir);
@@ -131,7 +134,7 @@ describe('the authoring aid stays a local, offline tool (#125 AC10, security C9)
 
   it('scans the tool sources', () => {
     expect(toolFiles.map((file) => relative(toolsDir, file).split(sep).join('/'))).toContain(
-      'author/cli.ts',
+      'cli.ts',
     );
   });
 
@@ -140,7 +143,9 @@ describe('the authoring aid stays a local, offline tool (#125 AC10, security C9)
       for (const specifier of specifiers(file)) {
         if (!specifier.startsWith('.')) continue;
         const target = join(file, '..', specifier);
-        expect(inside(toolsDir, target), `${relative(appRoot, file)} -> ${specifier}`).toBe(false);
+        expect(inside(allToolsDir, target), `${relative(appRoot, file)} -> ${specifier}`).toBe(
+          false,
+        );
       }
     }
   });
