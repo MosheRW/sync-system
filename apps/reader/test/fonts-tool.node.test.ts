@@ -3,12 +3,26 @@
 // `--check` and fails before the first `docker` call, so nothing here needs
 // Docker or network, and nothing can write into apps/reader/fonts.
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join, relative, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { manifestSourceSchema } from '../src/fonts/manifest.js';
-import { runFontsTool, sourceUrl } from '../tools/fonts/build-fonts.js';
+import { type ManifestFace, manifestSourceSchema } from '../src/fonts/manifest.js';
+import {
+  type Built,
+  FontsToolError,
+  runFontsTool,
+  sourceUrl,
+  writeFonts,
+} from '../tools/fonts/build-fonts.js';
 
 const manifestPath = join(import.meta.dirname, '..', 'fonts', 'fonts.json');
 const manifestHash = () => createHash('sha256').update(readFileSync(manifestPath)).digest('hex');
@@ -225,5 +239,121 @@ describe('font tool download timeout (A1)', () => {
 
     expect(await run(fetch, { downloadTimeoutMs: 50 })).toBe(1);
     expect(stderr).toBe(`fonts: download timed out: ${firstUrl}\n`);
+  });
+});
+
+/** Every file under `dir` (relative POSIX path -> contents). */
+function snapshot(dir: string): Record<string, string> {
+  const files: Record<string, string> = {};
+  for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const path = join(entry.parentPath, entry.name);
+    files[relative(dir, path).split(sep).join('/')] = readFileSync(path, 'utf8');
+  }
+  return files;
+}
+
+describe('font tool writes through a staging dir (A2)', () => {
+  // Only temp dirs: these tests never write the real apps/reader/fonts.
+  let root: string;
+  let fontsDir: string;
+  let built: Built;
+  let before: Record<string, string>;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'fonts-write-test-'));
+    fontsDir = join(root, 'fonts');
+    const outDir = join(root, 'out');
+    mkdirSync(outDir);
+    mkdirSync(fontsDir);
+    writeFileSync(join(fontsDir, 'README.md'), 'readme\n');
+    writeFileSync(join(fontsDir, 'fonts.json'), 'old manifest\n');
+    const faces = new Map<string, ManifestFace[]>();
+    const licences = new Map<string, Buffer>();
+    for (const family of manifest.families) {
+      mkdirSync(join(fontsDir, family.slug));
+      writeFileSync(join(fontsDir, family.slug, 'OFL.txt'), 'old licence\n');
+      for (const face of family.faces) {
+        writeFileSync(join(fontsDir, family.slug, face.file), `old ${face.file}\n`);
+        writeFileSync(join(outDir, face.file), `new ${face.file}\n`);
+      }
+      faces.set(
+        family.slug,
+        family.faces.map((face) => ({ ...face, sha256: '0'.repeat(64), bytes: 1 })),
+      );
+      licences.set(family.slug, Buffer.from('new licence\n'));
+    }
+    built = { faces, licences, outDir };
+    before = snapshot(fontsDir);
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  /** Nothing but the two fixture dirs is left next to `fonts/`. */
+  const noLeftovers = () => expect(readdirSync(root).sort()).toEqual(['fonts', 'out']);
+
+  it('replaces the generated files and keeps the others', () => {
+    const copy = structuredClone(manifest);
+    writeFonts(fontsDir, copy, built);
+
+    const after = snapshot(fontsDir);
+    expect(after['README.md']).toBe('readme\n');
+    expect(JSON.parse(after['fonts.json']!)).toEqual(copy);
+    for (const family of manifest.families) {
+      expect(after[`${family.slug}/OFL.txt`]).toBe('new licence\n');
+      for (const face of family.faces) {
+        expect(after[`${family.slug}/${face.file}`]).toBe(`new ${face.file}\n`);
+      }
+    }
+    expect(Object.keys(after).sort()).toEqual(Object.keys(before).sort());
+    noLeftovers();
+  });
+
+  it('a failed write leaves the fonts dir unchanged', () => {
+    const missing = manifest.families[1]!.faces[0]!.file;
+    rmSync(join(built.outDir, missing));
+
+    expect(() => writeFonts(fontsDir, structuredClone(manifest), built)).toThrow(/ENOENT/);
+    expect(snapshot(fontsDir)).toEqual(before);
+    noLeftovers();
+  });
+
+  it('a failed swap renames the original back', () => {
+    let calls = 0;
+    const rename = (from: string, to: string) => {
+      calls += 1;
+      if (calls === 2) throw new Error('EPERM: rename');
+      renameSync(from, to);
+    };
+
+    expect(() => writeFonts(fontsDir, structuredClone(manifest), built, rename)).toThrow(
+      'EPERM: rename',
+    );
+    expect(calls).toBe(3);
+    expect(snapshot(fontsDir)).toEqual(before);
+    noLeftovers();
+  });
+
+  it('if even the restore fails, keeps the original and says where it is', () => {
+    let calls = 0;
+    const rename = (from: string, to: string) => {
+      calls += 1;
+      if (calls >= 2) throw new Error('EPERM: rename');
+      renameSync(from, to);
+    };
+
+    let message = '';
+    try {
+      writeFonts(fontsDir, structuredClone(manifest), built, rename);
+    } catch (error) {
+      expect(error).toBeInstanceOf(FontsToolError);
+      message = (error as Error).message;
+    }
+    const backup = /the previous files are in (.+)$/.exec(message)?.[1];
+    expect(backup).toBeDefined();
+    expect(snapshot(backup!)).toEqual(before);
+    expect(readdirSync(root).sort()).toEqual(['out', basename(backup!)].sort());
   });
 });

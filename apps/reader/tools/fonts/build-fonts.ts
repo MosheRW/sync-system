@@ -7,9 +7,18 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
@@ -179,7 +188,7 @@ function containerUser(): string {
 /** pyftsubset wants `U+0591-05C7,U+05D0-05EA`. */
 const subsetUnicodes = (range: string) => range.split(', ').join(',');
 
-interface Built {
+export interface Built {
   /** slug -> faces with their hashes and sizes. */
   faces: Map<string, ManifestFace[]>;
   /** slug -> licence text. */
@@ -264,6 +273,59 @@ async function build(
 }
 
 /**
+ * Writes the built files and the updated manifest into `fontsDir` without
+ * ever leaving it half old, half new (#180, advisory A2): everything is
+ * written into a copy of `fontsDir` next to it first, then the copy is
+ * swapped in with two renames. If writing fails, `fontsDir` is untouched; if
+ * the swap fails, the original is renamed back. `rename` is injectable for
+ * tests. Updates `manifest.families[].faces` in place.
+ */
+export function writeFonts(
+  fontsDir: string,
+  manifest: FontsManifestSource,
+  built: Built,
+  rename: (from: string, to: string) => void = renameSync,
+): void {
+  const staging = mkdtempSync(join(dirname(fontsDir), `.${basename(fontsDir)}-staging-`));
+  const backup = `${staging}-previous`;
+  let swapped = false;
+  try {
+    // Start from the current contents, so files the tool doesn't generate
+    // (README.md, other directories) are kept exactly as before.
+    cpSync(fontsDir, staging, { recursive: true });
+    for (const family of manifest.families) {
+      const dir = join(staging, family.slug);
+      mkdirSync(dir, { recursive: true });
+      for (const face of built.faces.get(family.slug) ?? []) {
+        writeFileSync(join(dir, face.file), readFileSync(join(built.outDir, face.file)));
+      }
+      const licence = built.licences.get(family.slug);
+      if (licence === undefined) fail(`${family.slug}: no licence text was built`);
+      writeFileSync(join(dir, 'OFL.txt'), licence);
+      family.faces = built.faces.get(family.slug) ?? [];
+    }
+    writeFileSync(join(staging, 'fonts.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+
+    rename(fontsDir, backup);
+    try {
+      rename(staging, fontsDir);
+      swapped = true;
+    } catch (error) {
+      try {
+        rename(backup, fontsDir);
+      } catch {
+        // Keep the backup (`swapped` is false) and say where it is.
+        fail(`cannot restore ${fontsDir}; the previous files are in ${backup}`);
+      }
+      throw error;
+    }
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+    if (swapped) rmSync(backup, { recursive: true, force: true });
+  }
+}
+
+/**
  * Runs the tool with `argv` (never `process.argv`, security R7). Returns the
  * exit code: 0 on success, 1 after printing `fonts: <message>` for a
  * `FontsToolError`. Any other error is rethrown after the cleanup ran.
@@ -341,16 +403,7 @@ async function run(argv: readonly string[], deps: FontsToolDeps): Promise<void> 
       return;
     }
 
-    for (const family of manifest.families) {
-      const dir = join(fontsDir, family.slug);
-      mkdirSync(dir, { recursive: true });
-      for (const face of built.faces.get(family.slug) ?? []) {
-        writeFileSync(join(dir, face.file), readFileSync(join(built.outDir, face.file)));
-      }
-      writeFileSync(join(dir, 'OFL.txt'), built.licences.get(family.slug)!);
-      family.faces = built.faces.get(family.slug) ?? [];
-    }
-    writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+    writeFonts(fontsDir, manifest, built);
     const total = manifest.families.flatMap((f) => f.faces).reduce((sum, f) => sum + f.bytes, 0);
     deps.stdout(
       `wrote ${manifest.families.length} families, total ${total} bytes; run prettier on fonts.json\n`,
