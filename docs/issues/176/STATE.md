@@ -1,18 +1,20 @@
 # State: #176 feat(reader): free Hebrew and Latin fonts, self-hosted or Google Fonts
 - Path: full
-- Phase: implementation
+- Phase: validation
 - Branch: feat/176-reader-fonts
 - PR: #178
 - Plan approved by user: yes
 - Security-sensitive: yes
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
+- QA verdict: PASS (round 1, 2026-12-07)
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - designer design: opus (NEXT_MODEL) → DONE
 - architect plan: opus (NEXT_MODEL) → DONE
 - security plan: opus (rule) → PASS
 - engineer implement: opus (rule: security-sensitive, Implementer model) → DONE
+- qa validate: opus (NEXT_MODEL) → PASS (round 1: lint, typecheck, test, build, e2e 28/28, compose config pass; 14/14 AC met; reader image build blocked locally by docker.io 401; 3 non-blocking notes)
 ## Gate 1 decisions
 - Weights: regular (400) + bold (700) only, no italic, for reading text and UI.
 - Size budget: ~300 KB total for all bundled font files, subset to Hebrew + Latin.
