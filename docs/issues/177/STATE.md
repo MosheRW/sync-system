@@ -2,7 +2,7 @@
 - Path: full
 - Phase: architecture
 - Branch: feat/177-reader-host-resources
-- PR: none (draft PR to be opened against feat/176-reader-fonts)
+- PR: #179 (draft, base feat/176-reader-fonts)
 - Plan approved by user: no
 - Security-sensitive: yes
 - Review rounds: 0
