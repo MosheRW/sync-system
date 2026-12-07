@@ -49,6 +49,7 @@ describe('README drift guard (AC22)', () => {
       'READER_BOOK',
       'READER_LIBRARY',
       'READER_UI_LANG',
+      'READER_FONTS',
       'READER_SRC_ORIGINS',
       'READER_FETCH_TIMEOUT_SECONDS',
       'READER_SRC_MAX_BYTES',
