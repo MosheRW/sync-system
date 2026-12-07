@@ -200,6 +200,8 @@ services:
       READER_BOOK: ${READER_BOOK:-}
       READER_LIBRARY: ${READER_LIBRARY:-}
       READER_UI_LANG: ${READER_UI_LANG:-}
+      # self (bundled, default), google (shares visitors' IP with Google) or system.
+      READER_FONTS: ${READER_FONTS:-}
     read_only: true
     cap_drop:
       - ALL
