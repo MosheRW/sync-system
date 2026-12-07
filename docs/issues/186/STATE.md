@@ -2,7 +2,7 @@
 - Path: full
 - Phase: architecture
 - Branch: feat/186-reader-inline-emphasis
-- PR: none
+- PR: #191 (draft, base feat/183-reader-hanukca-display)
 - Plan approved by user: no
 - Security-sensitive: yes (parses and renders untrusted content strings; Trusted Types CSP must hold)
 - Review rounds: 0
