@@ -1272,10 +1272,14 @@ server, never put in a URL and never change the page index.
 
 ### End-to-end checks
 
-`pnpm --filter @mosherw/sync-system-reader test:e2e` runs Playwright (Chromium only,
+`pnpm test:e2e`, run inside `apps/reader`, runs Playwright (Chromium only,
 [ADR 0008](../../docs/decisions/0008-end-to-end-browser-tests.md)) against the
-built reader and sync servers on loopback: run `pnpm build` and
-`pnpm --filter @mosherw/sync-system-reader exec playwright install chromium` first. It
+built reader and sync servers on loopback: run `pnpm install`, `pnpm build`
+and `pnpm exec playwright install chromium` first. In a git worktree nested
+inside another checkout (such as `.claude/worktrees/`), install in the
+worktree itself and run from its `apps/reader`: without its own
+`node_modules`, Node and the tools load the outer checkout's packages
+instead. It
 measures opening a QR link and typing codes until Following (target under
 15 s) and a leader move reaching members (under 1 s), reloads, a 25-second
 leader connection drop, keyboard-only use and zero CSP and Trusted Types
