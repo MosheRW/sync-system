@@ -101,11 +101,89 @@ describe('font tool failures clean up (AC1)', () => {
     expect(stderr).toBe('');
   });
 
+  it('an empty response exits 1 and removes the work dir', async () => {
+    const { fetch } = fakeFetch(() => new Response(null, { status: 200 }));
+    expect(await run(fetch)).toBe(1);
+    expect(stderr).toBe(`fonts: empty response: ${firstUrl}\n`);
+  });
+
   it('reads only the arguments it is given (R7)', async () => {
     const { fetch, calls } = fakeFetch(() => new Response('x', { status: 404 }));
     await expect(
       runFontsTool(['--bogus'], { fetch, tmpRoot, stderr: () => {}, stdout: () => {} }),
     ).rejects.toThrow(/bogus/);
     expect(calls).toHaveLength(0);
+  });
+});
+
+/** An endless body of 512-byte chunks that counts its pulls and records `cancel`. */
+function endlessBody() {
+  const state = { pulls: 0, cancelled: false };
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        state.pulls += 1;
+        controller.enqueue(new Uint8Array(512));
+      },
+      cancel() {
+        state.cancelled = true;
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  return { stream, state };
+}
+
+describe('font tool download size cap (AC2)', () => {
+  it('aborts an endless body as soon as it exceeds the cap, without buffering it', async () => {
+    const { stream, state } = endlessBody();
+    const { fetch, calls } = fakeFetch(() => new Response(stream, { status: 200 }));
+
+    expect(await run(fetch, { maxDownloadBytes: 1024 })).toBe(1);
+    expect(stderr).toBe(`fonts: download too large: ${firstUrl}\n`);
+    expect(state.pulls).toBeLessThanOrEqual(4);
+    expect(state.cancelled).toBe(true);
+    expect(calls).toHaveLength(1);
+    // Redirects still refused, and the request can be aborted (R2).
+    expect(calls[0]!.init?.redirect).toBe('error');
+    expect(calls[0]!.init?.signal?.aborted).toBe(true);
+  });
+
+  it('fails a declared content-length over the cap before reading the body', async () => {
+    const { stream, state } = endlessBody();
+    const { fetch } = fakeFetch(
+      () => new Response(stream, { status: 200, headers: { 'content-length': '2048' } }),
+    );
+
+    expect(await run(fetch, { maxDownloadBytes: 1024 })).toBe(1);
+    expect(stderr).toBe(`fonts: download too large: ${firstUrl}\n`);
+    expect(state.pulls).toBe(0);
+  });
+
+  it.each(['abc', '-1', '1e9', '12'])(
+    'a content-length of %j does not skip the streaming cap',
+    async (declared) => {
+      const { stream, state } = endlessBody();
+      const { fetch } = fakeFetch(
+        () => new Response(stream, { status: 200, headers: { 'content-length': declared } }),
+      );
+
+      expect(await run(fetch, { maxDownloadBytes: 1024 })).toBe(1);
+      expect(stderr).toBe(`fonts: download too large: ${firstUrl}\n`);
+      expect(state.pulls).toBeGreaterThan(0);
+      expect(state.cancelled).toBe(true);
+    },
+  );
+
+  it('a body within the cap still goes through the SHA-256 check (R5)', async () => {
+    const body = new Uint8Array(1024);
+    const actual = createHash('sha256').update(body).digest('hex');
+    const { fetch, calls } = fakeFetch(() => new Response(body, { status: 200 }));
+
+    expect(await run(fetch, { maxDownloadBytes: 1024 })).toBe(1);
+    expect(stderr).toBe(
+      `fonts: SHA-256 mismatch for ${firstUrl}: expected ${first.font.sha256}, got ${actual}\n`,
+    );
+    expect(calls).toHaveLength(1);
   });
 });

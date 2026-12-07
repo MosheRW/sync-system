@@ -53,6 +53,8 @@ export interface FontsToolDeps {
   fetch: typeof fetch;
   /** Where the `reader-fonts-*` work dir is created. */
   tmpRoot: string;
+  /** Largest body accepted per download, in decoded bytes. */
+  maxDownloadBytes: number;
   stdout: (text: string) => void;
   stderr: (text: string) => void;
 }
@@ -60,6 +62,7 @@ export interface FontsToolDeps {
 const defaultDeps = (): FontsToolDeps => ({
   fetch: globalThis.fetch,
   tmpRoot: tmpdir(),
+  maxDownloadBytes: MAX_DOWNLOAD_BYTES,
   stdout: (text) => process.stdout.write(text),
   stderr: (text) => process.stderr.write(text),
 });
@@ -81,12 +84,50 @@ export function sourceUrl(commit: string, path: string): string {
   return `${RAW_BASE}${commit}/${path.split('/').map(encodeURIComponent).join('/')}`;
 }
 
-/** Downloads a pinned file and checks its SHA-256 before anything parses it (C9). */
+/**
+ * Downloads a pinned file and checks its SHA-256 before anything parses it
+ * (C9). The size cap counts the decoded bytes while streaming and aborts as
+ * soon as they exceed it, so an endless or huge body is never buffered
+ * (#180, security R3). `content-length` only allows an early exit (R4).
+ */
 async function download(url: string, expected: string, deps: FontsToolDeps): Promise<Buffer> {
-  const response = await deps.fetch(url, { redirect: 'error' });
-  if (!response.ok) fail(`download failed (${response.status}): ${url}`);
-  const body = Buffer.from(await response.arrayBuffer());
-  if (body.byteLength > MAX_DOWNLOAD_BYTES) fail(`download too large: ${url}`);
+  const controller = new AbortController();
+  const tooLarge = async (reader?: ReadableStreamDefaultReader<Uint8Array>): Promise<never> => {
+    if (reader !== undefined) {
+      // The only catch in `download`: a stream that already errored may reject
+      // `cancel()`, and the "too large" failure below is the one to report.
+      try {
+        await reader.cancel();
+      } catch {
+        // ignored, see above
+      }
+    }
+    controller.abort();
+    return fail(`download too large: ${url}`);
+  };
+
+  const response = await deps.fetch(url, { redirect: 'error', signal: controller.signal });
+  if (!response.ok) {
+    controller.abort();
+    fail(`download failed (${response.status}): ${url}`);
+  }
+  if (response.body === null) fail(`empty response: ${url}`);
+  const declared = response.headers.get('content-length');
+  if (declared !== null && /^\d+$/.test(declared) && Number(declared) > deps.maxDownloadBytes) {
+    await tooLarge();
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > deps.maxDownloadBytes) await tooLarge(reader);
+    chunks.push(value);
+  }
+  const body = Buffer.concat(chunks);
   const actual = sha256(body);
   if (actual !== expected) fail(`SHA-256 mismatch for ${url}: expected ${expected}, got ${actual}`);
   return body;
