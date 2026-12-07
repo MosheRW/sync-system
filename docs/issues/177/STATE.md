@@ -6,7 +6,7 @@
 - Plan approved by user: yes
 - Security-sensitive: yes
 - Review rounds: 2
-- Last updated by: engineer
+- Last updated by: qa
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: opus (NEXT_MODEL) → DONE
@@ -14,6 +14,7 @@
 - engineer implement: opus (rule: security-sensitive) → DONE (one run was cut by an API rate limit and resumed on the same model; nothing was redone)
 - qa validate: opus (NEXT_MODEL) → PASS
 - engineer fix: opus (rule: fix round) → DONE
+- qa validate round 2: opus (rule: round 2) → PASS (one run was cut by an API rate limit and resumed on the same model)
 ## Gate 1 decisions (user)
 1. Default merge mode: `add`.
 2. Layout: one mount `/resources` with `books/` and `fonts/` subfolders.
@@ -41,6 +42,9 @@
 - QA 2/3 (smoke): `books/` and `fonts/` as symlinks are checked (Startup error, exit 1); each `docker run` is cut after `RUN_TIMEOUT` (60 s) and retried; the bind-mounted folder defaults to the git-ignored `apps/reader/tools/smoke/.work/`.
 - QA e2e-in-main-checkout: no absolute path in the repo. The worktree sits inside the main checkout; without its own `pnpm install`, Node resolves packages from the main checkout's `node_modules` (seen in this run: vitest loaded from it before the install). Documented in the README "End-to-end checks".
 - Smoke memory: 6 runs gave cgroup peaks of 201 (first run after the image build), 177, 175, 176 MiB with the fixed image, and 178 and 164 MiB with the pre-fix image `reader-smoke:177`. The 200 MiB gate has little margin; the fix changes no memory path.
+## QA verdict (round 2)
+- PASS on head 3093e60: lint, typecheck, build, unit tests (reader 2061 passed + 4 POSIX-only skips on Windows), reader e2e 32/32, both compose configs, and the container smoke 4 of 4 times (image built from a temporary Dockerfile copy with the base from mirror.gcr.io at the pinned digest). Acceptance criteria 16/16 met. All 5 fix-round advisories verified, with tests. All 28 commits signed.
+- Memory margin: worst-case cgroup memory.peak 165, 165, 164, 166 MiB (gate 200 MiB). The engineer's single 201 MiB reading did not reproduce (my first run after a build also gave 165). Likely page cache charged to the cgroup. The gate is not flaky in normal use. Optional advisory: gate on memory.stat `anon` or re-run once before failing.
 ## Open questions
 - none
 ## Deviations from plan
