@@ -133,11 +133,11 @@ preload; same-origin files from the HTTP cache make the swap short).
 
 **Modes** (`READER_FONTS`, read at startup, never sent to the browser):
 
-| Value            | `<link>` tags in `index.html`                                                                                                                   | CSP                                                                                        |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `self` (default) | `/assets/fonts/fonts-<hash>.css` (faces + roles)                                                                                                | unchanged: `style-src 'self'; font-src 'self'`                                             |
-| `google`         | `https://fonts.googleapis.com/css2?family=...:wght@400;700&...&display=swap`, then `/assets/fonts/fonts-<hash>.css` (roles + any runtime faces) | `style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com` |
-| `system`         | none                                                                                                                                            | unchanged                                                                                  |
+| Value            | `<link>` tags in `index.html`                                                                                                                   | CSP                                                                                             |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `self` (default) | `/assets/fonts/fonts-<hash>.css` (faces + roles)                                                                                                | unchanged: `style-src 'self'; font-src 'self'`                                                  |
+| `google`         | `https://fonts.googleapis.com/css2?family=...:wght@400;700&...&display=swap`, then `/assets/fonts/fonts-<hash>.css` (roles + any runtime faces) | `style-src 'self' https://fonts.googleapis.com/css2; font-src 'self' https://fonts.gstatic.com` |
+| `system`         | none                                                                                                                                            | unchanged                                                                                       |
 
 Only those two directives ever change, only in `google` mode, and only by
 these two constant origins. `require-trusted-types-for 'script'` and
@@ -198,3 +198,17 @@ image's `org.opencontainers.image.licenses` label becomes
 - A later pairing switch is a new ADR (or an amendment at Gate 2), the
   manifest, the files and their licences; the size and coverage tests guard
   it.
+
+## Amendment (#180, 2026-12-07)
+
+In `google` mode `style-src` is now `'self' https://fonts.googleapis.com/css2`
+instead of the whole `https://fonts.googleapis.com` origin (security review
+of #176, L3/A1). Under CSP Level 3 a source path that doesn't end in `/`
+matches only that exact path (the query is ignored), so the stylesheet
+`/css2?family=...&display=swap` still loads and no other path on the host
+can; after a redirect only scheme, host and port are checked, so nothing
+loads that the origin-only source would have blocked. The Google stylesheet
+holds only `@font-face` rules with `fonts.gstatic.com` URLs (`font-src`,
+unchanged). The server builds the `<link>` URL and the CSP source from one
+constant. The decision (modes, origins, the other directives, `self` and
+`system` byte-identical) is otherwise unchanged.

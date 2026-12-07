@@ -300,11 +300,11 @@ logs nothing per request (query strings carry URLs).
 
 The CSP depends on `READER_FONTS` in exactly two directives:
 
-| `READER_FONTS`   | `style-src`                           | `font-src`                         |
-| ---------------- | ------------------------------------- | ---------------------------------- |
-| `self` (default) | `'self'`                              | `'self'`                           |
-| `system`         | `'self'`                              | `'self'`                           |
-| `google`         | `'self' https://fonts.googleapis.com` | `'self' https://fonts.gstatic.com` |
+| `READER_FONTS`   | `style-src`                                | `font-src`                         |
+| ---------------- | ------------------------------------------ | ---------------------------------- |
+| `self` (default) | `'self'`                                   | `'self'`                           |
+| `system`         | `'self'`                                   | `'self'`                           |
+| `google`         | `'self' https://fonts.googleapis.com/css2` | `'self' https://fonts.gstatic.com` |
 
 `self` and `system` send the same CSP as before #176, byte for byte. In
 `google` mode nothing else widens: `script-src`, `img-src` and

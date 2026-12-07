@@ -100,7 +100,8 @@ Rules that follow from these choices:
   policy needs a named policy in the CSP (never `*`, `default` or
   `'allow-duplicates'`), a README note and a security plan review.
 - The CSP widens `style-src` and `font-src` only with `READER_FONTS=google`,
-  and only by the two constant origins `https://fonts.googleapis.com` and
+  and only by two constant sources: `https://fonts.googleapis.com/css2`
+  (path-restricted: the stylesheet endpoint only, #180) and
   `https://fonts.gstatic.com`; `self` and `system` keep it byte-identical.
 - Every font face (bundled or, later, mounted) passes the same strict
   validators before it reaches the served CSS or `<link>` tags; `url()`
