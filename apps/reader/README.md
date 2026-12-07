@@ -162,6 +162,10 @@ settings are under [Groups](#groups).
 | `READER_LIBRARY`               | `on` \| `off`                                           | `off` for `single-book`, else `on` | `off`                         |
 | `READER_UI_LANG`               | `auto` \| `en` \| `he`                                  | `auto` (browser languages)         | `he`                          |
 | `READER_FONTS`                 | `self` \| `google` \| `system`                          | `self` (bundled fonts)             | `google`                      |
+| `READER_FONT_UI`               | a bundled or mounted font family name                   | the manifest's UI font             | `Noto Sans Hebrew`            |
+| `READER_FONT_READING`          | a bundled or mounted font family name                   | the manifest's reading font        | `My Serif`                    |
+| `READER_RESOURCES_DIR`         | absolute path of a mounted folder                       | unset (image: `/resources`)        | `/resources`                  |
+| `READER_RESOURCES_MODE`        | `add` \| `replace`                                      | `add`                              | `replace`                     |
 | `READER_SRC_ORIGINS`           | comma-separated exact origins                           | empty: `?src` disabled             | `https://content.example.org` |
 | `READER_FETCH_TIMEOUT_SECONDS` | integer 1-120                                           | `15`                               | `30`                          |
 | `READER_SRC_MAX_BYTES`         | integer 1024-52428800                                   | `5242880` (5 MiB)                  | `1048576`                     |
