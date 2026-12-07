@@ -2,7 +2,7 @@
 
 - Status: Accepted (Gate 2, 2026-12-07: user chose A1, B1, C1, D1, E1
   and F2, refusing every symlink, instead of the recommended F1; totals
-  64 MiB books / 16 MiB fonts, conditional on the memory smoke)
+  32 MiB books / 16 MiB fonts after the memory smoke)
 - Date: 2026-12-07
 - Issue: #177
 - Extends: [ADR 0005](0005-reader-configuration-and-content-selection.md)
@@ -164,7 +164,7 @@ through `shown()`.
 
 |                             | Per file                | Count                                    | Total  |
 | --------------------------- | ----------------------- | ---------------------------------------- | ------ |
-| Books                       | 5 MiB (5,242,880 bytes) | 500                                      | 64 MiB |
+| Books                       | 5 MiB (5,242,880 bytes) | 500                                      | 32 MiB |
 | Fonts                       | 2 MiB (2,097,152 bytes) | 20                                       | 16 MiB |
 | Directory entries looked at |                         | books 2,000, fonts 200 (over all levels) |        |
 
@@ -174,9 +174,12 @@ actually read. Once a budget is used up nothing more is opened, and one
 line `Resources: books: limit reached (<n> files), <m> more not read` (or
 `bytes`) replaces the per-file lines. Rejected-file lines stop after 100,
 followed by one count line. A directory with more entries than the entries
-cap is skipped with one line. Totals were set at Gate 2 (64 MiB / 16 MiB),
-conditional on a container smoke under `--memory 256m` staying below about
-200 MiB peak RSS; otherwise the books total is 32 MiB.
+cap is skipped with one line. Gate 2 set 64 MiB / 16 MiB, conditional on
+a container smoke under `--memory 256m` staying below about 200 MiB peak
+RSS, else 32 MiB for books. The smoke
+(`apps/reader/tools/smoke/mounted-resources.sh`) measured a cgroup peak of
+207 MiB with 64 MiB and 167 MiB with 32 MiB, so the books total is
+32 MiB.
 
 **Reading the folder (security controls R1-R12, at startup only):**
 

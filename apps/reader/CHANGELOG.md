@@ -7,6 +7,21 @@ reader release ([ADR 0023](../../docs/decisions/0023-reader-version-tag-and-imag
 
 ## Unreleased
 
+- Your own books and fonts (#177,
+  [ADR 0035](../../docs/decisions/0035-reader-host-mounted-books-and-fonts.md)):
+  the production server reads `books/<namespace>/<slug>.json` and
+  `fonts/<Family_Name>-<weight>.woff2` once at startup from a folder
+  mounted read-only at `/resources` (`READER_RESOURCES_DIR`, the image's
+  default). `READER_RESOURCES_MODE=add|replace` (default `add`) lists them
+  next to or instead of the bundled books; `READER_FONT_UI` and
+  `READER_FONT_READING` pick the fonts by family name. Symlinks are
+  refused; reading stops at 500 books / 32 MiB and 20 fonts / 16 MiB.
+  Everything in the folder is public. `/health` shows the counts when a
+  folder is mounted; without one nothing changes.
+- The library index is now injected into `index.html` (`#reader-library`)
+  and checked again in the browser; a loaded book must carry the requested
+  content ID.
+
 - Web fonts (#176,
   [ADR 0034](../../docs/decisions/0034-reader-web-fonts-and-delivery-modes.md)):
   Noto Sans Hebrew for the interface and Noto Serif Hebrew for book text

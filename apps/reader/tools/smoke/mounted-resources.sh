@@ -9,8 +9,8 @@
 #   IMAGE=reader:test bash apps/reader/tools/smoke/mounted-resources.sh
 #
 # Needs docker and curl (Git Bash works). Exits non-zero on the first
-# failed check. Prints the peak memory; the books budget stays 64 MiB only
-# while the peak RSS is under MAX_PEAK_MIB (Gate 2 Q3).
+# failed check. Prints the peak memory, which must stay under MAX_PEAK_MIB
+# (Gate 2 Q3: 64 MiB of books measured 207 MiB, so the budget is 32 MiB).
 set -euo pipefail
 
 # Git Bash: never rewrite the in-container paths given to docker.

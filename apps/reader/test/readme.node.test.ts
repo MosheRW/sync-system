@@ -31,6 +31,7 @@ describe('README drift guard (AC22)', () => {
       '## Direction rules',
       '### Writing mixed-direction text',
       '## Adding a bundled book',
+      '## Your own books and fonts',
       '## Authoring aid',
       '## Groups',
       '### Sync settings',

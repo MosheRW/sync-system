@@ -268,6 +268,108 @@ The font files are made by a pinned, offline tool from the
 [`fonts/README.md`](fonts/README.md) for their provenance, how to rebuild
 and verify them, and how to switch to another pairing.
 
+## Your own books and fonts
+
+The production server can add your own books and fonts from one folder
+mounted read-only into the container
+([ADR 0035](../../docs/decisions/0035-reader-host-mounted-books-and-fonts.md)).
+The image looks at `/resources` (`READER_RESOURCES_DIR`); nothing changes
+when no folder is mounted there. The folder is read **once at startup**:
+restart the container to pick up changes. `pnpm dev` and `pnpm preview`
+never read it.
+
+```text
+my-resources/
+  books/
+    my-org/                    # the content ID's namespace
+      morning-prayer.json      # content ID my-org/morning-prayer
+  fonts/
+    My_Serif.woff2             # family "My Serif", weight 400
+    My_Serif-700.woff2         # family "My Serif", weight 700
+```
+
+```sh
+chmod -R a+rX my-resources     # readable by the image's user (uid 1000); never 777
+docker run -d -p 8080:8080 --read-only \
+  -v "$PWD/my-resources:/resources:ro" \
+  -e READER_FONT_READING="My Serif" \
+  ghcr.io/mosherw/sync-system-reader:X.Y.Z
+```
+
+With compose, uncomment the reader's `volumes:` example in `compose.yaml`
+(`./my-resources:/resources:ro`) or `compose.production.yaml`, and set the
+variables in the env file ([production](../../docs/production.md#variables)).
+
+**Everything in the folder is public.** Every book and font is served to
+every visitor without a login; mount only what you may publish.
+
+### Books
+
+- `books/<namespace>/<slug>.json`, one book per file, at most 5 MiB each:
+  the same document as a bundled book (schema version 1 or 2, the same
+  limits). Its `contentId` must be `<namespace>/<slug>`, the path it is
+  stored at; names use `a-z`, `0-9`, `.` and `-`.
+- `READER_RESOURCES_MODE=add` (default): your books are listed next to the
+  bundled ones. A mounted book with the ID of a bundled one replaces it
+  (one log line). `replace`: the library lists only your books, and a
+  missing folder is a startup error. In `add` mode an empty or missing
+  folder is the same as no folder.
+- `READER_BOOK` may name a mounted book. `READER_LIBRARY=on` with no book
+  at all in `replace` mode is a `Config error`.
+- A book is served at `/assets/books/<hash>.json` (32 hex characters of its
+  SHA-256), cached for a year; the library index is in the page.
+- Changing a book changes its text, so groups that compare the
+  [fingerprint](#fingerprint) see a new version: restart all readers with
+  the same folder.
+
+### Fonts
+
+- `fonts/<Family_Name>[-<weight>].woff2`: `_` stands for a space in the
+  family name (letters, digits and spaces, up to 64), the weight is 100-900
+  in hundreds (none means 400). At most 2 MiB per file. Only real WOFF2
+  files are accepted; one file per family and weight.
+- `READER_FONT_UI` and `READER_FONT_READING` pick the family for the
+  interface and the book text, by name, from the bundled or mounted
+  families. An unknown name is a `Config error`.
+- A mounted family with the name of a bundled one (`Noto Serif Hebrew`)
+  replaces it (one log line).
+- `READER_FONTS=self` and `google`: mounted fonts are served by the reader
+  itself at `/assets/fonts/mounted-<weight>-<hash>.woff2` (with `google`,
+  a replaced family is no longer asked from Google). `system`: mounted
+  fonts are ignored (one log line) and the role settings only warn.
+- Mounted fonts cover every character they have, so they can change how
+  any text looks. **You are responsible for the fonts' licences**; the
+  stylesheet says so in a comment.
+
+### Limits and logs
+
+|         | Per file | Files read | Bytes read | Folder entries looked at |
+| ------- | -------- | ---------- | ---------- | ------------------------ |
+| `books` | 5 MiB    | 500        | 32 MiB     | 2,000                    |
+| `fonts` | 2 MiB    | 20         | 16 MiB     | 200                      |
+
+The limits count every file opened, valid or not, and keep the reader
+under the production memory limit; they are not settings. Past a limit
+nothing more is read, and one line says so.
+
+- Symlinks are refused, whatever they point to; FIFOs, devices and other
+  non-regular files are skipped. Names starting with `.` are ignored
+  without a line; other names that don't fit are skipped.
+- Every skipped file is one line on stderr,
+  `Resources: books/my-org/bad.json skipped: <reason>` (at most 100 per
+  subfolder, then a count), followed by a summary,
+  `Resources: 2 of 3 books and 1 of 1 fonts loaded from /resources (mode add)`.
+  A bad file never stops the reader; an unreadable folder does
+  ([startup errors](../../docs/startup-errors.md)).
+- `/health` then also shows the counts (never names or paths), for example
+  `"resources":{"mode":"add","books":{"loaded":2,"rejected":1},"fonts":{"loaded":1,"rejected":0}}`.
+
+The container check is
+[`tools/smoke/mounted-resources.sh`](tools/smoke/mounted-resources.sh): it
+runs the image read-only with `--memory 256m` and checks `/health`, the
+served bytes, the CSP, symlinks, a FIFO, and the memory peak of a folder at
+the limits (167 MiB measured, gate 200 MiB).
+
 ## Fetched content (`?src`)
 
 `?src` is **off by default**
