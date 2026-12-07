@@ -35,10 +35,34 @@ const CONTAINER_SCRIPT = [
 
 const sha256 = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
 
-function fail(message: string): never {
-  process.stderr.write(`fonts: ${message}\n`);
-  process.exit(1);
+/** An expected failure: `runFontsTool` prints `fonts: <message>` and returns 1. */
+export class FontsToolError extends Error {
+  override name = 'FontsToolError';
 }
+
+/**
+ * Stops the run. Throws instead of exiting, so the `finally` that removes the
+ * temp work dir always runs (#180, security R1).
+ */
+function fail(message: string): never {
+  throw new FontsToolError(message);
+}
+
+/** What `runFontsTool` uses from the outside world; tests replace it. */
+export interface FontsToolDeps {
+  fetch: typeof fetch;
+  /** Where the `reader-fonts-*` work dir is created. */
+  tmpRoot: string;
+  stdout: (text: string) => void;
+  stderr: (text: string) => void;
+}
+
+const defaultDeps = (): FontsToolDeps => ({
+  fetch: globalThis.fetch,
+  tmpRoot: tmpdir(),
+  stdout: (text) => process.stdout.write(text),
+  stderr: (text) => process.stderr.write(text),
+});
 
 /** apps/reader, found from this file (source or compiled to dist-tools/). */
 function readerRoot(): string {
@@ -58,8 +82,8 @@ export function sourceUrl(commit: string, path: string): string {
 }
 
 /** Downloads a pinned file and checks its SHA-256 before anything parses it (C9). */
-async function download(url: string, expected: string): Promise<Buffer> {
-  const response = await fetch(url, { redirect: 'error' });
+async function download(url: string, expected: string, deps: FontsToolDeps): Promise<Buffer> {
+  const response = await deps.fetch(url, { redirect: 'error' });
   if (!response.ok) fail(`download failed (${response.status}): ${url}`);
   const body = Buffer.from(await response.arrayBuffer());
   if (body.byteLength > MAX_DOWNLOAD_BYTES) fail(`download too large: ${url}`);
@@ -101,7 +125,12 @@ interface Built {
   outDir: string;
 }
 
-async function build(root: string, manifest: FontsManifestSource, work: string): Promise<Built> {
+async function build(
+  root: string,
+  manifest: FontsManifestSource,
+  work: string,
+  deps: FontsToolDeps,
+): Promise<Built> {
   const inDir = join(work, 'in');
   const outDir = join(work, 'out');
   mkdirSync(inDir, { recursive: true });
@@ -110,9 +139,9 @@ async function build(root: string, manifest: FontsManifestSource, work: string):
   const licences = new Map<string, Buffer>();
   for (const family of manifest.families) {
     const { commit, font, licence } = family.source;
-    const fontBody = await download(sourceUrl(commit, font.path), font.sha256);
+    const fontBody = await download(sourceUrl(commit, font.path), font.sha256, deps);
     writeFileSync(join(inDir, `${family.slug}.ttf`), fontBody);
-    const licenceBody = await download(sourceUrl(commit, licence.path), licence.sha256);
+    const licenceBody = await download(sourceUrl(commit, licence.path), licence.sha256, deps);
     if (sha256(licenceBody) !== family.licence.sha256) {
       fail(`${family.slug}: licence.sha256 differs from source.licence.sha256`);
     }
@@ -171,8 +200,33 @@ async function build(root: string, manifest: FontsManifestSource, work: string):
   return { faces, licences, outDir };
 }
 
-async function main(): Promise<void> {
-  const { values } = parseArgs({ options: { check: { type: 'boolean', default: false } } });
+/**
+ * Runs the tool with `argv` (never `process.argv`, security R7). Returns the
+ * exit code: 0 on success, 1 after printing `fonts: <message>` for a
+ * `FontsToolError`. Any other error is rethrown after the cleanup ran.
+ */
+export async function runFontsTool(
+  argv: readonly string[],
+  overrides: Partial<FontsToolDeps> = {},
+): Promise<number> {
+  const deps = { ...defaultDeps(), ...overrides };
+  try {
+    await run(argv, deps);
+    return 0;
+  } catch (error) {
+    if (!(error instanceof FontsToolError)) throw error;
+    deps.stderr(`fonts: ${error.message}\n`);
+    return 1;
+  }
+}
+
+async function run(argv: readonly string[], deps: FontsToolDeps): Promise<void> {
+  const { values } = parseArgs({
+    args: [...argv],
+    options: { check: { type: 'boolean', default: false } },
+    strict: true,
+    allowPositionals: false,
+  });
   const root = readerRoot();
   const fontsDir = join(root, 'fonts');
   const manifestPath = join(fontsDir, 'fonts.json');
@@ -180,9 +234,9 @@ async function main(): Promise<void> {
   if (!parsed.success) fail('fonts.json does not match the manifest schema');
   const manifest = parsed.data;
 
-  const work = mkdtempSync(join(tmpdir(), 'reader-fonts-'));
+  const work = mkdtempSync(join(deps.tmpRoot, 'reader-fonts-'));
   try {
-    const built = await build(root, manifest, work);
+    const built = await build(root, manifest, work, deps);
 
     if (values.check) {
       const problems: string[] = [];
@@ -205,9 +259,7 @@ async function main(): Promise<void> {
           ) {
             problems.push(`${family.slug}/${face.file}: rebuilt ${face.sha256} differs`);
           } else {
-            process.stdout.write(
-              `ok  ${family.slug}/${face.file}  ${face.bytes} B  ${face.sha256}\n`,
-            );
+            deps.stdout(`ok  ${family.slug}/${face.file}  ${face.bytes} B  ${face.sha256}\n`);
           }
         }
         const licencePath = join(fontsDir, family.slug, 'OFL.txt');
@@ -218,11 +270,11 @@ async function main(): Promise<void> {
         ) {
           problems.push(`${family.slug}/OFL.txt differs from the pinned source`);
         } else {
-          process.stdout.write(`ok  ${family.slug}/OFL.txt  ${family.licence.sha256}\n`);
+          deps.stdout(`ok  ${family.slug}/OFL.txt  ${family.licence.sha256}\n`);
         }
       }
       if (problems.length > 0) fail(`--check failed:\n${problems.map((p) => `  ${p}`).join('\n')}`);
-      process.stdout.write(`--check: all ${compared} files equal the committed hashes\n`);
+      deps.stdout(`--check: all ${compared} files equal the committed hashes\n`);
       return;
     }
 
@@ -237,7 +289,7 @@ async function main(): Promise<void> {
     }
     writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
     const total = manifest.families.flatMap((f) => f.faces).reduce((sum, f) => sum + f.bytes, 0);
-    process.stdout.write(
+    deps.stdout(
       `wrote ${manifest.families.length} families, total ${total} bytes; run prettier on fonts.json\n`,
     );
   } finally {
@@ -245,4 +297,15 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
+/** True when this file is the entry point, so importing it (tests) runs nothing. */
+function isMain(): boolean {
+  const entry = process.argv[1];
+  if (entry === undefined) return false;
+  const here = fileURLToPath(import.meta.url);
+  const there = resolve(entry);
+  return process.platform === 'win32' ? here.toLowerCase() === there.toLowerCase() : here === there;
+}
+
+if (isMain()) {
+  process.exitCode = await runFontsTool(process.argv.slice(2));
+}
