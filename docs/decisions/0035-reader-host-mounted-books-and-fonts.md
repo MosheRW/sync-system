@@ -57,7 +57,7 @@ Forces:
 
 1. **The server injects the merged library index into `index.html`
    (recommended)**, as a `<script type="application/json"
-   id="reader-library">` block in a new `<!--reader-library-->`
+id="reader-library">` block in a new `<!--reader-library-->`
    placeholder, exactly like the config block (ADR 0005 E1). No extra
    request, no loading state, CSP-safe (never executed), `<`/`>`/`&`/U+2028/
    U+2029 escaped by the same `serialiseConfig`-style escaping. The block is
@@ -150,23 +150,23 @@ skipped, dotfiles are skipped silently):
 
 **Settings** (server only, never in `PublicConfig`):
 
-| Variable | Values | Default | Rules |
-|---|---|---|---|
-| `READER_RESOURCES_DIR` | absolute path | unset (image: `/resources`) | not absolute or contains NUL: `Config error`; missing folder: nothing loaded, behaves as today |
-| `READER_RESOURCES_MODE` | `add` \| `replace` | `add` | other value: `Config error`; `replace` with the folder missing: `Startup error` |
-| `READER_FONT_UI` | a family name | manifest role | family pattern (C1) else `Config error`; must name a known family after loading, else `Config error` |
-| `READER_FONT_READING` | a family name | manifest role | same |
+| Variable                | Values             | Default                     | Rules                                                                                                |
+| ----------------------- | ------------------ | --------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `READER_RESOURCES_DIR`  | absolute path      | unset (image: `/resources`) | not absolute or contains NUL: `Config error`; missing folder: nothing loaded, behaves as today       |
+| `READER_RESOURCES_MODE` | `add` \| `replace` | `add`                       | other value: `Config error`; `replace` with the folder missing: `Startup error`                      |
+| `READER_FONT_UI`        | a family name      | manifest role               | family pattern (C1) else `Config error`; must name a known family after loading, else `Config error` |
+| `READER_FONT_READING`   | a family name      | manifest role               | same                                                                                                 |
 
 Exact, case-sensitive values via the existing `parseChoice`; values shown
 through `shown()`.
 
 **Limits** (constants in `server/resources/limits.ts`, not settings):
 
-| | Per file | Count | Total |
-|---|---|---|---|
-| Books | 5 MiB (5,242,880 bytes) | 500 | 64 MiB |
-| Fonts | 2 MiB (2,097,152 bytes) | 20 | 16 MiB |
-| Directory entries looked at | | books 2,000, fonts 200 (over all levels) | |
+|                             | Per file                | Count                                    | Total  |
+| --------------------------- | ----------------------- | ---------------------------------------- | ------ |
+| Books                       | 5 MiB (5,242,880 bytes) | 500                                      | 64 MiB |
+| Fonts                       | 2 MiB (2,097,152 bytes) | 20                                       | 16 MiB |
+| Directory entries looked at |                         | books 2,000, fonts 200 (over all levels) |        |
 
 The count and total caps are **read budgets** (security S3): every file
 opened uses them up, valid or not, and the bytes counted are the bytes
@@ -223,7 +223,7 @@ conditional on a container smoke under `--memory 256m` staying below about
   sorted order wins, the second is rejected.
 - **R10. No mounted free text in CSS** (#176 M1, C2). The licence comment
   gets only the constant line `Operator-provided fonts: licensing is the
-  operator's responsibility.` when mounted faces exist. No `OFL.txt` or
+operator's responsibility.` when mounted faces exist. No `OFL.txt` or
   other metadata is read from the mount.
 - **R11. Logs.** One line per rejected file and per override on `stderr`:
   `Resources: books/acme/x.json skipped: <reason>`; the relative path and
@@ -250,11 +250,11 @@ entries use the `virtual:reader-library` loaders.
 
 **Fonts per `READER_FONTS` mode (ADR 0034):**
 
-| Mode | Mounted faces | Role settings | CSP |
-|---|---|---|---|
-| `self` | rendered in the self stylesheet, served from the map | applied | unchanged |
-| `google` | rendered in the self stylesheet (same origin); a bundled family a mounted family replaces is dropped from the Google URL | applied | the `google` CSP of ADR 0034, unchanged by mounted fonts |
-| `system` | not rendered, not served; one log line `Resources: READER_FONTS=system, N mounted fonts not used` | ignored with a `Warning:` line | unchanged |
+| Mode     | Mounted faces                                                                                                            | Role settings                  | CSP                                                      |
+| -------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------ | -------------------------------------------------------- |
+| `self`   | rendered in the self stylesheet, served from the map                                                                     | applied                        | unchanged                                                |
+| `google` | rendered in the self stylesheet (same origin); a bundled family a mounted family replaces is dropped from the Google URL | applied                        | the `google` CSP of ADR 0034, unchanged by mounted fonts |
+| `system` | not rendered, not served; one log line `Resources: READER_FONTS=system, N mounted fonts not used`                        | ignored with a `Warning:` line | unchanged                                                |
 
 **CSP.** Byte-identical to ADR 0034's output for the same mode; a test
 asserts it with a mounted folder.
