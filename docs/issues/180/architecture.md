@@ -195,5 +195,16 @@ well-specified, but the hard rule excludes sonnet.
 4. `docs(reader): amend adr 0034 and note digit widths and the size cap`
    (ADR 0034 amendment + table, `docs/conventions.md`, `apps/reader/README.md`,
    `apps/reader/fonts/README.md`)
+Added at Gate 2 (user decision, advisories A1 and A2 of `security.md`),
+committed after chunk 2 as their own `fix(reader)` commits:
+
+- A1. `fix(reader): time out a stalled font download` (2-minute total limit
+  per download, injectable; test: stalled headers and stalled body fail
+  with `download timed out`, temp dir removed)
+- A2. `fix(reader): stage the font tool's output before swapping it in`
+  (`writeFonts` writes into a staging copy next to `apps/reader/fonts`, then
+  swaps it in; tests on temp dirs: a failed write or swap leaves the folder
+  unchanged)
+
 5. Not a commit: update PR #178's body (ADR 0034 Accepted, 12 chunk boxes
    ticked) with `gh pr edit 178 --body-file`.
