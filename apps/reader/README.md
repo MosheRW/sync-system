@@ -302,6 +302,9 @@ variables in the env file ([production](../../docs/production.md#variables)).
 
 **Everything in the folder is public.** Every book and font is served to
 every visitor without a login; mount only what you may publish.
+`READER_LIBRARY=off` and `READER_ENTRY=single-book` do not hide mounted
+books: the library index is in every page, so each book in it can be
+downloaded.
 
 ### Books
 
@@ -338,8 +341,11 @@ every visitor without a login; mount only what you may publish.
   a replaced family is no longer asked from Google). `system`: mounted
   fonts are ignored (one log line) and the role settings only warn.
 - Mounted fonts cover every character they have, so they can change how
-  any text looks. **You are responsible for the fonts' licences**; the
-  stylesheet says so in a comment.
+  any text looks. A font that replaces a bundled family by name is used
+  for the bundled books too, and its glyphs can draw other letters than
+  the text holds: the page can show different words than the book's
+  bytes. **You are responsible for the fonts' licences**; the stylesheet
+  says so in a comment.
 
 ### Limits and logs
 
