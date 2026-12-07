@@ -2,7 +2,7 @@
 - Path: full
 - Phase: architecture
 - Branch: feat/176-reader-fonts
-- PR: none
+- PR: #178
 - Plan approved by user: no
 - Security-sensitive: yes
 - Review rounds: 0
