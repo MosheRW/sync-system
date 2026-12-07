@@ -5,14 +5,15 @@
 - PR: #179 (ready for review, base feat/176-reader-fonts)
 - Plan approved by user: yes
 - Security-sensitive: yes
-- Review rounds: 1
-- Last updated by: qa
+- Review rounds: 2
+- Last updated by: engineer
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: opus (NEXT_MODEL) → DONE
 - security plan: opus (rule) → PASS
 - engineer implement: opus (rule: security-sensitive) → DONE (one run was cut by an API rate limit and resumed on the same model; nothing was redone)
 - qa validate: opus (NEXT_MODEL) → PASS
+- engineer fix: opus (rule: fix round) → DONE
 ## Gate 1 decisions (user)
 1. Default merge mode: `add`.
 2. Layout: one mount `/resources` with `books/` and `fonts/` subfolders.
@@ -33,6 +34,13 @@
 - POSIX-only unit tests (symlink, FIFO, unreadable file) skip on Windows; the container smoke covers symlinks and a FIFO on Linux.
 ## QA verdict (round 1)
 - PASS: lint, typecheck, build, unit tests (4 POSIX-only scan tests skipped on Windows), reader e2e 32/32, both compose configs, and the container smoke (PASS, cgroup peak 164 MiB at 32 MiB books; image built from the Dockerfile with the base from mirror.gcr.io at the pinned digest). Acceptance criteria 16/16 met. Three non-blocking advisories in the PR comment (files-map clash check, symlinked subfolder not in the smoke, smoke hang with bind mounts from %TEMP%).
+## Fix round 1 (engineer, user asked at Gate 3 to fix all advisories)
+- Security L (README): mounted books are reachable with `READER_LIBRARY=off` and `single-book`; a font replacing a bundled family can show other words.
+- Security L (`scan.ts`): bytes read before a failed read are charged to the byte budget (a read fails only below `limit`, so the budget is never overshot).
+- QA 1 (`run.ts`): a mounted book or font at the path of a `dist/` file is `Startup error: a mounted book or font has the path of a file in dist/ (rebuild the reader)` (architecture 4.1 step 7), listed in docs/startup-errors.md.
+- QA 2/3 (smoke): `books/` and `fonts/` as symlinks are checked (Startup error, exit 1); each `docker run` is cut after `RUN_TIMEOUT` (60 s) and retried; the bind-mounted folder defaults to the git-ignored `apps/reader/tools/smoke/.work/`.
+- QA e2e-in-main-checkout: no absolute path in the repo. The worktree sits inside the main checkout; without its own `pnpm install`, Node resolves packages from the main checkout's `node_modules` (seen in this run: vitest loaded from it before the install). Documented in the README "End-to-end checks".
+- Smoke memory: 6 runs gave cgroup peaks of 201 (first run after the image build), 177, 175, 176 MiB with the fixed image, and 178 and 164 MiB with the pre-fix image `reader-smoke:177`. The 200 MiB gate has little margin; the fix changes no memory path.
 ## Open questions
 - none
 ## Deviations from plan
@@ -46,4 +54,5 @@
 - `prepareFonts` returns `replaced` (for the replace log lines) and takes the role overrides.
 - Extra commit `test(reader): keep the dev/ino swap test exact for large inode numbers` (Windows inode numbers above 2^53).
 - README env rows (chunk 2) and `docs/startup-errors.md` rows (chunks 2, 6, 8) were added with the code, so the drift-guard tests kept passing; the docs chunk added the rest.
-- The smoke script retries `docker run` (Docker Desktop on Windows sometimes drops the first create of a fresh bind mount).
+- The smoke script retries `docker run` (Docker Desktop on Windows sometimes drops the first create of a fresh bind mount); fix round 1 adds a `timeout` per attempt and a repo work folder.
+- Fix round 1: new Startup error text `fileClash` (planned as `fileClash` in architecture.md, dropped in implementation, now added for the files map). README and the Playwright config comment now say to run the e2e inside `apps/reader`.
