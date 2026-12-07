@@ -187,3 +187,43 @@ describe('font tool download size cap (AC2)', () => {
     expect(calls).toHaveLength(1);
   });
 });
+
+/** Rejects with the signal's reason once it aborts, like Node's `fetch`. */
+const onAbort = (signal: AbortSignal | null | undefined, reject: (reason: unknown) => void) =>
+  signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+
+describe('font tool download timeout (A1)', () => {
+  it('fails a download whose response never arrives', async () => {
+    const { fetch, calls } = fakeFetch(
+      (init) => new Promise<Response>((_resolve, reject) => onAbort(init?.signal, reject)),
+    );
+
+    expect(await run(fetch, { downloadTimeoutMs: 50 })).toBe(1);
+    expect(stderr).toBe(`fonts: download timed out: ${firstUrl}\n`);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('fails a body that stalls after its first bytes', async () => {
+    let pulls = 0;
+    const { fetch } = fakeFetch((init) => {
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          start(controller) {
+            onAbort(init?.signal, (reason) => controller.error(reason));
+          },
+          pull(controller) {
+            pulls += 1;
+            // One chunk, then nothing ever again.
+            if (pulls === 1) controller.enqueue(new Uint8Array(16));
+            return new Promise<void>(() => {});
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      return new Response(stream, { status: 200 });
+    });
+
+    expect(await run(fetch, { downloadTimeoutMs: 50 })).toBe(1);
+    expect(stderr).toBe(`fonts: download timed out: ${firstUrl}\n`);
+  });
+});

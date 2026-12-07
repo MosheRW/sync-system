@@ -25,6 +25,8 @@ import {
 export const SOURCE_DATE_EPOCH = '1796342400';
 /** Largest source file downloaded. */
 const MAX_DOWNLOAD_BYTES = 16 * 1024 * 1024;
+/** Longest time one download (headers and body) may take (#180, advisory A1). */
+const DOWNLOAD_TIMEOUT_MS = 120_000;
 const RAW_BASE = 'https://raw.githubusercontent.com/google/fonts/';
 /** The only program the container runs: instance at one weight, then subset to WOFF2. */
 const CONTAINER_SCRIPT = [
@@ -55,6 +57,8 @@ export interface FontsToolDeps {
   tmpRoot: string;
   /** Largest body accepted per download, in decoded bytes. */
   maxDownloadBytes: number;
+  /** Longest time one download may take, in milliseconds. */
+  downloadTimeoutMs: number;
   stdout: (text: string) => void;
   stderr: (text: string) => void;
 }
@@ -63,6 +67,7 @@ const defaultDeps = (): FontsToolDeps => ({
   fetch: globalThis.fetch,
   tmpRoot: tmpdir(),
   maxDownloadBytes: MAX_DOWNLOAD_BYTES,
+  downloadTimeoutMs: DOWNLOAD_TIMEOUT_MS,
   stdout: (text) => process.stdout.write(text),
   stderr: (text) => process.stderr.write(text),
 });
@@ -89,9 +94,26 @@ export function sourceUrl(commit: string, path: string): string {
  * (C9). The size cap counts the decoded bytes while streaming and aborts as
  * soon as they exceed it, so an endless or huge body is never buffered
  * (#180, security R3). `content-length` only allows an early exit (R4).
+ * The whole download (headers and body) has a time limit (A1).
  */
 async function download(url: string, expected: string, deps: FontsToolDeps): Promise<Buffer> {
   const controller = new AbortController();
+  const timeout = AbortSignal.timeout(deps.downloadTimeoutMs);
+  const signal = AbortSignal.any([controller.signal, timeout]);
+  /**
+   * Awaits one step of the download. A rejection caused by the time limit
+   * becomes `download timed out`; any other rejection passes through
+   * unchanged (no catch block, nothing is swallowed).
+   */
+  const timed = async <T>(step: Promise<T>): Promise<T> => {
+    const outcome = await step.then(
+      (value) => ({ ok: true as const, value }),
+      (error: unknown) => ({ ok: false as const, error }),
+    );
+    if (outcome.ok) return outcome.value;
+    if (timeout.aborted) fail(`download timed out: ${url}`);
+    throw outcome.error;
+  };
   const tooLarge = async (reader?: ReadableStreamDefaultReader<Uint8Array>): Promise<never> => {
     if (reader !== undefined) {
       // The only catch in `download`: a stream that already errored may reject
@@ -106,7 +128,7 @@ async function download(url: string, expected: string, deps: FontsToolDeps): Pro
     return fail(`download too large: ${url}`);
   };
 
-  const response = await deps.fetch(url, { redirect: 'error', signal: controller.signal });
+  const response = await timed(deps.fetch(url, { redirect: 'error', signal }));
   if (!response.ok) {
     controller.abort();
     fail(`download failed (${response.status}): ${url}`);
@@ -121,7 +143,7 @@ async function download(url: string, expected: string, deps: FontsToolDeps): Pro
   const chunks: Uint8Array[] = [];
   let total = 0;
   for (;;) {
-    const { done, value } = await reader.read();
+    const { done, value } = await timed(reader.read());
     if (done) break;
     total += value.byteLength;
     if (total > deps.maxDownloadBytes) await tooLarge(reader);
