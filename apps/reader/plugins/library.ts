@@ -5,6 +5,7 @@ import type { Plugin } from 'vite';
 import { ConfigError } from '../src/config/config-error.js';
 import { type EnvSource, type ReaderConfig, parseReaderConfig } from '../src/config/schema.js';
 import { securityHeaders } from '../server/headers.js';
+import { type DevFonts, devFonts, fontAssetsMiddleware } from './fonts.js';
 import { renderIndexHtml } from '../server/html.js';
 import type { ContentError } from '../src/content/errors.js';
 import { parseContentText } from '../src/content/parse.js';
@@ -121,6 +122,12 @@ export interface ReaderLibraryOptions {
   contentUrl?: string;
   /** Environment for the dev/preview servers' config check; defaults to `process.env`. */
   env?: EnvSource;
+  /**
+   * Absolute path of `apps/reader/fonts` (ADR 0034): the dev and preview
+   * servers render the font links, CSS and CSP for `READER_FONTS` from it.
+   * Without it they link no fonts (like `READER_FONTS=system`).
+   */
+  fontsDir?: string;
 }
 
 /**
@@ -150,6 +157,10 @@ export function readerLibrary(options: ReaderLibraryOptions): Plugin {
   const contentUrl = options.contentUrl ?? '/content';
   let index: LibraryIndex | undefined;
   const getIndex = () => (index ??= buildLibraryIndex(options.contentDir));
+  const getFonts = (config: ReaderConfig): DevFonts =>
+    options.fontsDir === undefined
+      ? { links: '', assets: new Map() }
+      : devFonts(options.fontsDir, config.fonts);
 
   return {
     name: 'reader-library',
@@ -177,7 +188,8 @@ export function readerLibrary(options: ReaderLibraryOptions): Plugin {
       order: 'pre',
       handler(html, ctx) {
         if (!ctx.server) return html;
-        return renderIndexHtml(html, loadDevConfig(options.env ?? process.env, getIndex()));
+        const config = loadDevConfig(options.env ?? process.env, getIndex());
+        return renderIndexHtml(html, config, getFonts(config).links);
       },
     },
     // `vite preview` serves the built files; inject the config and send the
@@ -185,6 +197,13 @@ export function readerLibrary(options: ReaderLibraryOptions): Plugin {
     configurePreviewServer(server) {
       const config = loadDevConfig(options.env ?? process.env, getIndex());
       const outDir = join(server.config.root, server.config.build.outDir);
+      const fonts = getFonts(config);
+      const headers = securityHeaders({
+        srcOrigins: config.srcOrigins,
+        syncUrl: config.sync?.url ?? null,
+        fonts: config.fonts,
+      });
+      server.middlewares.use(fontAssetsMiddleware(fonts.assets, headers));
       server.middlewares.use((req, res: ServerResponse, next) => {
         const path = (req.url ?? '/').split('?')[0];
         const isIndex = path === '/' || (path === '/library' && config.library === 'on');
@@ -192,11 +211,11 @@ export function readerLibrary(options: ReaderLibraryOptions): Plugin {
           next();
           return;
         }
-        const html = renderIndexHtml(readFileSync(join(outDir, 'index.html'), 'utf8'), config);
-        const headers = securityHeaders({
-          srcOrigins: config.srcOrigins,
-          syncUrl: config.sync?.url ?? null,
-        });
+        const html = renderIndexHtml(
+          readFileSync(join(outDir, 'index.html'), 'utf8'),
+          config,
+          fonts.links,
+        );
         for (const [name, value] of Object.entries(headers)) {
           res.setHeader(name, value);
         }
@@ -206,7 +225,18 @@ export function readerLibrary(options: ReaderLibraryOptions): Plugin {
       });
     },
     configureServer(server) {
-      loadDevConfig(options.env ?? process.env, getIndex());
+      const config = loadDevConfig(options.env ?? process.env, getIndex());
+      const fonts = getFonts(config);
+      server.middlewares.use(
+        fontAssetsMiddleware(
+          fonts.assets,
+          securityHeaders({
+            srcOrigins: config.srcOrigins,
+            syncUrl: config.sync?.url ?? null,
+            fonts: config.fonts,
+          }),
+        ),
+      );
       server.watcher.add(options.contentDir);
       const onChange = (file: string) => {
         if (!file.startsWith(options.contentDir)) return;

@@ -8,7 +8,10 @@ import { readerLibrary } from './plugins/library.js';
 // maps shipped (C10).
 export default defineConfig({
   plugins: [
-    readerLibrary({ contentDir: join(import.meta.dirname, 'content') }),
+    readerLibrary({
+      contentDir: join(import.meta.dirname, 'content'),
+      fontsDir: join(import.meta.dirname, 'fonts'),
+    }),
     readerFonts({ fontsDir: join(import.meta.dirname, 'fonts') }),
   ],
   resolve: {

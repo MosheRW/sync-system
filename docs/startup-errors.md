@@ -257,11 +257,12 @@ cannot be bound gives `Startup error: cannot listen on port <n> (<code>)`.
 
 ### Startup error
 
-| Message                                                                              | Fix                                                                                                            |
-| ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `Startup error: dist/library-index.json is missing or invalid (run the build first)` | Build the reader (`pnpm --filter @mosherw/sync-system-reader build`) or use the image.                         |
-| `Startup error: dist/index.html is missing or has no config placeholder`             | Rebuild the reader; do not edit `dist/index.html` by hand.                                                     |
-| `Startup error: cannot listen on port <n> (<code>)`                                  | `EADDRINUSE`: another process uses the port; `EACCES`: the port needs privileges; `EADDRNOTAVAIL`: fix `HOST`. |
+| Message                                                                              | Fix                                                                                                                                                            |
+| ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Startup error: dist/library-index.json is missing or invalid (run the build first)` | Build the reader (`pnpm --filter @mosherw/sync-system-reader build`) or use the image.                                                                         |
+| `Startup error: dist/index.html is missing or has no config placeholder`             | Rebuild the reader; do not edit `dist/index.html` by hand.                                                                                                     |
+| `Startup error: dist/font-index.json is missing or invalid (run the build first)`    | Build the reader or use the image; the build writes the font index from `apps/reader/fonts/fonts.json` (ADR 0034). Do not edit `dist/font-index.json` by hand. |
+| `Startup error: cannot listen on port <n> (<code>)`                                  | `EADDRINUSE`: another process uses the port; `EACCES`: the port needs privileges; `EADDRNOTAVAIL`: fix `HOST`.                                                 |
 
 ## Not caught
 

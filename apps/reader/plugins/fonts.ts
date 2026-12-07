@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
+import { FONT_INDEX_FILE, prepareFonts } from '../server/fonts.js';
+import { parsePath } from '../server/handler.js';
+import type { FontMode } from '../src/config/schema.js';
 import {
   type FontIndex,
   type FontsManifest,
@@ -11,8 +15,7 @@ import {
   licenceUrlPath,
 } from '../src/fonts/manifest.js';
 
-/** Build output read by the server at startup; never served (security C7). */
-export const FONT_INDEX_FILE = 'font-index.json';
+export { FONT_INDEX_FILE };
 
 export class FontBuildError extends Error {
   override readonly name = 'FontBuildError';
@@ -157,5 +160,65 @@ export function readerFonts(options: ReaderFontsOptions): Plugin {
         source: `${JSON.stringify(build.index, null, 2)}\n`,
       });
     },
+  };
+}
+
+/** The `<link>` tags and in-memory font files for the dev and preview servers. */
+export interface DevFonts {
+  links: string;
+  /** URL path -> file: the fonts, licences and the rendered stylesheet. */
+  assets: Map<string, FontAsset>;
+}
+
+/**
+ * Fonts for `vite` and `vite preview`, from the same functions as the
+ * production server (`prepareFonts`), so dev renders the same links, CSS
+ * and CSP for each `READER_FONTS` mode.
+ */
+export function devFonts(fontsDir: string, mode: FontMode): DevFonts {
+  const build = buildFontAssets(fontsDir);
+  const prepared = prepareFonts(mode, build.index, build.assets);
+  const assets = new Map(build.assets);
+  if (prepared.stylesheet !== null) {
+    assets.set(prepared.stylesheet.path, {
+      body: prepared.stylesheet.file.body,
+      contentType: prepared.stylesheet.file.contentType,
+    });
+  }
+  return { links: prepared.links, assets };
+}
+
+/** The URL prefixes the font middleware owns in dev and preview. */
+const FONT_PREFIXES = ['/assets/fonts/', '/fonts/'];
+
+/**
+ * Connect middleware serving the font files by exact key from memory
+ * (#176 security C12, L6): never joins a request path with a directory.
+ * GET and HEAD only; anything else under the font prefixes is a 404.
+ */
+export function fontAssetsMiddleware(
+  assets: ReadonlyMap<string, FontAsset>,
+  headers: Readonly<Record<string, string>>,
+) {
+  return (req: IncomingMessage, res: ServerResponse, next: () => void): void => {
+    const path = parsePath(req.url);
+    if (path === null || !FONT_PREFIXES.some((prefix) => path.startsWith(prefix))) {
+      next();
+      return;
+    }
+    const asset = req.method === 'GET' || req.method === 'HEAD' ? assets.get(path) : undefined;
+    for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
+    if (asset === undefined) {
+      res.statusCode = 404;
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end('Not found\n');
+      return;
+    }
+    res.statusCode = 200;
+    res.setHeader('Content-Type', asset.contentType);
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Content-Length', asset.body.byteLength);
+    res.end(req.method === 'HEAD' ? undefined : asset.body);
   };
 }

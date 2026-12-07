@@ -3,7 +3,15 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { FontBuildError, buildFontAssets } from '../plugins/fonts.js';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import {
+  type FontAsset,
+  FontBuildError,
+  buildFontAssets,
+  devFonts,
+  fontAssetsMiddleware,
+} from '../plugins/fonts.js';
+import { prepareFonts } from '../server/fonts.js';
 import { FACE_PATH_PATTERN, type FontsManifest } from '../src/fonts/manifest.js';
 import { FONTS_DIR } from './helpers/server.js';
 
@@ -101,5 +109,88 @@ describe('buildFontAssets (#176, security C7)', () => {
     const dir = fontsCopy();
     rmSync(join(dir, 'noto-sans-hebrew', 'OFL.txt'));
     expect(() => buildFontAssets(dir)).toThrow(FontBuildError);
+  });
+});
+
+describe('dev and preview fonts (#176, security C8, C12)', () => {
+  it.each(['self', 'google', 'system'] as const)(
+    '%s renders the same links as the production server',
+    (mode) => {
+      const dev = devFonts(FONTS_DIR, mode);
+      const build = buildFontAssets(FONTS_DIR);
+      expect(dev.links).toBe(prepareFonts(mode, build.index, build.assets).links);
+      const css = [...dev.assets.keys()].filter((p) => p.endsWith('.css'));
+      expect(css).toHaveLength(mode === 'system' ? 0 : 1);
+    },
+  );
+
+  function call(
+    assets: Map<string, FontAsset>,
+    method: string,
+    url: string,
+  ): { status: number; headers: Record<string, unknown>; body: unknown; next: boolean } {
+    const headers: Record<string, unknown> = {};
+    const res = {
+      statusCode: 0,
+      body: undefined as unknown,
+      setHeader(name: string, value: unknown) {
+        headers[name.toLowerCase()] = value;
+      },
+      end(body?: unknown) {
+        this.body = body;
+      },
+    };
+    let next = false;
+    fontAssetsMiddleware(assets, { 'Content-Security-Policy': 'csp-x' })(
+      { method, url } as IncomingMessage,
+      res as unknown as ServerResponse,
+      () => {
+        next = true;
+      },
+    );
+    return { status: res.statusCode, headers, body: res.body, next };
+  }
+
+  const { assets } = devFonts(FONTS_DIR, 'self');
+  const [fontPath] = [...assets.keys()].filter((p) => p.endsWith('.woff2'));
+
+  it('serves a font by exact key with the security headers', () => {
+    const result = call(assets, 'GET', `${fontPath}?v=1`);
+    expect(result.status).toBe(200);
+    expect(result.headers['content-type']).toBe('font/woff2');
+    expect(result.headers['content-security-policy']).toBe('csp-x');
+    expect(result.body).toBe(assets.get(fontPath!)!.body);
+  });
+
+  it('serves the licence as text/plain', () => {
+    const result = call(assets, 'GET', '/fonts/noto-sans-hebrew/OFL.txt');
+    expect(result.headers['content-type']).toBe('text/plain; charset=utf-8');
+  });
+
+  it.each(['/fonts/../package.json', '/fonts/%2e%2e/%2e%2e/package.json'])(
+    'never serves %s itself (dot segments leave the font prefixes)',
+    (url) => {
+      const result = call(assets, 'GET', url);
+      expect(result.status).toBe(0);
+      expect(result.next).toBe(true);
+    },
+  );
+
+  it.each([
+    '/fonts/noto-sans-hebrew/..%2f..%2ffonts.json',
+    '/fonts/fonts.json',
+    '/assets/fonts/missing.woff2',
+    '/fonts/noto-sans-hebrew/noto-sans-hebrew-400-hebrew.woff2',
+  ])('404s %s (no file system lookup)', (url) => {
+    const result = call(assets, 'GET', url);
+    expect(result.next).toBe(false);
+    expect(result.status).toBe(404);
+    expect(result.body).toBe('Not found\n');
+  });
+
+  it('404s other methods and passes other paths on', () => {
+    expect(call(assets, 'POST', fontPath!).status).toBe(404);
+    expect(call(assets, 'GET', '/src/main.tsx').next).toBe(true);
+    expect(call(assets, 'GET', '/').next).toBe(true);
   });
 });

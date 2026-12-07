@@ -49,7 +49,7 @@ const startupTemplates = templates(section, 'Startup error: ');
 describe('docs/startup-errors.md lists every reader startup error (#36 AC40)', () => {
   it('has templates with at least one literal word besides the prefix', () => {
     expect(configTemplates.length).toBeGreaterThan(15);
-    expect(startupTemplates).toHaveLength(3);
+    expect(startupTemplates).toHaveLength(4);
     for (const template of [...configTemplates, ...startupTemplates]) {
       const literal = template.replace(/^(Config|Startup) error: /, '').replace(/<[a-z]+>/g, '');
       expect(literal, template).toMatch(/[A-Za-z]{2,}/);
@@ -84,6 +84,7 @@ describe('docs/startup-errors.md lists every reader startup error (#36 AC40)', (
   const startupLines = [
     STARTUP_MESSAGES.libraryIndex,
     STARTUP_MESSAGES.indexHtml,
+    STARTUP_MESSAGES.fontIndex,
     STARTUP_MESSAGES.listen(8080, 'EADDRINUSE'),
   ].map((message) => `Startup error: ${message}`);
 
