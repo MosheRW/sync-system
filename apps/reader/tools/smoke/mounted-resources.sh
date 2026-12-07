@@ -3,13 +3,20 @@
 # Runs the reader image the way production does (read-only root, no
 # capabilities, USER node, 256 MiB memory) with a folder mounted :ro, and
 # checks /health, the injected library, the served bytes, the CSP, the logs,
-# symlinks and a FIFO, and the memory peak of a worst-case folder.
+# symlinks (files, folders, and books/ or fonts/ themselves) and a FIFO, and
+# the memory peak of a worst-case folder.
 #
 #   bash apps/reader/tools/smoke/mounted-resources.sh            # builds the image
 #   IMAGE=reader:test bash apps/reader/tools/smoke/mounted-resources.sh
 #
 # Needs docker and curl (Git Bash works). Exits non-zero on the first
-# failed check. Prints the peak memory, which must stay under MAX_PEAK_MIB
+# failed check.
+#
+# The bind-mounted folder is made under SMOKE_TMP, by default
+# apps/reader/tools/smoke/.work/ (git-ignored), not under the system temp
+# folder: Docker Desktop on Windows can hang forever on a bind mount from
+# %TEMP%. Each `docker run` is also cut after RUN_TIMEOUT seconds (60), so
+# a hang fails the smoke instead of blocking it. Prints the peak memory, which must stay under MAX_PEAK_MIB
 # (Gate 2 Q3: 64 MiB of books measured 207 MiB, so the budget is 32 MiB).
 set -euo pipefail
 
@@ -20,13 +27,16 @@ here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../../../.." && pwd)"
 reader="$root/apps/reader"
 MAX_PEAK_MIB="${MAX_PEAK_MIB:-200}"
+RUN_TIMEOUT="${RUN_TIMEOUT:-60}"
+SMOKE_TMP="${SMOKE_TMP:-$here/.work}"
 
 if [ -z "${IMAGE:-}" ]; then
   IMAGE=reader-smoke:177
   dk build -f "$reader/Dockerfile" -t "$IMAGE" "$root"
 fi
 
-work="$(mktemp -d)"
+mkdir -p "$SMOKE_TMP"
+work="$(mktemp -d "$SMOKE_TMP/run.XXXXXX")"
 tag="reader-smoke-177-$$"
 # Containers and volumes are found by name at exit (start runs in a subshell).
 cleanup() {
@@ -46,22 +56,40 @@ fail() {
 ok() { echo "ok: $*"; }
 hostpath() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
 
+# `docker run` cut after RUN_TIMEOUT seconds (when `timeout` exists), so a
+# hanging bind mount fails instead of blocking the smoke.
+dk_run() {
+  if command -v timeout >/dev/null; then
+    MSYS_NO_PATHCONV=1 timeout "$RUN_TIMEOUT" docker run "$@"
+  else
+    dk run "$@"
+  fi
+}
+
+# Creates a container like production (read-only root, no capabilities,
+# USER node, 256 MiB). Docker Desktop on Windows sometimes drops the first
+# create of a fresh bind-mount folder (EOF) or hangs on it (cut by
+# RUN_TIMEOUT): try three times before giving up.
+run_prod() {
+  local name="$1"
+  shift
+  local attempt
+  for attempt in 1 2 3; do
+    if dk_run -d --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges \
+      --user node --memory 256m --memory-swap 256m -p 127.0.0.1::8080 "$@" "$IMAGE" >/dev/null; then
+      return 0
+    fi
+    dk rm -f "$name" >/dev/null 2>&1 || true
+    [ "$attempt" -lt 3 ] || fail "cannot start $name (docker run failed or took over ${RUN_TIMEOUT}s)"
+    sleep 2
+  done
+}
+
 # Starts the image like production and waits for /health; prints the port.
 start() {
   local name="$1" wait="$2"
   shift 2
-  # Docker Desktop on Windows sometimes drops the first create of a fresh
-  # bind-mount folder (EOF); try three times before giving up.
-  local attempt
-  for attempt in 1 2 3; do
-    if dk run -d --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges \
-      --user node --memory 256m --memory-swap 256m -p 127.0.0.1::8080 "$@" "$IMAGE" >/dev/null; then
-      break
-    fi
-    dk rm -f "$name" >/dev/null 2>&1 || true
-    [ "$attempt" -lt 3 ] || fail "cannot start $name"
-    sleep 2
-  done
+  run_prod "$name" "$@"
   local port
   port="$(dk port "$name" 8080/tcp | head -n1 | sed 's/.*://')"
   for _ in $(seq 1 "$wait"); do
@@ -81,11 +109,29 @@ start() {
 
 csp() { curl -fsS -D - -o "$work/page.html" "http://127.0.0.1:$1/" | tr -d '\r' | grep -i '^content-security-policy:'; }
 
+# Starts the image like production and expects it to exit 1 with exactly
+# the line `expected` in its logs.
+start_fails() {
+  local name="$1" expected="$2"
+  shift 2
+  run_prod "$name" "$@"
+  for _ in $(seq 1 30); do
+    [ "$(dk inspect -f '{{.State.Running}}' "$name")" = true ] || break
+    sleep 1
+  done
+  [ "$(dk inspect -f '{{.State.Running}}' "$name")" != true ] || fail "$name is still running"
+  local code logs
+  code="$(dk inspect -f '{{.State.ExitCode}}' "$name")"
+  logs="$(dk logs "$name" 2>&1)"
+  [ "$code" = 1 ] || fail "$name exited with $code, not 1: $logs"
+  [ "$logs" = "$expected" ] || fail "$name logs: $logs"
+}
+
 # A volume filled by a throw-away container of the image (root, so it may write).
 fill_volume() {
   local volume="$1" script="$2"
   dk volume create "$volume" >/dev/null
-  dk run --rm --user root -v "$volume:/w" --entrypoint sh "$IMAGE" -c "$script"
+  dk_run --rm --user root -v "$volume:/w" --entrypoint sh "$IMAGE" -c "$script"
 }
 
 # 1. Baseline: no mount. The page and CSP of every release before #177.
@@ -145,6 +191,16 @@ for line in \
   printf '%s\n' "$logs" | grep -qxF "$line" || fail "missing log line: $line"
 done
 ok "symlinks refused and the FIFO skipped without blocking"
+
+# 3b. books/ or fonts/ itself a symlink (out of the folder, or to a folder
+# inside it): refused as a whole, a Startup error with no file data.
+subfolder_error='Startup error: READER_RESOURCES_DIR books/ or fonts/ is not a readable folder'
+fill_volume "$tag-sub-books" 'ln -s /app /w/books && mkdir /w/fonts && chmod -R a+rX /w'
+start_fails "$tag-sub-books" "$subfolder_error" -v "$tag-sub-books:/resources:ro"
+ok "books/ as a symlink out of the folder: Startup error"
+fill_volume "$tag-sub-fonts" 'mkdir -p /w/books /w/real && ln -s real /w/fonts && chmod -R a+rX /w'
+start_fails "$tag-sub-fonts" "$subfolder_error" -v "$tag-sub-fonts:/resources:ro"
+ok "fonts/ as a symlink inside the folder: Startup error"
 
 # 4. Memory (S4): a 5 MiB invalid file of tiny objects read first, then
 # books of 1-character blocks past the books budget, and 8 x 2 MiB fonts.
