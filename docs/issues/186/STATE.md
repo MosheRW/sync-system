@@ -24,7 +24,5 @@
 ## Open questions
 - Design Q1 (Latin italic is synthesized: no italic face in the bundled or
   Google fonts) and Q2 (Arabic colour-only emphasis), design.md section 11.
-- Which fields accept the syntax; interaction with first-word highlight, quotes, limits (recommendations in spec).
-- Who introduces schema v3 (depends on #183 Gate 1).
 ## Deviations from plan
 - none
