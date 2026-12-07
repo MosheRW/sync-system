@@ -1,17 +1,19 @@
 # State: #180 chore: reader fonts: address #176 review advisories
 - Path: fast
-- Phase: implementation
+- Phase: validation
 - Branch: chore/180-reader-fonts-advisories
 - PR: #181
 - Plan approved by user: yes (Gate 2, 2026-12-07)
 - Security-sensitive: yes
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
+- QA verdict (round 1): PASS
 ## Model log
 - pm groom: sonnet (default) → DONE
 - architect plan: opus (NEXT_MODEL) → DONE
 - security plan: opus (rule) → PASS
 - engineer implement: opus (rule: security-sensitive) → DONE
+- qa review r1: opus (NEXT_MODEL) → PASS
 ## Open questions
 - Item 3 CSP narrowing: feasible, planned (architecture.md section 3).
 - PR base: feat/176-reader-fonts (stacked on #178); retarget to main after #178 merges.
