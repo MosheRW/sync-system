@@ -256,7 +256,7 @@ RTL, does not fit:
 ## 9. Decisions needed (architect)
 - **D1. Opt-in mechanism** (Gate 1): check a reader-side setting first;
   otherwise a v3 document field (e.g. `layout: "hanukca"`) that #186/#184
-  reuse. Design assumption: the **chrome and column** (banner, toggle, column
+  reuse. Design assumption: the **chrome and column** (banner, column
   width) follow the book level only; if page/verse levels are allowed
   (closest wins like `justify`), they affect only text rows a-c and f.
 - **D2.** Theme storage key and format (suggest `reader:v1:theme`,
