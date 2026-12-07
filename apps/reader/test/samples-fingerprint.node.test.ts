@@ -15,6 +15,8 @@ import { parseContentText } from '../src/content/parse.js';
 const PINNED: Record<string, string> = {
   'mixed-en-he.json': '1798421e49cbfffe2ac113f4d45b47e472a3904c1be69619749ca593a0999f8f',
   'mixed-he-en.json': '53cc0519508b6d752d75fd3312fa89ec1908d192fd8c199626ca9d5852eb4190',
+  // Added by #176 (pointed Hebrew for the font checks); cross-checked with Python.
+  'pointed-he.json': 'c17e30d00d33da1829b596863cd6951f0da13747229917880c228a6d1a077d16',
   'pride-and-prejudice-en.json': '2ed2b26e5e8d56d39541519e6ae343586a0bd85923dab819879ebd2c02fac9c7',
   'psalms-he.json': '90d2fb2605455ff12e691d6fd36d9aaf07e2e7481efdacf5985535749ae35658',
   'untitled.json': '88d5eb4ec69f62a9712533388192a8d7eb420a60d36a13050903b720820a24e0',
