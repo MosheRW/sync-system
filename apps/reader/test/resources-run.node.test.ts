@@ -251,7 +251,7 @@ describe('folder-level problems (ADR 0035 R12, Gate 2 Q7)', () => {
   it('a mounted book or font at the path of a built file is a Startup error', async () => {
     const book = bookV1('acme/one');
     const font = woff2Like();
-    const cases = [
+    const cases: Array<{ nodes: Record<string, FixtureNode>; built: string }> = [
       {
         nodes: { 'books/acme/one.json': book },
         built: `assets/books/${hash32(Buffer.from(book))}.json`,
