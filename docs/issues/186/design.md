@@ -8,8 +8,9 @@ Gate 1 (user, 2026-12-08): syntax in verse text, prose (paragraph), `parts`
 halves and note text, not in headings, labels, titles or metadata; the
 first-word highlight is computed on the plain text and wins over emphasis;
 limits and fingerprint use the raw string including markers; Hebrew
-"italic" is a distinct style with no slant and no new font; Latin keeps
-italic; Arabic: designer decides.
+"italic" is a distinct style with no slant and no new font. User decisions
+(2026-12-08): Latin and every non-Arabic script use the SAME upright muted
++ tracked style as Hebrew (no faked slant anywhere); Arabic is colour-only.
 
 ## 1. Users and context
 - **Author** writes `**word**` / `*word*` in the JSON (or via the authoring
@@ -61,26 +62,29 @@ the Latin subsets** (`server/fonts.ts` declares no italic face; Google mode
 serves the same families, also without italic; mounted fonts have no style
 axis). So there is no real italic face under `READER_FONTS=self|google`;
 only `system` (and the fallback while fonts load) has the OS font's italic.
-There is also no lighter weight than the 400 body text. Hence:
+There is also no lighter weight than the 400 body text. **No slant is ever
+used, in any script** (user decision, 2026-12-08), so there are two styles:
 
 | Run script | Style | Why |
 |---|---|---|
-| **Hebrew** (and Yiddish) | `font-style: normal`; `color: var(--color-text-muted)`; `letter-spacing: var(--emphasis-tracking)` (0.05em) | No slant, no new font (Gate 1). A lighter weight does not exist, so the secondary colour; letter-spacing (Hebrew's traditional "spaced" emphasis) adds a non-colour cue that survives greyscale |
-| **Arabic** (and other cursive RTL) | `font-style: normal`; `color: var(--color-text-muted)`; **no** letter-spacing | Slanting Arabic is not a convention and a synthesized oblique distorts the joins; letter-spacing breaks cursive joining. Colour-only is accepted here because emphasis is supplementary, not information (WCAG 1.4.1); the `<em>` element still carries the meaning |
-| **Latin and other LTR** | `font-style: italic` | Real italic under `system`; with bundled/Google fonts the browser synthesizes an oblique of the Latin glyphs (Q1) |
+| **Arabic** (and other cursive RTL) | `font-style: normal`; `color: var(--color-text-muted)`; **no** letter-spacing | Slanting Arabic is not a convention; letter-spacing breaks cursive joining. Colour-only is accepted (user, 2026-12-08) because emphasis is supplementary (WCAG 1.4.1); the `<em>` element still carries the meaning |
+| **Everything else** (Hebrew, Yiddish, Latin, any non-Arabic script) | `font-style: normal`; `color: var(--color-text-muted)`; `letter-spacing: var(--emphasis-tracking)` (0.05em) | Same style as Hebrew (user, 2026-12-08): no slant, no new font. A lighter weight does not exist, so the secondary colour; letter-spacing adds a non-colour cue that survives greyscale |
 
+- **`font-style: normal` is forced and synthesis is off**: all emphasis runs
+  set `font-synthesis: none` (at least `font-synthesis-style: none`) so
+  neither a missing italic face nor a fallback font can slant a glyph. The
+  same applies under `READER_FONTS=system`: the OS font's real italic is
+  NOT used; the same muted + tracked style applies, for consistency across
+  font modes.
 - **Script of a run** = the script of its first strong character
   (Hebrew U+0590-05FF, U+FB1D-FB4F; Arabic U+0600-06FF, U+0750-077F,
-  U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF; anything else strong = Latin
-  style). A run with no strong character (digits, punctuation) takes the
-  block's effective direction: RTL -> Hebrew style (Arabic style when the
-  block `lang` is `ar`), LTR -> italic. Computed per run, so a Latin word
-  inside a Hebrew verse gets real/oblique italic and Hebrew inside an
-  English paragraph gets the Hebrew style. Not by `lang` alone, because many
-  books set no `lang`.
-- Hebrew/Arabic emphasis always sets `font-synthesis-style: none` so no
-  font fallback can slant it.
-- Bold + italic: both rules (e.g. Hebrew: 700 + muted + tracking).
+  U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF; anything else strong = the
+  "everything else" style). A run with no strong character (digits,
+  punctuation) takes the "everything else" style, except Arabic style when
+  the block `lang` is `ar`. Computed per run, so Arabic inside a Hebrew or
+  English verse is colour-only and Latin inside an Arabic verse is muted +
+  tracked. Not by `lang` alone, because many books set no `lang`.
+- Bold + italic: both rules (e.g. 700 + muted + tracking).
 
 ### 4.3 Contrast
 | Pair | Light | Dark | Need |
@@ -92,7 +96,7 @@ Values from #123 design 10; no new colours.
 ### 4.4 Interactions
 - **First-word highlight** (#123 4.3): the first word is found on the plain
   text (markers removed). On that word the first-word style wins: accent +
-  700, and emphasis colour, tracking and slant are not applied. If an
+  700, and emphasis colour and tracking are not applied. If an
   emphasis run starts inside the first word, it continues normally after
   it.
 - **Label**: plain text, never emphasised; not affected.
@@ -132,15 +136,16 @@ No reader-side microcopy is added.
 ## 7. Accessibility
 - `<strong>`/`<em>` keep semantics; screen readers that voice them do so;
   nothing else is added (no extra announcements).
-- Emphasis is never the only carrier of meaning in the UI; Hebrew uses
-  colour + spacing, Latin slant, Arabic colour (documented exception).
+- Emphasis is never the only carrier of meaning in the UI; every
+  script except Arabic uses colour + spacing, Arabic colour only
+  (documented exception).
 - Text resize/zoom: tracking is `em`-based.
 - Direction: emphasis elements are inline and inherit the block `dir`; they
   are not bidi isolates (a run must not reorder within its sentence).
 
 ## 8. Tokens
 Reused: `--weight-strong`, `--color-text-muted`, `--color-accent`.
-New (flagged, ADR 0002): `--emphasis-tracking: 0.05em` (Hebrew italic).
+New (flagged, ADR 0002): `--emphasis-tracking: 0.05em` (italic style of every non-Arabic script).
 
 ## 9. Decisions needed (architect)
 - **D1.** v3 is introduced by #183 or here (per #183 D1); this issue reuses
@@ -160,7 +165,7 @@ New (flagged, ADR 0002): `--emphasis-tracking: 0.05em` (Hebrew italic).
 | DOM only, HTML literal, no CSP violation | 3, 5 |
 | `[^id]` token | 3 (render in #184) |
 | malformed never throws | F2, 5 |
-| Hebrew distinct style; Latin/Arabic designed | 4.2, 4.3 |
+| Hebrew distinct style (shared by Latin/others); Arabic colour-only | 4.2, 4.3 |
 | v3 only, v1/v2 literal | F3, 5 |
 | older reader refuses v3 | existing error screen, unchanged |
 | limits / fingerprint on raw string | no UI (D-ADR) |
@@ -170,10 +175,6 @@ New (flagged, ADR 0002): `--emphasis-tracking: 0.05em` (Hebrew italic).
 | docs | this file |
 
 ## 11. Open questions
-- **Q1. Latin italic is synthesized** with the bundled and Google fonts (no
-  italic face exists; real italic only under `READER_FONTS=system`).
-  Designed default: accept the browser's oblique for Latin runs. Alternative:
-  give Latin the same upright muted style as Hebrew (consistent, no
-  synthesis), or add italic faces in a fonts follow-up (out of scope here).
-- **Q2.** Arabic emphasis is colour-only (justified in 4.2). Acceptable, or
-  should Arabic italic fall back to bold?
+None open. Resolved by the user on 2026-12-08: Q1 Latin uses the same
+upright muted + tracked style as Hebrew (no faked slant, also under
+`READER_FONTS=system`); Q2 Arabic is colour-only.
