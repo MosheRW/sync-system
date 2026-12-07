@@ -23,7 +23,8 @@ Leader
 2. Leader turns the page: shows `0/12 finished`.
 3. 0 members connected, or feature off, or the leader is previewing pages: the row is not rendered (no `0/0`).
 4. Everyone finished: count shows `12/12 finished` with a check icon and accent colour, and one polite announcement (see 5).
-5. Switch: in the leader controls (Group sheet and the 1024 px panel), next to Lock group, a switch row "Finished button for members". Tap toggles at once; pending state while the request is in flight; errors under it.
+5. The same `N/T finished` line also shows in the Group sheet / panel under the switch, with the same hide rules.
+6. Switch: in the leader controls (Group sheet and the 1024 px panel), next to Lock group, a switch row "Finished button for members". Tap toggles at once; pending state while the request is in flight; errors under it.
 
 ## 3. Placement and component list
 | Piece | Where | New or reuse |
@@ -31,6 +32,7 @@ Leader
 | `FinishedRow` (container) | A new optional `extra` slot in `PageNav` (`components/PageNav.tsx`), rendered between the progress bar and the prev/next buttons, inside the sticky `.nav`. `ReadingScreen` gets one pass-through prop `navExtra?: ReactNode`; `GroupReading` supplies it. | New, tiny |
 | `FinishedButton` (member) | Inside the row | New, `components/group/FinishedControl.tsx` |
 | `FinishedCount` (leader) | Inside the row | New, same file |
+| `FinishedCount` (second instance) | Leader Group sheet and 1024 px panel, directly under `FinishedSwitch` (same `controls` fragment in `GroupReading.tsx`) | Same component, no new code |
 | `FinishedSwitch` (leader setting) | `controls` fragment in `GroupReading.tsx` beside `<LockControl>` | New, same file; reuses the `role="switch"` row look from `components/WhatToShowSheet.tsx` / `components/Flags.module.css` (`.switchRow`, `.track`, `.thumb`, `.stateWord`) |
 
 Why the nav bar and not the header or overlay: it is the "page controls" the spec names, it is sticky so it is always reachable, it sits at the thumb, and nothing in the header/code strip/overlay (where #183, #186, #184 and the group work happen) needs to change. Files touched by this design: `PageNav.tsx`, `ReadingScreen.tsx` (one prop), `GroupReading.tsx` (supply slot and switch), `i18n/en.ts`, `i18n/he.ts`, one new component file and its CSS module.
@@ -79,6 +81,7 @@ Reduced motion: no transition beyond the existing `background` colour change (no
 - Accessible text: a visually-hidden full phrase "7 of 12 finished" with the visual `7/12 finished` marked `aria-hidden`, so it is not read "7 slash 12".
 - No pending or error state (display only). While the leader is disconnected the last value stays, muted; on resume it refreshes from the server (the existing connection banner already explains the state).
 - Hidden entirely when: total is 0, feature off, previewing pages.
+- Second instance in the Group sheet/panel under the switch: same component, left-aligned in the stack (`styles.muted` spacing), same hide rules. It is never a live region and has no announcement of its own; the single "Everyone has finished this page." message in section 6 stays the only one, fired once from shared state, not per instance. The all-finished check icon and colour apply to both.
 
 ### FinishedSwitch (leader setting)
 - A switch row, `role="switch"` `aria-checked`, same markup/CSS as `FlagSwitch`: label "Finished button for members", state word "On"/"Off" (visual only), track and thumb. Under it a muted hint (via `aria-describedby`): "Members can tell you quietly when they have finished a page. You only see a count." Hint is always shown (one line).
@@ -133,7 +136,9 @@ Hebrew wording should be checked against the existing leader term in `he.ts` ("×
 - The architect should decide whether member presses get an acknowledgement from the server (this design assumes either an ack or an optimistic update with rollback on error; the "sending" state exists only if there is an ack).
 - Where the group-level `finishedEnabled` setting and the count/own flag are exposed to the UI (a hook in `@mosherw/sync-system-react` or a reader-side hook); the design only needs: `enabled`, `ownPressed`, `finished`, `total`, `connected`, `press(next)`, `setEnabled(next)`.
 
-## 10. Open questions
-- Is hiding the member's button when they are on a different page than the group (flow 8) the right call? It is the simplest consistent rule; confirm.
-- Should the leader's own Group sheet show the count too (not only the nav bar)? Not designed: the nav bar is enough.
-- Should "Everyone has finished this page" also be announced for sighted leaders as a visual cue? Design says only the check icon and colour change; no toast.
+## 10. User decisions
+- Hide the member's button when the member is on a page other than the group's current one (flow 8): confirmed.
+- The leader's Group sheet also shows the `N/T finished` count next to the on/off switch, same hide rules, not a live region, no duplicate announcements.
+
+## 11. Open questions
+- None for the user. For the architect: server ack vs optimistic update, and which hook exposes the finished state (section 9).

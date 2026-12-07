@@ -10,6 +10,7 @@
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - designer: sonnet (NEXT_MODEL from pm; small UI) → DONE
+- designer update: sonnet (default) → DONE
 ## Open questions
 - none (resolved at Gate 1, see spec.md)
 ## Deviations from plan
