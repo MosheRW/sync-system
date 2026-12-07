@@ -5,7 +5,10 @@
     "hebrew": "U+0591-05C7, U+05D0-05EA, U+05EF-05F4, U+FB1D-FB4F, U+200C-200F, U+25CC, U+20AA",
     "latin": "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
   },
-  "roles": { "ui": "Noto Sans Hebrew", "reading": "Noto Serif Hebrew" },
+  "roles": {
+    "ui": "Noto Sans Hebrew",
+    "reading": "Noto Serif Hebrew"
+  },
   "families": [
     {
       "family": "Noto Serif Hebrew",
@@ -29,8 +32,40 @@
           "sha256": "9b9fe028b5ba74d231659a1bbaf0ed09b11e759d1ca6a070999e16d151616b47"
         }
       },
-      "coverage": { "niqqud": true, "cantillation": true },
-      "faces": []
+      "coverage": {
+        "niqqud": true,
+        "cantillation": true
+      },
+      "faces": [
+        {
+          "weight": 400,
+          "subset": "hebrew",
+          "file": "noto-serif-hebrew-400-hebrew.woff2",
+          "sha256": "294d2fe4c0165276dbeac3e9ad7ebab2dcaaa7855c0cc0f65e7e626ecc712be1",
+          "bytes": 7340
+        },
+        {
+          "weight": 400,
+          "subset": "latin",
+          "file": "noto-serif-hebrew-400-latin.woff2",
+          "sha256": "92f24095ea55162a02c633bcfe876b50470584b8e71601065216e28bdad87bc5",
+          "bytes": 11168
+        },
+        {
+          "weight": 700,
+          "subset": "hebrew",
+          "file": "noto-serif-hebrew-700-hebrew.woff2",
+          "sha256": "5f7d11a7428279ed75952c22defa086ad2353161299c209da711e4ae0b512b53",
+          "bytes": 7612
+        },
+        {
+          "weight": 700,
+          "subset": "latin",
+          "file": "noto-serif-hebrew-700-latin.woff2",
+          "sha256": "994a03067b2b20120748ba513b4c9782bc7761217d217964309caf86d2e8b8d2",
+          "bytes": 11848
+        }
+      ]
     },
     {
       "family": "Noto Sans Hebrew",
@@ -54,8 +89,40 @@
           "sha256": "9b9fe028b5ba74d231659a1bbaf0ed09b11e759d1ca6a070999e16d151616b47"
         }
       },
-      "coverage": { "niqqud": true, "cantillation": true },
-      "faces": []
+      "coverage": {
+        "niqqud": true,
+        "cantillation": true
+      },
+      "faces": [
+        {
+          "weight": 400,
+          "subset": "hebrew",
+          "file": "noto-sans-hebrew-400-hebrew.woff2",
+          "sha256": "eb5a9f5db6498c018d62496a8e99fb1fbe155d0a435b3781619cb85ee0f30129",
+          "bytes": 6520
+        },
+        {
+          "weight": 400,
+          "subset": "latin",
+          "file": "noto-sans-hebrew-400-latin.woff2",
+          "sha256": "cc39de3344e81dd1a55c8a3802be51bd5fd094760657b84e6e677caaa1cc4574",
+          "bytes": 10044
+        },
+        {
+          "weight": 700,
+          "subset": "hebrew",
+          "file": "noto-sans-hebrew-700-hebrew.woff2",
+          "sha256": "9591c85261b2205d257c319d95f8494edd7479a2848d5ca06b895975762c156d",
+          "bytes": 6532
+        },
+        {
+          "weight": 700,
+          "subset": "latin",
+          "file": "noto-sans-hebrew-700-latin.woff2",
+          "sha256": "7aef5f3a2fa212843939806d251e41efe14094002b8f0e5edf3994d8f0c29453",
+          "bytes": 10060
+        }
+      ]
     }
   ]
 }
