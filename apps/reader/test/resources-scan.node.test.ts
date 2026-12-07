@@ -361,6 +361,42 @@ describe('scanSubfolder: read budgets (R8, S3)', () => {
     expect(spy.opens).toHaveLength(3);
   });
 
+  it('charges the bytes of a read that fails partway', () => {
+    const root = tree({
+      'books/ns/a.json': 'a'.repeat(60),
+      'books/ns/b.json': 'b'.repeat(40),
+      'books/ns/c.json': 'c',
+    });
+    let failing = -1;
+    let reads = 0;
+    const spy = spyFs({
+      openSync: (p, f) => {
+        const fd = fs.openSync(p, f);
+        if (p.endsWith('a.json')) failing = fd;
+        return fd;
+      },
+      // a.json: the first read returns its 60 bytes, the next one fails (EIO).
+      readSync: (fd, b, o, l, pos) => {
+        if (fd === failing && (reads += 1) > 1) {
+          throw Object.assign(new Error('io'), { code: 'EIO' });
+        }
+        return fs.readSync(fd, b, o, l, pos);
+      },
+      closeSync: (fd) => {
+        if (fd === failing) failing = -1;
+        fs.closeSync(fd);
+      },
+    });
+    const result = books(root, spy, { totalBytes: 100 });
+    // 60 + 40 bytes read: b.json fits, then the budget is spent.
+    expect(reasons(result)).toEqual({
+      'books/ns/a.json': 'cannot be read',
+      'books/ns/c.json': 'limit reached (100 bytes in total)',
+    });
+    expect(result.accepted.map((f) => f.rel)).toEqual(['books/ns/b.json']);
+    expect(result.stop).toEqual({ kind: 'bytes', cap: 100, notRead: 0 });
+  });
+
   it('stops at the total byte budget with the real caps (sparse files)', () => {
     const nodes: Record<string, FixtureNode> = {};
     for (let i = 0; i < 7; i += 1)

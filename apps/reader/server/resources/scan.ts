@@ -159,7 +159,8 @@ type ReadOutcome = { ok: true; bytes: Buffer } | { ok: false; reason: string; re
 
 /**
  * One file by S2: open, verify the descriptor, then a bounded read of at
- * most `limit` bytes. `read` is what the budget is charged.
+ * most `limit` bytes. `read` is what the budget is charged, also the bytes
+ * read before a read fails partway.
  */
 function readFile(fs: ScanFs, rootReal: string, path: string, limit: number): ReadOutcome {
   let fd: number;
@@ -172,6 +173,7 @@ function readFile(fs: ScanFs, rootReal: string, path: string, limit: number): Re
       read: 0,
     };
   }
+  let read = 0;
   try {
     const st = fs.fstatSync(fd);
     if (!st.isFile()) return { ok: false, reason: SCAN_REASONS.notRegular, read: 0 };
@@ -184,7 +186,6 @@ function readFile(fs: ScanFs, rootReal: string, path: string, limit: number): Re
     // Chunks, so a small file holds a small buffer; the loop ends at EOF or
     // at `limit` bytes, whatever `st.size` says (procfs reports 0).
     const chunks: Buffer[] = [];
-    let read = 0;
     while (read < limit) {
       const chunk = Buffer.alloc(Math.min(READ_CHUNK, limit - read));
       const n = fs.readSync(fd, chunk, 0, chunk.byteLength, null);
@@ -194,7 +195,7 @@ function readFile(fs: ScanFs, rootReal: string, path: string, limit: number): Re
     }
     return { ok: true, bytes: Buffer.concat(chunks, read) };
   } catch {
-    return { ok: false, reason: SCAN_REASONS.unreadable, read: 0 };
+    return { ok: false, reason: SCAN_REASONS.unreadable, read };
   } finally {
     try {
       fs.closeSync(fd);
@@ -264,6 +265,7 @@ export function scanSubfolder(
     files += 1;
     const outcome = readFile(fs, rootReal, path, limit);
     if (!outcome.ok) {
+      // At most the bytes left: a read fails only before `limit` is reached.
       bytes += outcome.read;
       return reject(rel, outcome.reason);
     }
