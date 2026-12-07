@@ -241,7 +241,7 @@ describe('scanSubfolder: open, then verify the descriptor (S2)', () => {
     const spy = spyFs({
       statSync: (p) => {
         const st = fs.statSync(p);
-        return { dev: st.dev, ino: st.ino + 1 };
+        return { dev: st.dev, ino: st.ino === 7 ? 8 : 7 };
       },
     });
     expect(reasons(books(root, spy))).toEqual({ 'books/acme/x.json': 'outside the folder' });
