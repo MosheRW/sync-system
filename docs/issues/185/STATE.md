@@ -1,12 +1,12 @@
 # State: #185 feat: finished button
 - Path: full
-- Phase: architecture
+- Phase: implementation
 - Branch: feat/185-finished-button
 - PR: #188
-- Plan approved by user: no
+- Plan approved by user: yes (Gate 2, 2026-12-08)
 - Security-sensitive: yes
 - Review rounds: 0
-- Last updated by: security
+- Last updated by: engineer
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - designer: sonnet (NEXT_MODEL from pm; small UI) → DONE
@@ -14,9 +14,11 @@
 - architect: opus (NEXT_MODEL + rule: protocol/security) → DONE
 - security plan: opus (rule) → PASS
 ## Open questions
-- Gate 2: ADR 0039 (flags on the group record; in Redis mode they sit in Redis memory under the group TTL, see architecture.md section 2)
-- Gate 2: "silently ignore" while off is a plain `finished.ack` with `finished: false` (no error), so requests never hang
-- Gate 2 (security F1): add a per-group press cap (20/s per group per instance) beyond Gate 1's per-connection limit? See security.md
-- Gate 2 (security F2): hide the leader count while total < 2? (documenting the de-anonymization limit is required either way)
+- none
+## Gate 2 decisions (2026-12-08)
+- ADR 0039 A1 accepted; "in memory" includes the ephemeral Redis store (security F3); documented in the operator guide
+- Security F1: per-group press cap 20/s per group per instance, before the lock, `RATE_LIMITED` with only `retryAfterMs` (amends Gate 1 decision 3)
+- Security F2: count always shown when total > 0 (no hiding below 2); small-group limit documented (C13)
+- "Silently ignore" while off = plain `finished.ack` with `finished: false`
 ## Deviations from plan
 - none

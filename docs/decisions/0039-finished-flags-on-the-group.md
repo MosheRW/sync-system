@@ -1,6 +1,6 @@
 # 0039. Finished flags: a member message, flags on the group, counts to the leader
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-08
 - Issue: #185
 
@@ -131,7 +131,9 @@ release of the fixed group):
 | server -> leader | `state` (`LeaderState`)                     | new optional `finishedEnabled`                                                   |
 
 Limits (server constants, not env): `finished.set` 10 per connection per
-10 s sliding window (`RATE_LIMITED`, `details.retryAfterMs`);
+10 s sliding window (`RATE_LIMITED`, `details.retryAfterMs`), and 20 per
+group per second per instance (same reply, checked after the
+per-connection limit and before the group lock; Gate 2, see below);
 `finished.enable`/`disable` 10 per group per minute (like `group.lock`);
 `finished.count` at most one per 250 ms per group per instance.
 
@@ -141,6 +143,25 @@ approval) gets `NOT_IN_GROUP`; a member sending `finished.enable`/`disable`
 gets `NOT_LEADER`. While the feature is off, `finished.set` is answered
 with a plain `finished.ack` (`finished: false`) and changes nothing: no
 error, no count, so a request never hangs.
+
+## Gate 2 decisions (2026-12-08)
+
+- **A1 accepted.** The user confirms that "in memory" includes the
+  group's ephemeral Redis store when Redis is the group store. The
+  operator guide's "what Redis holds" list names the finished flags
+  (security review F3).
+- **Per-group press cap added** (security review F1). On top of the
+  per-connection limit, `finished.set` is capped at 20 per group per
+  second per instance, checked before the group lock, answering
+  `RATE_LIMITED` with only `details.retryAfterMs`; the member's button
+  reverts. This **amends Gate 1 decision 3** ("only the per-connection
+  rate limit bounds a member"): a real group pressing once per page never
+  reaches it, but scripted connections can no longer queue enough locked
+  tasks to delay the leader's page turns.
+- **The count is always shown** (security review F2): no hiding below two
+  members (it stays hidden at 0, per the design). The count is anonymous
+  but not unlinkable in small groups; `docs/protocol.md` and the operator
+  guide say so.
 
 ## Consequences
 
