@@ -467,6 +467,13 @@ export class Connection implements HeartbeatTarget {
       case 'leader.takeBack':
         response = await groups.takeBack(session, message);
         break;
+      case 'finished.set':
+      case 'finished.enable':
+      case 'finished.disable':
+        // #185: handled from the next change on; until then the same answer
+        // as before the types existed.
+        response = errorMessage(ErrorCode.INVALID_MESSAGE);
+        break;
     }
     this.reply(withReqId(response, message.reqId));
   }

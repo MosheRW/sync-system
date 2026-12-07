@@ -84,6 +84,11 @@ export interface PositionUpdateMessage {
   reqId?: string;
   /** Opaque position payload; the server never reads its fields. */
   position: JsonValue;
+  /**
+   * The update stays on the same page (#185): members' finished flags are
+   * kept. Omitted or false: every accepted update clears them.
+   */
+  keepFinished?: boolean;
 }
 
 /**
@@ -117,6 +122,11 @@ export interface GroupResumeMessage {
   viceId?: string;
   /** Leader recovery state (#13 D13, Q4.3): the lock flag, used for a recreation. */
   locked?: boolean;
+  /**
+   * Leader recovery state (#185): the finished switch, used only for a
+   * recreation; ignored on a member resume and when the group is live.
+   */
+  finishedEnabled?: boolean;
   /**
    * The participant's display name, sent again on every resume (#13 AC37,
    * Q5.4). Used when the participant gets a new roster entry (after a
@@ -265,6 +275,31 @@ export interface LeaderTakeBackMessage {
   reqId?: string;
 }
 
+/**
+ * A member sets or clears its own finished flag for the current page
+ * (#185). `round` is the round it pressed on (from `group.joined.finished`,
+ * `position.updated.finishedRound` or `finished.changed`); a press for any
+ * other round changes nothing. Reply: `finished.ack`.
+ */
+export interface FinishedSetMessage {
+  type: 'finished.set';
+  reqId?: string;
+  finished: boolean;
+  round: number;
+}
+
+/** The leader turns the finished button on for members (#185). Reply: `finished.changed`. */
+export interface FinishedEnableMessage {
+  type: 'finished.enable';
+  reqId?: string;
+}
+
+/** The leader turns the finished button off for members (#185). Reply: `finished.changed`. */
+export interface FinishedDisableMessage {
+  type: 'finished.disable';
+  reqId?: string;
+}
+
 export type ClientMessage =
   | HelloMessage
   | GroupCreateMessage
@@ -288,7 +323,10 @@ export type ClientMessage =
   | MemberRemoveMessage
   | LeaderActivityMessage
   | KeepAliveAckMessage
-  | LeaderTakeBackMessage;
+  | LeaderTakeBackMessage
+  | FinishedSetMessage
+  | FinishedEnableMessage
+  | FinishedDisableMessage;
 
 export type ClientMessageType = ClientMessage['type'];
 
@@ -390,6 +428,14 @@ interface GroupJoinedBase extends OwnName {
   locked: boolean;
   /** The group is paused: why, and the grace left (#13 D8). `leaderOnline` is false. */
   leaderPause?: LeaderPause;
+  /** The finished button (#185); absent: the server does not support it. */
+  finished?: FinishedInfo;
+}
+
+/** The finished switch and the current round, as members see them (#185). */
+export interface FinishedInfo {
+  enabled: boolean;
+  round: number;
 }
 
 /** `hasPosition: false` (and no `position` field) is the explicit "no position yet". */
@@ -477,6 +523,11 @@ export interface PositionUpdatedMessage {
   type: 'position.updated';
   groupId: string;
   position: JsonValue;
+  /**
+   * The finished round after this update (#185). A new value means the
+   * flags were cleared; absent: the server does not support the feature.
+   */
+  finishedRound?: number;
 }
 
 export interface GroupEndedMessage {
@@ -682,6 +733,8 @@ export interface LeaderState {
   locked: boolean;
   viceId?: string;
   handoff: HandoffMode;
+  /** The finished switch (#185); absent: the server does not support it. */
+  finishedEnabled?: boolean;
 }
 
 /** The reply to group.lock / group.unlock, and to members a change of it (#13 AC29). */
@@ -797,6 +850,38 @@ export interface RosterRemovedMessage {
   participantId: string;
 }
 
+/** To the member: the reply to finished.set, the server's values after it (#185). */
+export interface FinishedAckMessage {
+  type: 'finished.ack';
+  reqId?: string;
+  groupId: string;
+  finished: boolean;
+  round: number;
+}
+
+/**
+ * The reply to finished.enable / finished.disable, and to every member the
+ * change (#185). Every flag is cleared and `round` is new.
+ */
+export interface FinishedChangedMessage {
+  type: 'finished.changed';
+  reqId?: string;
+  groupId: string;
+  enabled: boolean;
+  round: number;
+}
+
+/**
+ * To the leader only: how many connected members have finished the current
+ * page, of how many (leader excluded). Coalesced; never names anyone (#185).
+ */
+export interface FinishedCountMessage {
+  type: 'finished.count';
+  groupId: string;
+  finished: number;
+  total: number;
+}
+
 export interface ErrorMessage {
   type: 'error';
   reqId?: string;
@@ -844,6 +929,9 @@ export type ServerMessage =
   | LeaderLostMessage
   | LeaderChangedMessage
   | TakeBackOfferedMessage
+  | FinishedAckMessage
+  | FinishedChangedMessage
+  | FinishedCountMessage
   | ErrorMessage;
 
 export type ServerMessageType = ServerMessage['type'];
