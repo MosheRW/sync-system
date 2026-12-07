@@ -35,17 +35,21 @@ banner line 2 comes from an existing field; scope rows a-g.
    unchanged; the banner is not a live region (no double announcement).
 
 ### F3. Switch theme
-1. User presses the theme toggle in the header.
+1. User presses the theme control in the header (on every reading page,
+   section 6). Each press cycles **system -> light -> dark -> system**.
 2. The page switches theme at once (no animation, no reload); focus stays
-   on the toggle; its pressed state changes (`aria-pressed`).
-3. The choice is stored on the device and applies on every screen from the
-   next load on (section 6). **Goal reached.**
+   on the control; its icon and name change and a polite status announces
+   the new state (5.2).
+3. The choice (including "system") is stored on the device and applies on
+   every screen from the next load on (section 6). **Goal reached.**
 4. Storage blocked (private mode, quota): the switch still works for this
    page view; nothing is shown (silent, like flag choices, ADR 0027).
 
 ### F4. Book that did not opt in
-Unchanged: today's header, column, spacing and verse styles. No theme toggle
-(see Q1). A theme stored earlier still applies (it is a device setting).
+Today's column, spacing and verse styles are unchanged. The header keeps
+its current layout but gains the theme control (5.2): the control is the one
+part of #183 NOT gated by the per-book opt-in. A stored theme applies here
+too (device setting).
 
 ### F5. Group
 Leader and members each see the layout of the book (the book is the same
@@ -56,7 +60,7 @@ and order are unchanged.
 | Component | Status | Notes |
 |---|---|---|
 | `ReaderHeader` | changed: `banner` variant | Centred two-line banner, theme toggle (5.1) |
-| `ThemeToggle` | new | Icon button, `aria-pressed` (5.2) |
+| `ThemeToggle` | new | 3-state cycle button (system/light/dark), shown in every book's header (5.2) |
 | `ReadingScreen` `.article` / `.page` | changed: layout class | Column and block gap (4.4, 4.5) |
 | `VerseBlock` | changed: layout class | Justify, word spacing, size, parts row (4.1-4.3, 4.6) |
 | `ContentBlock` paragraph/heading | changed: size only | Same scale as verses (4.3) |
@@ -187,32 +191,42 @@ RTL, does not fit:
 - Semantics: two `<p>` elements as today (not headings; the page's own
   heading stays the `h2`).
 
-### 5.2 ThemeToggle
-- Anatomy: icon-only button, `--size-target` square, `--radius-md`,
-  transparent; icon `--size-icon` inline SVG with `currentColor` (moon while
-  light, sun while dark). No emoji.
-- Accessible name constant, state in `aria-pressed`:
-  en "Dark theme", he "מצב כהה"; `aria-pressed="true"` when dark is shown.
-  `title` = the same text for pointer users.
+### 5.2 ThemeToggle (3-state: system / light / dark)
+- **Not gated by the opt-in.** Shown in the header of every reading page of
+  every book (opted-in banner header and the existing header alike). Not
+  shown on the library screen (no change there beyond theme applying).
+- Anatomy: one icon-only button, `--size-target` square, `--radius-md`,
+  transparent; icon `--size-icon` inline SVG with `currentColor` showing the
+  **current setting**: monitor (system), sun (light), moon (dark). No emoji.
+- Behaviour: press cycles system -> light -> dark -> system.
+- Accessible name states the setting and the result of pressing, e.g.
+  en "Theme: system. Switch to light", "Theme: light. Switch to dark",
+  "Theme: dark. Switch to system"; he "ערכת נושא: לפי המערכת. מעבר לבהיר",
+  "ערכת נושא: בהיר. מעבר לכהה", "ערכת נושא: כהה. מעבר ללפי המערכת" (final
+  wording: engineer/copy review). `title` = the same text. No `aria-pressed`
+  (it is not a two-state toggle).
+- State announcement: a visually hidden `role="status"` (polite) element
+  updates on press with "Theme: dark" / "ערכת נושא: כהה"; not announced on
+  load.
 - States: default `--color-text`; hover/active `--color-surface-2`
-  background (like `.navButton`); focus-visible global ring; never disabled.
-- Order: after the counter in DOM order is not needed; DOM/tab order is
-  counter, banner, toggle, Sections, Group (visual order matches).
+  background (like `.navButton`); focus-visible global ring; never disabled;
+  storage unavailable (works for this page view, not persisted, silent).
+- Order: DOM/tab order is counter, banner, theme control, Sections, Group
+  (visual order matches).
 
 ## 6. Theme behaviour
-- Three effective states: **system** (nothing stored, follows
-  `prefers-color-scheme`, today's behaviour), **light**, **dark**.
-- Toggle flips the *effective* theme and stores the explicit choice
-  (`light`/`dark`). There is no "back to system" control in this issue
-  (Q2).
-- The stored choice applies to the whole app (library, every book) once
-  set, because a theme that changes per book is confusing. Users who never
-  press the toggle see no change anywhere.
+- Three settings: **system** (default for a user with no saved choice;
+  follows `prefers-color-scheme` live), **light**, **dark**.
+- The control (5.2) cycles the three and stores the setting. "System"
+  clears or stores `system` (architect D2); either way a reload restores it.
+- The setting applies app-wide (library and every book, opted-in or not) and
+  persists across reloads. Users who never press the control see no change.
 - No flash: the stored theme must be on `<html>` before first paint; the
   CSP allows no inline script (D4).
 - Tokens: the existing dark values become reachable by an explicit
   attribute too (e.g. `:root[data-theme='dark']`, and the media block
-  skips `[data-theme='light']`); `color-scheme` follows the effective theme
+  skips `[data-theme='light']`); with "system" no attribute is set and
+  today's media query decides. `color-scheme` follows the effective theme
   so scrollbars and form controls match. No colour value changes, so every
   existing contrast check stays valid.
 
@@ -220,7 +234,7 @@ RTL, does not fit:
 | Component | States |
 |---|---|
 | Banner | title+section; title only; section only; empty; long text (ellipsis); page change (text swaps, no animation) |
-| ThemeToggle | light (not pressed), dark (pressed), hover, focus-visible, storage unavailable (works, not persisted) |
+| ThemeToggle | system, light, dark (each with its icon and name), hover, focus-visible, storage unavailable (works, not persisted) |
 | Verse (hanukca) | text; parts on one line; parts wrapped; short last line (fallback); not yet measured (start); `justify:false` override; label; first word; quoted; with repeat counter (verseRow) |
 | Page | one block; several blocks (3vh gap); verse run; all blocks hidden (AllHiddenNotice unchanged) |
 | Loading / error / library | unchanged; theme applies |
@@ -228,7 +242,7 @@ RTL, does not fit:
 ## 8. Accessibility
 - Reading order and semantics unchanged; banner is not live; page
   announcement unchanged.
-- Theme toggle: keyboard reachable, name + `aria-pressed`, 44px target.
+- Theme control: keyboard reachable (Enter/Space), name states current setting and next action, polite status on change, 44px target.
 - Text resize to 200% and zoom: sizes in `rem`; column in `rem`; no
   horizontal scroll (AC). `vmin`/`vh` parts (word spacing, gap) are
   additive, never the only size.
@@ -242,11 +256,11 @@ RTL, does not fit:
 ## 9. Decisions needed (architect)
 - **D1. Opt-in mechanism** (Gate 1): check a reader-side setting first;
   otherwise a v3 document field (e.g. `layout: "hanukca"`) that #186/#184
-  reuse. Design assumption: the **chrome and column** (banner, toggle, column
+  reuse. Design assumption: the **chrome and column** (banner, column
   width) follow the book level only; if page/verse levels are allowed
   (closest wins like `justify`), they affect only text rows a-c and f.
 - **D2.** Theme storage key and format (suggest `reader:v1:theme`,
-  `"light"|"dark"`, guarded and validated like ADR 0027) and that it is a
+  `"system"|"light"|"dark"` (absent = system), guarded and validated like ADR 0027) and that it is a
   device-wide setting. Update the `tokens.css` header comment ("no toggle in
   v1") and ADR 0002 / conventions.
 - **D3.** Short-last-line measurement: mechanism (e.g. `Range` client rects
@@ -292,19 +306,14 @@ accent on bg 6.1:1 / 8.8:1. The explicit theme reuses the same values.
 | (e) ~567px column, 4vw padding, centred | 4.5 |
 | (f) parts with dash, spread | 4.6 |
 | (g) centred two-line banner, section from page | 5.1 |
-| (g) theme toggle, persisted, no flash | 5.2, 6, D2, D4 |
+| (g) theme control (system/light/dark, every book), persisted, no flash | 5.2, 6, D2, D4 |
 | Hebrew/RTL, Arabic, LTR | 4.7, 5.1 |
-| Opt-in / existing books unchanged | F4, D1 |
+| Opt-in / existing books unchanged (except the theme control, shown everywhere) | F4, 5.2, D1 |
 | Phone / tablet / desktop, no h-scroll | 4.3, 4.5, 5.1, 8 |
 | Tests + design note | this file; fixtures invented |
 | Sync, page count/order unchanged | F5 |
 
 ## 12. Open questions
-- **Q1.** Theme toggle only in opted-in books (designed), or in every
-  book's header? Designed default: opted-in books only (existing books
-  unchanged), but a stored choice applies app-wide.
-- **Q2.** Is a "follow system theme" reset needed? Designed default: no
-  (two-state toggle); clearing site data resets it.
-- **Q3.** Should banner line 2 carry forward the last heading from an
-  earlier page when the current page has none? Designed default: no
-  (omitted), per Gate 1 "omitted gracefully".
+None open. Resolved by the user on 2026-12-08: Q1 theme control in every
+book (not opt-in gated); Q2 "follow system" option added (3-state, default
+system); Q3 banner line 2 is left out on a page with no heading.

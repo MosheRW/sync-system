@@ -21,8 +21,13 @@
   ship 400 and 700 only, #176). Latin keeps real italic (check what the font
   stack provides). Arabic: designer decides and justifies.
 - Schema v3 is introduced by #183 if it needs one, otherwise by #186.
+## Design decisions (user, 2026-12-08)
+- Latin (and any non-Arabic script) "italic" uses the same style as Hebrew:
+  upright, `--color-text-muted`, `--emphasis-tracking`. No synthesized
+  slant anywhere (`font-synthesis: none`); same muted style under
+  READER_FONTS=system for consistency.
+- Arabic italic is colour-only (muted, upright, no tracking).
 ## Open questions
-- Design Q1 (Latin italic is synthesized: no italic face in the bundled or
-  Google fonts) and Q2 (Arabic colour-only emphasis), design.md section 11.
+- none
 ## Deviations from plan
 - none

@@ -25,8 +25,14 @@
   two-part verses with a dash between the halves (`parts`, ADR 0028);
   centred two-line header banner + light/dark toggle, persisted, no theme
   flash.
+## Design decisions (user, 2026-12-08)
+- Theme control is shown on EVERY reading page (all books, not only
+  opted-in ones); it is the one part of #183 not gated by the per-book
+  opt-in. It is 3-state (system / light / dark); default with no saved
+  choice = system. Saved choice persists across reloads, applies app-wide,
+  no theme flash; state announced, keyboard operable.
+- Banner line 2 on a page with no heading is left out (no carry-forward).
 ## Open questions
-- Design Q1-Q3 (design.md section 12): toggle in every book or opted-in
-  books only; "follow system" reset; carry-forward section heading.
+- none
 ## Deviations from plan
 - none
