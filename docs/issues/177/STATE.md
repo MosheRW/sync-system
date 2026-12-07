@@ -1,15 +1,25 @@
 # State: #177 feat: reader loads books and fonts from a host-mounted folder
 - Path: full
-- Phase: grooming
+- Phase: architecture
 - Branch: feat/177-reader-host-resources
-- PR: none
+- PR: none (draft PR to be opened against feat/176-reader-fonts)
 - Plan approved by user: no
 - Security-sensitive: yes
 - Review rounds: 0
-- Last updated by: pm
+- Last updated by: architect
 ## Model log
 - pm grooming: sonnet (default) → DONE
+- architect plan: opus (NEXT_MODEL) → DONE
+## Gate 1 decisions (user)
+1. Default merge mode: `add`.
+2. Layout: one mount `/resources` with `books/` and `fonts/` subfolders.
+3. `add`-mode ID collision: mounted overrides bundled, with a log line.
+4. Host changes picked up on container restart only (no live reload).
+5. Limits: 5 MiB per book, max 500 books; 2 MiB per font, max 20 fonts.
+6. Fonts: woff2 only; display name from the file name.
+7. Rejected files: server log plus a count on the health output.
+8. Library index: built by the server at startup, served at runtime, merged with the build-time index.
 ## Open questions
-- See spec.md (8 open questions: env names/defaults, layout, collision rule, live reload, size limits, font formats, error reporting, mounted index endpoint).
+- Gate 2 questions 1-9 in architecture.md section 13 (ADR 0035, font roles, total caps, font file names, /health shape, symlinks, replace with missing folder, system mode, dev/preview).
 ## Deviations from plan
-- Stacked on feat/176-reader-fonts (depends on #176).
+- Stacked on feat/176-reader-fonts (depends on #176). Builds on ADR 0034 and #176 security controls C1-C15 as #176 finally lands.
