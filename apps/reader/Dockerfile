@@ -45,8 +45,10 @@ COPY --from=build /out/dist-server ./dist-server
 COPY LICENSE ./LICENSE
 # Static OCI labels (ADR 0017, ADR 0023). A release adds only .version and
 # .revision with --label at build time; no credential is ever a build ARG or ENV.
+# The bundled web fonts are SIL OFL 1.1 (ADR 0034); their licence texts ship
+# in dist/fonts/<slug>/OFL.txt and are served at /fonts/<slug>/OFL.txt.
 LABEL org.opencontainers.image.source="https://github.com/MosheRW/sync-system" \
-  org.opencontainers.image.licenses="GPL-3.0-only" \
+  org.opencontainers.image.licenses="GPL-3.0-only AND OFL-1.1" \
   org.opencontainers.image.title="sync-system-reader" \
   org.opencontainers.image.description="Reading app: renders JSON content with RTL, LTR and mixed-direction text, and fingerprints it for group sync."
 USER node
