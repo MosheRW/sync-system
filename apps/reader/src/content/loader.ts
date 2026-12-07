@@ -91,6 +91,18 @@ export function createContentLoader(options: ContentLoaderOptions): ContentLoade
       const parsed = parseContentText(raw.text, supported);
       if (!parsed.ok) return parsed;
       const { document } = parsed;
+      // A library book must be the book it was listed as (#177 security L7).
+      if (source.kind === 'bundled' && document.contentId !== source.contentId) {
+        return {
+          ok: false,
+          error: {
+            kind: 'invalid-content',
+            path: '',
+            code: 'invalid-content-id',
+            detail: 'the file is not the book the library lists',
+          },
+        };
+      }
       const fingerprint = await computeFingerprint(document, options.subtle);
       if (signal?.aborted) return { ok: false, error: { kind: 'aborted' } };
       return {
