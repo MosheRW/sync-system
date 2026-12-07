@@ -89,7 +89,9 @@ describe.each(DOCKERFILES)('image license and labels (#37 C8, ADR 0017, ADR 0023
     expect(runtime).toContain(
       'org.opencontainers.image.source="https://github.com/MosheRW/sync-system"',
     );
-    expect(runtime).toContain('org.opencontainers.image.licenses="GPL-3.0-only"');
+    // The reader also ships the SIL OFL 1.1 web fonts (#176, ADR 0034).
+    const licenses = path.startsWith('apps/reader/') ? 'GPL-3.0-only AND OFL-1.1' : 'GPL-3.0-only';
+    expect(runtime).toContain(`org.opencontainers.image.licenses="${licenses}"`);
     expect(runtime).toContain('org.opencontainers.image.title=');
     expect(runtime).toContain('org.opencontainers.image.description=');
     expect(dockerfile).not.toMatch(/org\.opencontainers\.image\.(version|revision)/);
