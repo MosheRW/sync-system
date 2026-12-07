@@ -1,9 +1,11 @@
 // @vitest-environment node
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { fontIndexSchema } from '../src/fonts/manifest.js';
 
 const root = join(import.meta.dirname, '..');
 const outDir = mkdtempSync(join(tmpdir(), 'reader-build-'));
@@ -71,6 +73,33 @@ describe('production build is CSP-clean (security C7, C10)', () => {
     expect(js).not.toMatch(/playwright/i);
     expect(js).not.toContain('toSvgDataURL');
     expect(js).not.toContain('data:image');
+  });
+
+  it('emits the fonts, their licences and the font index (#176, security C7)', () => {
+    const index = fontIndexSchema.parse(
+      JSON.parse(readFileSync(join(outDir, 'font-index.json'), 'utf8')),
+    );
+    expect(index.faces).toHaveLength(8);
+    const fonts = readdirSync(join(outDir, 'assets', 'fonts')).sort();
+    expect(fonts).toEqual(
+      index.faces.map((face) => face.path.slice('/assets/fonts/'.length)).sort(),
+    );
+    for (const face of index.faces) {
+      const body = readFileSync(join(outDir, face.path));
+      expect(createHash('sha256').update(body).digest('hex').slice(0, 16)).toBe(face.hash);
+    }
+    for (const licence of index.licences) {
+      expect(readFileSync(join(outDir, licence.path), 'utf8')).toContain(
+        'SIL OPEN FONT LICENSE Version 1.1',
+      );
+    }
+  });
+
+  it('names no third-party font host in any text asset (#176 security C13)', () => {
+    for (const file of allFiles(outDir).filter((f) => /\.(js|css|html|json|txt|svg)$/.test(f))) {
+      const text = readFileSync(file, 'utf8');
+      expect(text, file).not.toMatch(/googleapis|gstatic/);
+    }
   });
 
   it('emits the library index next to the app', () => {
