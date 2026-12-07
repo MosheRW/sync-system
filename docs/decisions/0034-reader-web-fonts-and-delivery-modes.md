@@ -1,6 +1,8 @@
 # 0034. Reader web fonts and their delivery modes
 
-- Status: Proposed
+- Status: Accepted (Gate 2, 2026-12-07: user chose the recommended options
+  1a, 2a, 3a, 4a, 5a with pairing A, kept `system` and the Google-mode
+  `preconnect`)
 - Date: 2026-12-07
 - Issue: #176
 - Supersedes: the fonts part (D5, option a) of

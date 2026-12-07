@@ -1,6 +1,7 @@
 # 0002. Styling approach, design tokens and fonts
 
-- Status: Accepted (Gate 2, 2026-11-05: user chose the recommended option)
+- Status: Accepted (Gate 2, 2026-11-05: user chose the recommended option);
+  fonts (D5) superseded by [0034](0034-reader-web-fonts-and-delivery-modes.md)
 - Date: 2026-11-05
 - Issue: #19
 
