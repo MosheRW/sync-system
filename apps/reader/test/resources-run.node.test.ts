@@ -248,6 +248,39 @@ describe('folder-level problems (ADR 0035 R12, Gate 2 Q7)', () => {
     );
   });
 
+  it('a mounted book or font at the path of a built file is a Startup error', async () => {
+    const book = bookV1('acme/one');
+    const font = woff2Like();
+    const cases = [
+      {
+        nodes: { 'books/acme/one.json': book },
+        built: `assets/books/${hash32(Buffer.from(book))}.json`,
+      },
+      {
+        nodes: { 'fonts/My_Serif.woff2': font },
+        built: `assets/fonts/mounted-400-${hash32(Buffer.from(font))}.woff2`,
+      },
+    ];
+    for (const { nodes, built } of cases) {
+      const clashing = makeDist();
+      try {
+        fs.mkdirSync(join(clashing.dir, built, '..'), { recursive: true });
+        fs.writeFileSync(join(clashing.dir, built), 'built');
+        const { result, stderr } = await start(
+          { READER_RESOURCES_DIR: folder(nodes) },
+          { distDir: clashing.dir },
+        );
+        expect(result).toEqual({ ok: false, exitCode: 1 });
+        expect(stderr().split('\n').filter(Boolean).at(-1)).toBe(
+          'Startup error: a mounted book or font has the path of a file in dist/ (rebuild the reader)',
+        );
+        expect(stderr()).not.toContain(built);
+      } finally {
+        clashing.cleanup();
+      }
+    }
+  });
+
   it('lists every config problem when a resource setting is bad', async () => {
     const { result, stderr } = await start({
       READER_RESOURCES_DIR: 'relative',

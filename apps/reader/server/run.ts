@@ -65,6 +65,7 @@ export const STARTUP_MESSAGES = {
   resourcesReplaceMissing:
     'READER_RESOURCES_MODE is replace but READER_RESOURCES_DIR does not exist',
   resourcesSubfolder: 'READER_RESOURCES_DIR books/ or fonts/ is not a readable folder',
+  fileClash: 'a mounted book or font has the path of a file in dist/ (rebuild the reader)',
 } as const;
 
 export type RunResult =
@@ -92,6 +93,21 @@ export function mountedBookPath(file: string): string {
   if (!/^[0-9a-f]{32}$/.test(file)) throw new Error('refusing a bad mounted book name');
   return `/assets/books/${file}.json`;
 }
+
+/**
+ * Adds a mounted file to the served files; `false` when the path is taken
+ * (architecture 4.1 step 7: should be impossible, so a `Startup error`).
+ */
+function addMounted(files: Map<string, StaticFile>, path: string, file: StaticFile): boolean {
+  if (files.has(path)) return false;
+  files.set(path, file);
+  return true;
+}
+
+const fileClash = (stderr: (text: string) => void) => {
+  stderr(`Startup error: ${STARTUP_MESSAGES.fileClash}\n`);
+  return { ok: false as const, exitCode: 1 };
+};
 
 const RESOURCE_ERRORS = {
   root: STARTUP_MESSAGES.resourcesDir,
@@ -160,11 +176,12 @@ export async function run(env: EnvSource, io: RunIO = {}): Promise<RunResult> {
   if (mounted) {
     // Exactly the validated bytes, at server-built paths (B1, R2); never a file name.
     for (const book of resources.books) {
-      files.set(mountedBookPath(book.file), {
+      const added = addMounted(files, mountedBookPath(book.file), {
         body: book.bytes,
         contentType: 'application/json; charset=utf-8',
         cacheControl: IMMUTABLE,
       });
+      if (!added) return fileClash(stderr);
     }
   }
   const fontIndex = readFontIndex(distDir);
@@ -192,7 +209,8 @@ export async function run(env: EnvSource, io: RunIO = {}): Promise<RunResult> {
     if (roleProblems.length > 0) return configProblems(new ConfigError(roleProblems));
   }
   for (const font of mountedFonts) {
-    files.set(font.path, { body: font.bytes, contentType: 'font/woff2', cacheControl: IMMUTABLE });
+    const file = { body: font.bytes, contentType: 'font/woff2', cacheControl: IMMUTABLE };
+    if (!addMounted(files, font.path, file)) return fileClash(stderr);
   }
   let fonts: PreparedFonts;
   try {
