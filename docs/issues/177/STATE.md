@@ -2,7 +2,7 @@
 - Path: full
 - Phase: implementation
 - Branch: feat/177-reader-host-resources
-- PR: #179 (draft, base feat/176-reader-fonts)
+- PR: #179 (ready for review, base feat/176-reader-fonts)
 - Plan approved by user: yes
 - Security-sensitive: yes
 - Review rounds: 0
@@ -11,6 +11,7 @@
 - pm grooming: sonnet (default) → DONE
 - architect plan: opus (NEXT_MODEL) → DONE
 - security plan: opus (rule) → PASS
+- engineer implement: opus (rule: security-sensitive) → DONE (one run was cut by an API rate limit and resumed on the same model; nothing was redone)
 ## Gate 1 decisions (user)
 1. Default merge mode: `add`.
 2. Layout: one mount `/resources` with `books/` and `fonts/` subfolders.
@@ -24,8 +25,22 @@
 - ADR 0035 accepted: A1, B1, C1, D1, E1, and F2 (refuse every symlink) instead of the recommended F1.
 - Q2 role settings READER_FONT_UI / READER_FONT_READING, replace by family name; Q3 totals 64/16 MiB if the S4 smoke peak stays < ~200 MiB, else 32 MiB books; Q4 `Family_Name-700.woff2`; Q5 /health counts only when mounted; Q7 replace + missing folder = Startup error; Q8 system mode ignores mounted fonts; Q9 production server only.
 - Security controls S1-S11 are part of the plan.
+## Implementation status (engineer)
+- All 12 chunks done (ADR, settings, scanner, shared entry, books, serving + index, browser index, fonts, e2e, budget fix, image, compose, docs). Lint, typecheck, unit tests, build and the reader e2e pass.
+- S4 memory smoke (`apps/reader/tools/smoke/mounted-resources.sh`, `--memory 256m`, worst-case folder): books total 64 MiB → cgroup memory.peak 207 MiB (VmHWM 243 MiB, docker stats 188 MiB), over the ~200 MiB condition; books total 32 MiB → memory.peak 167 MiB (VmHWM 215 MiB, docker stats 160 MiB). Baseline without a mount: VmHWM 81 MiB. Per Gate 2 Q3 the books total is 32 MiB; the smoke PASSes.
+- The smoke ran against an image built locally from a copy of the Dockerfile whose base is pulled from mirror.gcr.io with the same pinned digest, because docker.io pulls fail with 401 on this machine (Docker Desktop credentials). The real Dockerfile was not run end to end through docker.io here.
+- POSIX-only unit tests (symlink, FIFO, unreadable file) skip on Windows; the container smoke covers symlinks and a FIFO on Linux.
 ## Open questions
-- Gate 2 questions 1-9 in architecture.md section 13 (ADR 0035, font roles, total caps, font file names, /health shape, symlinks, replace with missing folder, system mode, dev/preview).
-- Security plan review PASS (0 critical, 0 high, 3 medium, 7 low): required controls S1-S11 in security.md become part of the plan; security recommends F2 for Q6 (F1 acceptable with S1/S2) and accepts 64/16 MiB totals for Q3 if the S4 memory smoke stays under ~200 MiB peak RSS.
+- none
 ## Deviations from plan
-- Stacked on feat/176-reader-fonts (depends on #176). Builds on ADR 0034 and #176 security controls C1-C15 as #176 finally lands.
+- Stacked on feat/176-reader-fonts (depends on #176). Builds on ADR 0034 and #176 security controls C1-C15 as #176 finally lands. #176 merged in twice (bd233e4 and a later merge of its QA docs commit).
+- F2 (refuse every symlink, via lstat + O_NOFOLLOW) instead of the plan's F1 (user, Gate 2).
+- Mounted paths use 32 hex characters of SHA-256 (security L2), not 16; a hash clash is a per-file rejection, not the planned `fileClash` startup error.
+- Books read budget 32 MiB, not 64 MiB: the S4 smoke measured 207 MiB at 64 MiB (Gate 2 Q3 fallback). Extra commit `fix(reader): read at most 32 MiB of mounted books`.
+- An entries cap per subfolder over all levels (books 2,000, fonts 200) for S3/L3.
+- `src/content/loader.ts` changed (planned unchanged): the L7 check that a loaded document's contentId is the requested one.
+- `boot()` gained a `libraryIssue` parameter so a bad injected index shows the library error.
+- `prepareFonts` returns `replaced` (for the replace log lines) and takes the role overrides.
+- Extra commit `test(reader): keep the dev/ino swap test exact for large inode numbers` (Windows inode numbers above 2^53).
+- README env rows (chunk 2) and `docs/startup-errors.md` rows (chunks 2, 6, 8) were added with the code, so the drift-guard tests kept passing; the docs chunk added the rest.
+- The smoke script retries `docker run` (Docker Desktop on Windows sometimes drops the first create of a fresh bind mount).
