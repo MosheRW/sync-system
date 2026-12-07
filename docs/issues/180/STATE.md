@@ -5,9 +5,10 @@
 - PR: #181
 - Plan approved by user: yes (Gate 2, 2026-12-07)
 - Security-sensitive: yes
-- Review rounds: 1 (fix round 1: Gate 3 advisories, user chose to fix now)
-- Last updated by: engineer
+- Review rounds: 2 (fix round 1: Gate 3 advisories, user chose to fix now)
+- Last updated by: qa
 - QA verdict (round 1): PASS
+- QA verdict (round 2): PASS
 ## Model log
 - pm groom: sonnet (default) → DONE
 - architect plan: opus (NEXT_MODEL) → DONE
@@ -15,6 +16,7 @@
 - engineer implement: opus (rule: security-sensitive) → DONE
 - qa review r1: opus (NEXT_MODEL) → PASS
 - engineer fix: opus (rule: fix round) → DONE
+- qa review r2: opus (rule: round 2) → PASS
 ## Open questions
 - Item 3 CSP narrowing: feasible, planned (architecture.md section 3).
 - PR base: feat/176-reader-fonts (stacked on #178); retarget to main after #178 merges.
