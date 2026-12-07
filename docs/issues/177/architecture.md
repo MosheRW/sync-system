@@ -40,6 +40,15 @@ they are).
 
 ## 3. Decisions
 
+**Gate 2 (user, 2026-12-07):** ADR 0035 accepted with A1, B1, C1, D1, E1
+and **F2** (refuse every symlink, as security recommended), not F1 as
+proposed below. Q2-Q5 and Q7-Q9 as recommended; Q3 totals 64 MiB / 16 MiB
+conditional on the S4 memory smoke (< ~200 MiB peak RSS, else 32 MiB
+books). Security controls S1-S11 ([`security.md`](security.md)) are part of
+the plan; with them the mounted paths use 32 hex characters of SHA-256
+(L2), not 16, and the caps are read budgets (S3). Where the text below
+says F1, `realpath` per entry or `<sha256:16>`, ADR 0035 as accepted wins.
+
 - **ADR 0035 (Proposed)**, reader books and fonts from a host-mounted folder.
   Recommended: A1 merged index injected into `index.html`; B1 validated
   bytes in memory, served at `/assets/books/<sha256:16>.json`; C1

@@ -1,6 +1,8 @@
 # 0035. Reader books and fonts from a host-mounted folder
 
-- Status: Proposed
+- Status: Accepted (Gate 2, 2026-12-07: user chose A1, B1, C1, D1, E1
+  and F2, refusing every symlink, instead of the recommended F1; totals
+  64 MiB books / 16 MiB fonts, conditional on the memory smoke)
 - Date: 2026-12-07
 - Issue: #177
 - Extends: [ADR 0005](0005-reader-configuration-and-content-selection.md)
@@ -71,7 +73,7 @@ Forces:
 
 1. **The server keeps each validated file's bytes in memory and serves them
    at a server-built, content-hashed path (recommended)**:
-   `/assets/books/<sha256:16>.json`, `application/json`, immutable cache.
+   `/assets/books/<sha256:32>.json`, `application/json`, immutable cache.
    The client fetches it same-origin through the existing `fetchText`
    (timeout, 5 MiB cap, `redirect: 'error'`) and runs the usual
    parse/validate/fingerprint path. The path contains no file name and no
@@ -114,22 +116,28 @@ Forces:
    (recommended).** `/health` gains a `resources` object only when a folder
    is mounted, so its body is unchanged otherwise (ADR 0023 C1):
    `{"status":"ok","version":"X.Y.Z","resources":{"mode":"add","books":{"loaded":3,"rejected":1},"fonts":{"loaded":2,"rejected":0}}}`.
-   Counts only: never a file name, path or reason (`/health` is public
-   behind nginx).
+   Counts only: never a file name, path or reason. `/health` is not public
+   in production (the nginx template answers it with 404); the rule is for
+   deployments that expose it elsewhere (dev compose, `docker run -p`).
 2. A status page listing rejected files. Leaks host file names to anyone;
    more UI.
 
 ### F. Symlinks
 
-1. **Followed only when the target's real path is inside the folder's real
-   path (recommended)**: `fs.realpath` of the root once, of each entry, and a
+1. Followed only when the target's real path is inside the folder's real
+   path (the architect's recommendation): `fs.realpath` of the root once, of each entry, and a
    prefix check on `root + path.sep`; anything else is rejected and logged.
    Lets operators organise files with links inside the mount.
-2. Never follow any symlink. Simpler and stricter, slightly less convenient.
+2. **Never follow any symlink (chosen at Gate 2, as the security review
+   recommended)**. Simpler and stricter, slightly less convenient. A bind
+   mount resolves links inside the container, so host-absolute links
+   don't work under F1 anyway. Every entry is checked with `lstat` and a
+   symlink is rejected with `symlink not allowed`; the containment and
+   descriptor checks (R4, R5) still run against swaps.
 
 ## Decision
 
-A1, B1, C1, D1, E1, F1.
+A1, B1, C1, D1, E1, F2.
 
 **Layout** (all optional; anything else in the folder is reported and
 skipped, dotfiles are skipped silently):
@@ -158,12 +166,17 @@ through `shown()`.
 |---|---|---|---|
 | Books | 5 MiB (5,242,880 bytes) | 500 | 64 MiB |
 | Fonts | 2 MiB (2,097,152 bytes) | 20 | 16 MiB |
-| Directory entries looked at | | 2,000 per folder level | |
+| Directory entries looked at | | books 2,000, fonts 200 (over all levels) | |
 
-Files over a cap are rejected; once a count or total cap is reached the
-remaining files (in sorted order) are rejected with "limit reached". Totals
-are proposed by the architect (the spec asks for totals; Gate 1 set only
-per-file and count caps) to fit the 256 MiB production memory limit.
+The count and total caps are **read budgets** (security S3): every file
+opened uses them up, valid or not, and the bytes counted are the bytes
+actually read. Once a budget is used up nothing more is opened, and one
+line `Resources: books: limit reached (<n> files), <m> more not read` (or
+`bytes`) replaces the per-file lines. Rejected-file lines stop after 100,
+followed by one count line. A directory with more entries than the entries
+cap is skipped with one line. Totals were set at Gate 2 (64 MiB / 16 MiB),
+conditional on a container smoke under `--memory 256m` staying below about
+200 MiB peak RSS; otherwise the books total is 32 MiB.
 
 **Reading the folder (security controls R1-R12, at startup only):**
 
@@ -174,15 +187,19 @@ per-file and count caps) to fit the 256 MiB production memory limit.
   in-memory file map at server-built paths; the handler is unchanged.
 - **R3. Fixed shape.** `books/` is read exactly two levels deep
   (`<namespace>/<slug>.json`), `fonts/` one level; no recursion, so no loop.
-- **R4. Containment.** `realpath(root)` once; for each entry `realpath`,
-  require `real === rootReal || real.startsWith(rootReal + sep)`, and the
-  same within `books/` and `fonts/`; else rejected ("outside the folder").
-- **R5. Regular files only.** After containment, open the real path with
-  `O_RDONLY | O_NOFOLLOW | O_NONBLOCK` (constants that are undefined on
-  Windows count as 0), `fstat` the descriptor, require `isFile()`, the same
-  `dev`/`ino` as the checked path, and `size <= cap`; read at most
-  `cap + 1` bytes from the descriptor. FIFOs, devices and sockets never
-  block or get read.
+- **R4. No symlinks, containment.** `realpath(root)` once; every entry is
+  `lstat`ed and a symlink is rejected (`symlink not allowed`, F2). Every
+  directory read and every file is also checked by real path: require
+  `real === rootReal || real.startsWith(rootReal + sep)`; else rejected
+  ("outside the folder"). Directories are listed with `opendir`, stopping
+  at the entries cap.
+- **R5. Open, then verify the descriptor (security S2).** Per file:
+  `open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)` (constants undefined on
+  Windows count as 0) -> `fstat(fd)`, `isFile()` -> `realpath(path)` and
+  containment -> `stat(real)` with the same `dev`/`ino` as the descriptor
+  -> read from the descriptor in a loop up to `cap + 1` bytes, never
+  trusting `st.size`; more than `cap` is a rejection; `close` in
+  `finally`. FIFOs, devices and sockets never block or get read.
 - **R6. Names.** Directory and file names must match
   `^[a-z0-9][a-z0-9.-]*$` (books) or the font name pattern below before any
   further use; the book's relative path must equal `<contentId>.json`
@@ -192,14 +209,15 @@ per-file and count caps) to fit the 256 MiB production memory limit.
   zod v1/v2, ADR 0004/0028 limits), UTF-8 required. Fonts: `wOF2` signature,
   header `length` equal to the file size, `numTables` 1-64; the browser's
   font sanitiser does the rest.
-- **R8. Caps.** As in the table; counted before reading.
+- **R8. Caps.** As in the table; a file uses up the budgets when it is
+  opened, before it is parsed.
 - **R9. Fonts through the #176 gate.** A mounted face gets: family from the
   file name (`_` becomes a space, must then pass the C1 family pattern
   `^[A-Za-z0-9][A-Za-z0-9 ]{0,63}$`, no double or trailing space), weight
   from the suffix (`100`-`900` in steps of 100; no suffix means 400),
   style `normal`, unicode-range the constant `U+0-10FFFF`, and the
-  server-built path `/assets/fonts/mounted-<weight>-<sha256:16>.woff2`
-  (pattern `^/assets/fonts/mounted-[1-9]00-[0-9a-f]{16}\.woff2$`, must be a
+  server-built path `/assets/fonts/mounted-<weight>-<sha256:32>.woff2`
+  (pattern `^/assets/fonts/mounted-[1-9]00-[0-9a-f]{32}\.woff2$`, must be a
   key in the served map: C3). It then passes `validateFace` (C1) like every
   bundled face. Two files giving the same family and weight: the first in
   sorted order wins, the second is rejected.
@@ -210,7 +228,8 @@ per-file and count caps) to fit the 256 MiB production memory limit.
 - **R11. Logs.** One line per rejected file and per override on `stderr`:
   `Resources: books/acme/x.json skipped: <reason>`; the relative path and
   the reason pass the existing control-character escaping and are cut to
-  120 characters; reasons from content errors use `describeContentError`
+  120 characters (the whole line is escaped, including bidi and other
+  format characters, security S6); reasons from content errors use `describeContentError`
   (already quotes at most 40 characters). Never the file's content beyond
   that. One summary line:
   `Resources: 3 of 4 books and 2 of 2 fonts loaded from /resources (mode add)`.
@@ -224,9 +243,9 @@ entries (a mounted ID replaces the bundled entry in place); in `replace`,
 mounted entries only. The merged IDs feed `parseReaderConfig` (so
 `READER_BOOK` may name a mounted book and the "library on but no books"
 rule sees the merged list). The injected block:
-`{"v":1,"mode":"add","entries":[{"contentId":"acme/x","title":"…","lang":"he","dir":"rtl","file":"<sha256:16>"}]}`
+`{"v":1,"mode":"add","entries":[{"contentId":"acme/x","title":"…","lang":"he","dir":"rtl","file":"<sha256:32>"}]}`
 (`file` only for mounted entries). The client builds the URL
-`/assets/books/<file>.json` itself from the validated 16-hex value; bundled
+`/assets/books/<file>.json` itself from the validated 32-hex value; bundled
 entries use the `virtual:reader-library` loaders.
 
 **Fonts per `READER_FONTS` mode (ADR 0034):**

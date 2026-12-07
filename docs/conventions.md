@@ -3,7 +3,7 @@
 The project's accepted choices in one page. Accepted ADRs in
 [`docs/decisions/`](decisions/) hold the reasoning; this file holds the
 result. Change a choice with a new ADR, never by editing this file alone.
-The next free ADR number is 0035.
+The next free ADR number is 0036.
 
 ## Repository and tooling
 
@@ -75,6 +75,7 @@ tooling in `scripts/release` and `.changeset`, #37).
 | Framework and serving                    | React 19 + Vite SPA in `apps/reader`, served by a minimal `node:http` server; own Dockerfile and compose service `reader`                                                                                                                                                                                                                                                                                                                                                                                             | [0001](decisions/0001-reading-app-framework.md)                      |
 | Styling                                  | CSS Modules + one global `tokens.css` of CSS custom properties (design.md tokens); logical properties; web fonts per ADR 0034 (fonts part of 0002 superseded), roles `--font-ui` / `--font-reading` with the system stack `--font-fallback` behind them                                                                                                                                                                                                                                                               | [0002](decisions/0002-styling-and-design-tokens.md)                  |
 | Reader fonts (#176)                      | Noto Sans Hebrew (UI) and Noto Serif Hebrew (reading), SIL OFL 1.1, static 400/700, subset `hebrew` + `latin`; committed WOFF2 made by the pinned offline tool `apps/reader/tools/fonts` (sources pinned by commit and SHA-256); `READER_FONTS=self\|google\|system` (default `self`, read at startup); server-rendered `<link>` tags and a startup-rendered same-origin stylesheet; licences served at `/fonts/<slug>/OFL.txt`; bundled total under 300 KiB (test)                                                   | [0034](decisions/0034-reader-web-fonts-and-delivery-modes.md)        |
+| Host-mounted resources (#177) | One read-only bind mount `READER_RESOURCES_DIR` (image `/resources`) with `books/<namespace>/<slug>.json` and `fonts/<Family_Name>-<weight>.woff2`; `READER_RESOURCES_MODE=add\|replace` (default `add`, mounted ID overrides bundled); `READER_FONT_UI` / `READER_FONT_READING` roles, a mounted family with a bundled name replaces it; read once at startup (restart to reload), held in memory, served at content-hashed paths (32 hex); index injected into `index.html`; symlinks refused; read budgets 500 books / 64 MiB, 20 fonts / 16 MiB; `/health` counts only when mounted; production server only | [0035](decisions/0035-reader-host-mounted-books-and-fonts.md) |
 | Interface languages                      | `en` and `he`, picked from `navigator.languages`, fallback `en`, optional `READER_UI_LANG` pin; no i18n library                                                                                                                                                                                                                                                                                                                                                                                                       | [0003](decisions/0003-interface-languages.md)                        |
 | Content schema                           | Schema v1: optional `title`, `lang` at 3 levels, block `type: paragraph \| heading`; strict (unknown fields rejected); content ID `namespace/slug` (64/128 caps)                                                                                                                                                                                                                                                                                                                                                      | [0004](decisions/0004-content-schema-v1-and-fingerprint.md)          |
 | Fingerprint                              | SHA-256 over RFC 8785 canonical JSON of the whole validated file, lowercase hex; no Unicode normalisation                                                                                                                                                                                                                                                                                                                                                                                                             | [0004](decisions/0004-content-schema-v1-and-fingerprint.md)          |
@@ -105,6 +106,10 @@ Rules that follow from these choices:
 - Every font face (bundled or, later, mounted) passes the same strict
   validators before it reaches the served CSS or `<link>` tags; `url()`
   paths are built by the server, never taken from data.
+- No request reaches the host-mounted folder: it is read once at startup
+  into the in-memory file map, and mounted data passes the build-time
+  validators (content parser, font face gate) before it is served or
+  rendered. File names never reach a URL, CSS or `/health`.
 
 ## Reading app groups (`apps/reader`, #24)
 

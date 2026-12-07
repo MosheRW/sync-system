@@ -1,6 +1,8 @@
 # 0005. Reader configuration, content selection and the library
 
-- Status: Accepted (Gate 2, 2026-11-05: user chose the recommended option)
+- Status: Accepted (Gate 2, 2026-11-05: user chose the recommended option);
+  D1 extended by [0035](0035-reader-host-mounted-books-and-fonts.md): a
+  runtime index of host-mounted books joins the build-time one
 - Date: 2026-11-05
 - Issue: #19
 
