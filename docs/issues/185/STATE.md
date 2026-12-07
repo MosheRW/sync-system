@@ -2,7 +2,7 @@
 - Path: full
 - Phase: architecture
 - Branch: feat/185-finished-button
-- PR: none
+- PR: #188
 - Plan approved by user: no
 - Security-sensitive: yes
 - Review rounds: 0
