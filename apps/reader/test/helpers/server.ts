@@ -1,10 +1,13 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { FONT_INDEX_FILE, buildFontAssets } from '../../plugins/fonts.js';
 
 export const INDEX_TEMPLATE =
-  '<!doctype html><html><head><!--reader-config--><script type="module" src="/assets/app-abc123.js"></script></head><body><div id="root"></div></body></html>';
+  '<!doctype html><html><head><!--reader-fonts--><!--reader-config--><!--reader-library--><script type="module" src="/assets/app-abc123.js"></script></head><body><div id="root"></div></body></html>';
+
+export const FONTS_DIR = join(import.meta.dirname, '..', '..', 'fonts');
 
 /** A minimal `dist/` like the Vite build emits. */
 export function makeDist(
@@ -20,6 +23,13 @@ export function makeDist(
   writeFileSync(join(dir, 'assets', 'app-abc123.js'), 'console.log(1);');
   writeFileSync(join(dir, 'assets', 'app-abc123.css'), 'body{}');
   writeFileSync(join(dir, 'robots.txt'), 'User-agent: *\n');
+  // The committed fonts, emitted like the readerFonts plugin does (#176).
+  const fonts = buildFontAssets(FONTS_DIR);
+  writeFileSync(join(dir, FONT_INDEX_FILE), JSON.stringify(fonts.index));
+  for (const [path, asset] of fonts.assets) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), asset.body);
+  }
   return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 

@@ -36,17 +36,23 @@ export function applyInterfaceLanguage(doc: Document, lang: UiLanguage): void {
   doc.documentElement.dir = uiDirection(lang);
 }
 
-/** Config, interface language and route for this page load. */
+/**
+ * Config, interface language and route for this page load. `libraryIssue`
+ * (#177): the injected library block is invalid, which is "not set up"
+ * like an invalid config (security S8).
+ */
 export function boot(
   doc: Document,
   navigatorLanguages: readonly string[],
   location: LocationLike,
   libraryIds: readonly string[],
+  libraryIssue: 'config' | null = null,
 ): BootResult {
   const result = readInjectedConfig(doc);
-  const config = result.ok ? result.config : null;
+  const config = result.ok && libraryIssue === null ? result.config : null;
+  const configIssue = !result.ok ? result.reason : libraryIssue;
   const uiLang = pickUiLanguage(navigatorLanguages, config?.uiLang ?? 'auto');
   applyInterfaceLanguage(doc, uiLang);
   const route = config ? resolveEntry(config, location, libraryIds) : null;
-  return { config, configIssue: result.ok ? null : result.reason, uiLang, route };
+  return { config, configIssue, uiLang, route };
 }

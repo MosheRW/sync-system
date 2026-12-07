@@ -2,6 +2,7 @@ import { isContentId } from '../content/content-id.js';
 import { checkAllowedOrigin, isLoopbackHttpOrigin, type OriginIssue } from '../content/origin.js';
 import { truncate } from '../content/quote.js';
 import { z } from '../content/zod.js';
+import { FAMILY_PATTERN } from '../fonts/manifest.js';
 import { ConfigError } from './config-error.js';
 import { collectUnknownReaderVariables } from './known-vars.js';
 import { type SyncUrlIssue, checkSyncUrl } from './sync-url.js';
@@ -9,8 +10,14 @@ import { READER_VERSION } from './version.js';
 
 export const ENTRY_MODES = ['library', 'error', 'default-book', 'single-book'] as const;
 export const UI_LANG_SETTINGS = ['auto', 'en', 'he'] as const;
+/** Where the reader's web fonts come from (ADR 0034); server only, never sent to the browser. */
+export const FONT_MODES = ['self', 'google', 'system'] as const;
+/** How host-mounted books join the bundled ones (ADR 0035 C1); server only. */
+export const RESOURCE_MODES = ['add', 'replace'] as const;
 export type EntryMode = (typeof ENTRY_MODES)[number];
+export type ResourceMode = (typeof RESOURCE_MODES)[number];
 export type UiLangSetting = (typeof UI_LANG_SETTINGS)[number];
+export type FontMode = (typeof FONT_MODES)[number];
 export type LibrarySetting = 'on' | 'off';
 
 export const CONFIG_LIMITS = {
@@ -71,7 +78,27 @@ export interface PublicConfig {
   sync: SyncConfig | null;
 }
 
+/** The host-mounted folder (ADR 0035 C1); server only, never in `PublicConfig`. */
+export interface ResourceSettings {
+  /** `READER_RESOURCES_DIR`: an absolute path, or `null` (nothing is read). */
+  dir: string | null;
+  /** `READER_RESOURCES_MODE`, default `add`. */
+  mode: ResourceMode;
+}
+
+/** `READER_FONT_UI` / `READER_FONT_READING` (ADR 0035 D1); `null`: the manifest role. */
+export interface FontRoleSettings {
+  ui: string | null;
+  reading: string | null;
+}
+
 export interface ReaderConfig extends PublicConfig {
+  /** `READER_FONTS` (ADR 0034): picks the `<link>` tags and the CSP; not in `PublicConfig`. */
+  fonts: FontMode;
+  /** The host-mounted folder (ADR 0035); not in `PublicConfig`. */
+  resources: ResourceSettings;
+  /** Font role overrides (ADR 0035 D1); not in `PublicConfig`. */
+  fontRoles: FontRoleSettings;
   port: number;
   host: string;
   /** Non-fatal startup notes (security F9), printed by the server. */
@@ -235,18 +262,99 @@ function parseSync(env: EnvSource, problems: string[], warnings: string[]): Sync
   return { url: checked.href, apiKey: rawKey, appVersion, lateJoinSeconds };
 }
 
+/** An absolute POSIX path, or a Windows drive path for local development; never NUL. */
+function isAbsolutePath(value: string): boolean {
+  return !value.includes('\0') && (value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value));
+}
+
+function parseFontRole(env: EnvSource, name: string, problems: string[]): string | null {
+  const raw = read(env, name);
+  if (raw === undefined) return null;
+  if (FAMILY_PATTERN.test(raw)) return raw;
+  problems.push(`${name} ${shown(raw)} must be a font family name (letters, digits, spaces)`);
+  return null;
+}
+
+export interface ResourceSettingsResult {
+  resources: ResourceSettings;
+  fontRoles: FontRoleSettings;
+  /** `Config error` lines; empty when every value is valid. */
+  problems: string[];
+}
+
+/**
+ * `READER_RESOURCES_DIR`, `READER_RESOURCES_MODE`, `READER_FONT_UI` and
+ * `READER_FONT_READING` (ADR 0035, security S11): read before the mounted
+ * folder is loaded, and again by `parseReaderConfig` so its list of
+ * problems is complete. Values are echoed only through `shown()`.
+ */
+export function parseResourceSettings(env: EnvSource): ResourceSettingsResult {
+  const problems: string[] = [];
+  const rawDir = read(env, 'READER_RESOURCES_DIR');
+  let dir: string | null = null;
+  if (rawDir !== undefined) {
+    if (isAbsolutePath(rawDir)) dir = rawDir;
+    else problems.push(`READER_RESOURCES_DIR ${shown(rawDir)} must be an absolute path`);
+  }
+  const mode = parseChoice(env, 'READER_RESOURCES_MODE', RESOURCE_MODES, 'add', problems);
+  const ui = parseFontRole(env, 'READER_FONT_UI', problems);
+  const reading = parseFontRole(env, 'READER_FONT_READING', problems);
+  return { resources: { dir, mode }, fontRoles: { ui, reading }, problems };
+}
+
+/**
+ * `READER_FONT_UI` / `READER_FONT_READING` against the families the server
+ * knows once the folder is loaded (ADR 0035 D1, security S7). One problem
+ * per role that names no known family; values only through `shown()`.
+ */
+export function fontRoleProblems(roles: FontRoleSettings, families: readonly string[]): string[] {
+  const problems: string[] = [];
+  for (const [name, value] of [
+    ['READER_FONT_UI', roles.ui],
+    ['READER_FONT_READING', roles.reading],
+  ] as const) {
+    if (value !== null && !families.includes(value)) {
+      problems.push(`${name} ${shown(value)} is not a bundled or mounted font family`);
+    }
+  }
+  return problems;
+}
+
+export interface ParseReaderConfigOptions {
+  /**
+   * A host-mounted folder was loaded (ADR 0035): `libraryIds` then holds the
+   * merged library and two problem texts name mounted books too.
+   */
+  mounted?: boolean;
+}
+
 /**
  * Parses and validates the reader's environment (ADR 0005, ADR 0006) against
  * the bundled library IDs. Collects every problem and throws one
  * `ConfigError` listing them all (AC30, AC41). The single source of the
  * rules for the server, the Vite dev/preview servers and the tests.
  */
-export function parseReaderConfig(env: EnvSource, libraryIds: readonly string[]): ReaderConfig {
+export function parseReaderConfig(
+  env: EnvSource,
+  libraryIds: readonly string[],
+  options: ParseReaderConfigOptions = {},
+): ReaderConfig {
+  const mounted = options.mounted === true;
   const problems: string[] = [];
   const warnings: string[] = [];
 
   const entry = parseChoice(env, 'READER_ENTRY', ENTRY_MODES, 'library', problems);
   const uiLang = parseChoice(env, 'READER_UI_LANG', UI_LANG_SETTINGS, 'auto', problems);
+  const fonts = parseChoice(env, 'READER_FONTS', FONT_MODES, 'self', problems);
+  const resourceSettings = parseResourceSettings(env);
+  problems.push(...resourceSettings.problems);
+  if (fonts === 'system') {
+    for (const name of ['READER_FONT_UI', 'READER_FONT_READING']) {
+      if (read(env, name) !== undefined) {
+        warnings.push(`${name} is set but READER_FONTS is system, which uses no web fonts`);
+      }
+    }
+  }
   const library = parseChoice<LibrarySetting>(
     env,
     'READER_LIBRARY',
@@ -268,7 +376,9 @@ export function parseReaderConfig(env: EnvSource, libraryIds: readonly string[])
     if (!isContentId(rawBook)) {
       problems.push(`READER_BOOK ${shown(rawBook)} is not a content ID (namespace/slug)`);
     } else if (!libraryIds.includes(rawBook)) {
-      problems.push(`READER_BOOK ${shown(rawBook)} is not a bundled book`);
+      problems.push(
+        `READER_BOOK ${shown(rawBook)} is not a ${mounted ? 'bundled or mounted' : 'bundled'} book`,
+      );
     } else {
       book = rawBook;
     }
@@ -284,7 +394,9 @@ export function parseReaderConfig(env: EnvSource, libraryIds: readonly string[])
   }
   if (library === 'on' && libraryIds.length === 0) {
     problems.push(
-      'READER_LIBRARY is on but no books are bundled (add content or set READER_LIBRARY=off)',
+      mounted
+        ? 'READER_LIBRARY is on but the library is empty (add books to READER_RESOURCES_DIR or set READER_LIBRARY=off)'
+        : 'READER_LIBRARY is on but no books are bundled (add content or set READER_LIBRARY=off)',
     );
   }
 
@@ -340,6 +452,9 @@ export function parseReaderConfig(env: EnvSource, libraryIds: readonly string[])
     fetchTimeoutSeconds,
     srcMaxBytes,
     sync,
+    fonts,
+    resources: resourceSettings.resources,
+    fontRoles: resourceSettings.fontRoles,
     port,
     host,
     warnings,

@@ -85,6 +85,7 @@ describe('buildLibraryIndex (AC38, AC39, ADR 0005 D1)', () => {
     expect(entries.map((e) => e.contentId)).toEqual([
       'samples/mixed-en-he',
       'samples/mixed-he-en',
+      'samples/pointed-he',
       'samples/pride-and-prejudice-en',
       'samples/psalms-he',
       'samples/repeat-he',

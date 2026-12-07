@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "contentId": "smoke/v1",
+  "title": "Smoke book (v1)",
+  "lang": "en",
+  "pages": [{ "blocks": [{ "text": "A mounted book in schema version 1." }] }]
+}

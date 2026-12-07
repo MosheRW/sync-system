@@ -161,6 +161,11 @@ settings are under [Groups](#groups).
 | `READER_BOOK`                  | a bundled content ID                                    | none                               | `samples/psalms-he`           |
 | `READER_LIBRARY`               | `on` \| `off`                                           | `off` for `single-book`, else `on` | `off`                         |
 | `READER_UI_LANG`               | `auto` \| `en` \| `he`                                  | `auto` (browser languages)         | `he`                          |
+| `READER_FONTS`                 | `self` \| `google` \| `system`                          | `self` (bundled fonts)             | `google`                      |
+| `READER_FONT_UI`               | a bundled or mounted font family name                   | the manifest's UI font             | `Noto Sans Hebrew`            |
+| `READER_FONT_READING`          | a bundled or mounted font family name                   | the manifest's reading font        | `My Serif`                    |
+| `READER_RESOURCES_DIR`         | absolute path of a mounted folder                       | unset (image: `/resources`)        | `/resources`                  |
+| `READER_RESOURCES_MODE`        | `add` \| `replace`                                      | `add`                              | `replace`                     |
 | `READER_SRC_ORIGINS`           | comma-separated exact origins                           | empty: `?src` disabled             | `https://content.example.org` |
 | `READER_FETCH_TIMEOUT_SECONDS` | integer 1-120                                           | `15`                               | `30`                          |
 | `READER_SRC_MAX_BYTES`         | integer 1024-52428800                                   | `5242880` (5 MiB)                  | `1048576`                     |
@@ -186,6 +191,20 @@ Rules (each violation is a startup error naming the variable):
   is accepted only for `localhost` and `127.0.0.1`, **for development only**: with
   `NODE_ENV=production` the server prints a warning, because any `?src` link
   could then make readers' browsers call that port on their own machine.
+- `READER_FONTS` picks where the web fonts come from
+  ([ADR 0034](../../docs/decisions/0034-reader-web-fonts-and-delivery-modes.md),
+  see [Fonts and licences](#fonts-and-licences)). `self` (default) serves the
+  bundled fonts from the reader itself: no third-party request, works
+  offline. `google` loads them from Google Fonts instead. **Privacy:** every
+  visitor's browser then sends its IP address and user agent (and which
+  subsets the page needs) to Google; in the EU this is personal data sent to
+  a third party and is likely to need the visitors' consent under the GDPR
+  (for example LG München I, 3 O 17493/20, 2022, was about exactly Google
+  Fonts). There is no Subresource Integrity for Google's CSS (it differs per
+  browser), so `google` also means trusting Google with the page's styling.
+  Offline or with Google blocked, the page falls back to the system fonts.
+  `system` loads no web font at all (the look before #176, and a kill switch
+  if a font ever misbehaves). The values are exact and case-sensitive.
 - `READER_SRC_MAX_BYTES`: keep the default unless you need more. A large
   file is parsed, validated and hashed on the reader's device; tens of
   megabytes can freeze a phone's browser tab.
@@ -213,6 +232,149 @@ The interface ships in English and Hebrew
 the first browser language whose primary subtag is `en` or `he` wins, else
 English. The interface direction (`<html dir>`) follows the interface
 language; the content keeps its own direction.
+
+## Fonts and licences
+
+The reader ships two free fonts
+([ADR 0034](../../docs/decisions/0034-reader-web-fonts-and-delivery-modes.md)),
+both covering Hebrew (with niqqud and cantillation) and Latin:
+
+| Role                         | Family            | Licence                                                                                          |
+| ---------------------------- | ----------------- | ------------------------------------------------------------------------------------------------ |
+| Interface (`--font-ui`)      | Noto Sans Hebrew  | SIL Open Font License 1.1 ([`fonts/noto-sans-hebrew/OFL.txt`](fonts/noto-sans-hebrew/OFL.txt))   |
+| Book text (`--font-reading`) | Noto Serif Hebrew | SIL Open Font License 1.1 ([`fonts/noto-serif-hebrew/OFL.txt`](fonts/noto-serif-hebrew/OFL.txt)) |
+
+- Weights 400 and 700 only, no italic. Each family and weight is split into a
+  `hebrew` and a `latin` file by `unicode-range`, so a page downloads only
+  what its text uses. All eight WOFF2 files together are **71,124 bytes**
+  (a test fails above 300 KiB). Characters outside the subsets (for example
+  `±` or `½`) fall back to the system fonts per character.
+- With `READER_FONTS=self` the server renders one stylesheet at startup,
+  `/assets/fonts/fonts-<hash>.css` (the `@font-face` rules with
+  `font-display: swap`, and the two role variables), and links it from
+  `index.html`. The font files are at
+  `/assets/fonts/<family>-<weight>-<subset>-<hash>.woff2` (cached for a
+  year); the licence texts at `/fonts/noto-sans-hebrew/OFL.txt` and
+  `/fonts/noto-serif-hebrew/OFL.txt`. Text shows in the system fonts while
+  the fonts load, and stays in them if they fail.
+- With `google` the same families come from Google Fonts; the served
+  stylesheet then only sets the role variables. With `system` nothing is
+  linked and the CSS uses `--font-fallback`, the system stack.
+- The image's `org.opencontainers.image.licenses` label is
+  `GPL-3.0-only AND OFL-1.1`.
+
+The font files are made by a pinned, offline tool from the
+[google/fonts](https://github.com/google/fonts) sources; see
+[`fonts/README.md`](fonts/README.md) for their provenance, how to rebuild
+and verify them, and how to switch to another pairing.
+
+## Your own books and fonts
+
+The production server can add your own books and fonts from one folder
+mounted read-only into the container
+([ADR 0035](../../docs/decisions/0035-reader-host-mounted-books-and-fonts.md)).
+The image looks at `/resources` (`READER_RESOURCES_DIR`); nothing changes
+when no folder is mounted there. The folder is read **once at startup**:
+restart the container to pick up changes. `pnpm dev` and `pnpm preview`
+never read it.
+
+```text
+my-resources/
+  books/
+    my-org/                    # the content ID's namespace
+      morning-prayer.json      # content ID my-org/morning-prayer
+  fonts/
+    My_Serif.woff2             # family "My Serif", weight 400
+    My_Serif-700.woff2         # family "My Serif", weight 700
+```
+
+```sh
+chmod -R a+rX my-resources     # readable by the image's user (uid 1000); never 777
+docker run -d -p 8080:8080 --read-only \
+  -v "$PWD/my-resources:/resources:ro" \
+  -e READER_FONT_READING="My Serif" \
+  ghcr.io/mosherw/sync-system-reader:X.Y.Z
+```
+
+With compose, uncomment the reader's `volumes:` example in `compose.yaml`
+(`./my-resources:/resources:ro`) or `compose.production.yaml`, and set the
+variables in the env file ([production](../../docs/production.md#variables)).
+
+**Everything in the folder is public.** Every book and font is served to
+every visitor without a login; mount only what you may publish.
+`READER_LIBRARY=off` and `READER_ENTRY=single-book` do not hide mounted
+books: the library index is in every page, so each book in it can be
+downloaded.
+
+### Books
+
+- `books/<namespace>/<slug>.json`, one book per file, at most 5 MiB each:
+  the same document as a bundled book (schema version 1 or 2, the same
+  limits). Its `contentId` must be `<namespace>/<slug>`, the path it is
+  stored at; names use `a-z`, `0-9`, `.` and `-`.
+- `READER_RESOURCES_MODE=add` (default): your books are listed next to the
+  bundled ones. A mounted book with the ID of a bundled one replaces it
+  (one log line). `replace`: the library lists only your books, and a
+  missing folder is a startup error. In `add` mode an empty or missing
+  folder is the same as no folder.
+- `READER_BOOK` may name a mounted book. `READER_LIBRARY=on` with no book
+  at all in `replace` mode is a `Config error`.
+- A book is served at `/assets/books/<hash>.json` (32 hex characters of its
+  SHA-256), cached for a year; the library index is in the page.
+- Changing a book changes its text, so groups that compare the
+  [fingerprint](#fingerprint) see a new version: restart all readers with
+  the same folder.
+
+### Fonts
+
+- `fonts/<Family_Name>[-<weight>].woff2`: `_` stands for a space in the
+  family name (letters, digits and spaces, up to 64), the weight is 100-900
+  in hundreds (none means 400). At most 2 MiB per file. Only real WOFF2
+  files are accepted; one file per family and weight.
+- `READER_FONT_UI` and `READER_FONT_READING` pick the family for the
+  interface and the book text, by name, from the bundled or mounted
+  families. An unknown name is a `Config error`.
+- A mounted family with the name of a bundled one (`Noto Serif Hebrew`)
+  replaces it (one log line).
+- `READER_FONTS=self` and `google`: mounted fonts are served by the reader
+  itself at `/assets/fonts/mounted-<weight>-<hash>.woff2` (with `google`,
+  a replaced family is no longer asked from Google). `system`: mounted
+  fonts are ignored (one log line) and the role settings only warn.
+- Mounted fonts cover every character they have, so they can change how
+  any text looks. A font that replaces a bundled family by name is used
+  for the bundled books too, and its glyphs can draw other letters than
+  the text holds: the page can show different words than the book's
+  bytes. **You are responsible for the fonts' licences**; the stylesheet
+  says so in a comment.
+
+### Limits and logs
+
+|         | Per file | Files read | Bytes read | Folder entries looked at |
+| ------- | -------- | ---------- | ---------- | ------------------------ |
+| `books` | 5 MiB    | 500        | 32 MiB     | 2,000                    |
+| `fonts` | 2 MiB    | 20         | 16 MiB     | 200                      |
+
+The limits count every file opened, valid or not, and keep the reader
+under the production memory limit; they are not settings. Past a limit
+nothing more is read, and one line says so.
+
+- Symlinks are refused, whatever they point to; FIFOs, devices and other
+  non-regular files are skipped. Names starting with `.` are ignored
+  without a line; other names that don't fit are skipped.
+- Every skipped file is one line on stderr,
+  `Resources: books/my-org/bad.json skipped: <reason>` (at most 100 per
+  subfolder, then a count), followed by a summary,
+  `Resources: 2 of 3 books and 1 of 1 fonts loaded from /resources (mode add)`.
+  A bad file never stops the reader; an unreadable folder does
+  ([startup errors](../../docs/startup-errors.md)).
+- `/health` then also shows the counts (never names or paths), for example
+  `"resources":{"mode":"add","books":{"loaded":2,"rejected":1},"fonts":{"loaded":1,"rejected":0}}`.
+
+The container check is
+[`tools/smoke/mounted-resources.sh`](tools/smoke/mounted-resources.sh): it
+runs the image read-only with `--memory 256m` and checks `/health`, the
+served bytes, the CSP, symlinks, a FIFO, and the memory peak of a folder at
+the limits (167 MiB measured, gate 200 MiB).
 
 ## Fetched content (`?src`)
 
@@ -247,6 +409,20 @@ base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src
 `Cross-Origin-Resource-Policy: same-origin` and
 `Permissions-Policy: camera=(), microphone=(), geolocation=()`. The server
 logs nothing per request (query strings carry URLs).
+
+The CSP depends on `READER_FONTS` in exactly two directives:
+
+| `READER_FONTS`   | `style-src`                           | `font-src`                         |
+| ---------------- | ------------------------------------- | ---------------------------------- |
+| `self` (default) | `'self'`                              | `'self'`                           |
+| `system`         | `'self'`                              | `'self'`                           |
+| `google`         | `'self' https://fonts.googleapis.com` | `'self' https://fonts.gstatic.com` |
+
+`self` and `system` send the same CSP as before #176, byte for byte. In
+`google` mode nothing else widens: `script-src`, `img-src` and
+`connect-src` stay as above, and Trusted Types stay enforced in every mode
+(the font `<link>` tags are written by the server into `index.html`; no
+script creates them).
 
 ### Trusted Types
 
@@ -663,6 +839,9 @@ written for this project. `samples/verses-he` shows schema version 2: verse
 labels, two-part lines, instructions, the display options and two flags,
 `morning` and `evening`. `samples/repeat-he` (Psalm 136 in Hebrew) shows the
 repeat counter: the first verse is counted 3 times, the last 7.
+`samples/pointed-he` (Genesis 1:1-5 with niqqud, one verse with
+cantillation, every Hebrew point and mixed Hebrew and English lines) is the
+test book for the fonts.
 
 To write a version 2 book from plain text instead of JSON, use the
 [authoring aid](#authoring-aid), then follow the steps above with its output.
@@ -1093,10 +1272,14 @@ server, never put in a URL and never change the page index.
 
 ### End-to-end checks
 
-`pnpm --filter @mosherw/sync-system-reader test:e2e` runs Playwright (Chromium only,
+`pnpm test:e2e`, run inside `apps/reader`, runs Playwright (Chromium only,
 [ADR 0008](../../docs/decisions/0008-end-to-end-browser-tests.md)) against the
-built reader and sync servers on loopback: run `pnpm build` and
-`pnpm --filter @mosherw/sync-system-reader exec playwright install chromium` first. It
+built reader and sync servers on loopback: run `pnpm install`, `pnpm build`
+and `pnpm exec playwright install chromium` first. In a git worktree nested
+inside another checkout (such as `.claude/worktrees/`), install in the
+worktree itself and run from its `apps/reader`: without its own
+`node_modules`, Node and the tools load the outer checkout's packages
+instead. It
 measures opening a QR link and typing codes until Following (target under
 15 s) and a leader move reaching members (under 1 s), reloads, a 25-second
 leader connection drop, keyboard-only use and zero CSP and Trusted Types

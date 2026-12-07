@@ -40,6 +40,18 @@ describe('unknown READER_ variables (#36 Gate 2 Q-2, ADR 0015)', () => {
     expect(problems.join('\n')).not.toContain('SENTINEL');
   });
 
+  it('suggests READER_FONTS for READER_FONT (#176)', () => {
+    expect(problemsOf({ READER_FONT: 'google' })).toEqual([
+      'READER_FONT is not a reader variable; did you mean READER_FONTS?',
+    ]);
+  });
+
+  it('suggests READER_RESOURCES_MODE for READER_RESOURCE_MODE (#177)', () => {
+    expect(problemsOf({ READER_RESOURCE_MODE: 'add' })).toEqual([
+      'READER_RESOURCE_MODE is not a reader variable; did you mean READER_RESOURCES_MODE?',
+    ]);
+  });
+
   it('reports the unknown name together with the other problems', () => {
     expect(configProblems({ READER_ENTRY: 'nope', READER_LIBARY: 'on' })).toEqual([
       'READER_ENTRY "nope" must be one of: library, error, default-book, single-book',
@@ -62,7 +74,7 @@ describe('unknown READER_ variables (#36 Gate 2 Q-2, ADR 0015)', () => {
   });
 
   it('never flags the known variables, other families or unset entries', () => {
-    expect(KNOWN_READER_VARIABLES).toHaveLength(11);
+    expect(KNOWN_READER_VARIABLES).toHaveLength(16);
     const known = Object.fromEntries(KNOWN_READER_VARIABLES.map((name) => [name, 'x']));
     expect(
       unknownReaderVariables({

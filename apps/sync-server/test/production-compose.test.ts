@@ -320,6 +320,18 @@ describe('production compose secrets and env (#174 AC9, AC10, RC7)', () => {
     expect(env['READER_SYNC_URL']).toMatch(/^wss:\/\/\$\{SYNC_DOMAIN:\?[^}]*\}\/ws$/);
   });
 
+  it('passes the resource settings through and leaves the folder to the image (#177)', () => {
+    const env = services['reader']!.environment!;
+    for (const name of ['READER_RESOURCES_MODE', 'READER_FONT_UI', 'READER_FONT_READING']) {
+      expect(env[name], name).toBe(`\${${name}:-}`);
+    }
+    // The image sets READER_RESOURCES_DIR=/resources; no mount is on by default.
+    expect(env['READER_RESOURCES_DIR']).toBeUndefined();
+    expect(services['reader']!.volumes).toBeUndefined();
+    expect(services['reader']!.read_only).toBe(true);
+    expect(composeText).toContain('#   - /srv/reader-resources:/resources:ro');
+  });
+
   it('holds no token secret, Redis URL or development value anywhere', () => {
     const files: [string, string][] = [['compose.production.yaml', composeText], ...deployFiles()];
     for (const [path, text] of files) {
@@ -371,6 +383,10 @@ describe('production env example (#174 AC11, security N1)', () => {
         'READER_BOOK',
         'READER_LIBRARY',
         'READER_UI_LANG',
+        'READER_FONTS',
+        'READER_RESOURCES_MODE',
+        'READER_FONT_UI',
+        'READER_FONT_READING',
         'NGINX_WS_CONN_PER_IP',
         'NGINX_WS_RATE',
         'NGINX_WS_BURST',

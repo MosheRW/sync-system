@@ -98,6 +98,15 @@ services:
       READER_SYNC_API_KEY: dev-only-insecure-api-key-change-me-please
       # Late-joiner countdown in seconds (0-60, default 10).
       # READER_SYNC_LATE_JOIN_SECONDS: '10'
+      # Your own books and fonts from ./my-resources (uncomment the volume
+      # below): add (default) lists them next to the bundled books, replace
+      # lists only yours. Read once at startup: restart to pick up changes.
+      # READER_RESOURCES_MODE: add
+      # READER_FONT_READING: My Serif
+    # volumes:
+    #   # books/<namespace>/<slug>.json and fonts/<Family_Name>-<weight>.woff2,
+    #   # readable by uid 1000 (chmod -R a+rX my-resources). Public to every visitor.
+    #   - ./my-resources:/resources:ro
     read_only: true
     cap_drop:
       - ALL

@@ -26,7 +26,7 @@ const MIME: Readonly<Record<string, string>> = {
 };
 
 /** Files the server renders or reads itself, never served as they are. */
-const NOT_SERVED = new Set(['index.html', 'library-index.json']);
+const NOT_SERVED = new Set(['index.html', 'library-index.json', 'font-index.json']);
 
 /**
  * Every file under `dist/`, loaded into memory at startup, keyed by URL

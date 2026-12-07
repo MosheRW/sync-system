@@ -4,6 +4,7 @@ import {
   type EnvSource,
   parsePublicConfig,
   parseReaderConfig,
+  parseResourceSettings,
   publicConfig,
 } from '../src/config/schema.js';
 
@@ -19,6 +20,164 @@ function problems(env: EnvSource, ids: readonly string[] = IDS): readonly string
   throw new Error('expected a config error');
 }
 
+describe('READER_FONTS (#176, ADR 0034)', () => {
+  it.each(['self', 'google', 'system'] as const)('accepts %s', (mode) => {
+    expect(parseReaderConfig({ READER_FONTS: mode }, IDS).fonts).toBe(mode);
+  });
+
+  it('defaults to self when unset, empty or blank', () => {
+    expect(parseReaderConfig({}, IDS).fonts).toBe('self');
+    expect(parseReaderConfig({ READER_FONTS: '' }, IDS).fonts).toBe('self');
+    expect(parseReaderConfig({ READER_FONTS: '  ' }, IDS).fonts).toBe('self');
+  });
+
+  it('trims the value', () => {
+    expect(parseReaderConfig({ READER_FONTS: ' google ' }, IDS).fonts).toBe('google');
+  });
+
+  it.each(['SELF', 'Google', 'bundled', 'self,google', 'none'])(
+    'refuses %s (exact, case-sensitive values)',
+    (value) => {
+      expect(problems({ READER_FONTS: value })).toEqual([
+        `READER_FONTS "${value}" must be one of: self, google, system`,
+      ]);
+    },
+  );
+
+  it('escapes control characters in the echoed value', () => {
+    expect(problems({ READER_FONTS: 'a\u0007b' })).toEqual([
+      'READER_FONTS "a?b" must be one of: self, google, system',
+    ]);
+  });
+
+  it('never reaches the public config sent to the browser', () => {
+    const config = parseReaderConfig({ READER_FONTS: 'google' }, IDS);
+    expect(Object.keys(publicConfig(config))).not.toContain('fonts');
+    expect(JSON.stringify(publicConfig(config))).not.toContain('google');
+  });
+});
+
+describe('host-mounted resources and font roles (#177, ADR 0035)', () => {
+  it('reads nothing by default: no folder, mode add, manifest roles', () => {
+    const config = parseReaderConfig({}, IDS);
+    expect(config.resources).toEqual({ dir: null, mode: 'add' });
+    expect(config.fontRoles).toEqual({ ui: null, reading: null });
+    expect(parseResourceSettings({})).toEqual({
+      resources: { dir: null, mode: 'add' },
+      fontRoles: { ui: null, reading: null },
+      problems: [],
+    });
+  });
+
+  it.each(['/resources', '/srv/my books', 'C:\\data\\resources', 'D:/resources'])(
+    'accepts the absolute path %s',
+    (dir) => {
+      expect(parseReaderConfig({ READER_RESOURCES_DIR: dir }, IDS).resources.dir).toBe(dir);
+    },
+  );
+
+  it.each(['resources', './resources', '../resources', '~/resources', 'C:resources', '/a\u0000b'])(
+    'refuses %s (not an absolute path, or NUL)',
+    (dir) => {
+      expect(problems({ READER_RESOURCES_DIR: dir })).toEqual([
+        `READER_RESOURCES_DIR "${dir.replace('\u0000', '?')}" must be an absolute path`,
+      ]);
+    },
+  );
+
+  it.each(['add', 'replace'] as const)('accepts the mode %s', (mode) => {
+    expect(parseReaderConfig({ READER_RESOURCES_MODE: mode }, IDS).resources.mode).toBe(mode);
+  });
+
+  it.each(['Add', 'REPLACE', 'merge', 'add,replace'])('refuses the mode %s', (mode) => {
+    expect(problems({ READER_RESOURCES_MODE: mode })).toEqual([
+      `READER_RESOURCES_MODE "${mode}" must be one of: add, replace`,
+    ]);
+  });
+
+  it('reads the role settings, trimmed', () => {
+    const config = parseReaderConfig(
+      { READER_FONT_UI: ' My Sans ', READER_FONT_READING: 'Noto Serif Hebrew' },
+      IDS,
+    );
+    expect(config.fontRoles).toEqual({ ui: 'My Sans', reading: 'Noto Serif Hebrew' });
+  });
+
+  it.each([
+    ["a'b", "a'b"],
+    ['a"b', 'a\\"b'],
+    ['a}b', 'a}b'],
+    ['a;b', 'a;b'],
+    ['a*/b', 'a*/b'],
+    ['a<b', 'a<b'],
+    ['url(x)', 'url(x)'],
+    ['a\\b', 'a\\\\b'],
+    ['a-b', 'a-b'],
+    ['a\u202eb', 'a\u202eb'],
+  ])('refuses the role value %s before any lookup', (value) => {
+    const found = problems({ READER_FONT_UI: value, READER_FONT_READING: value });
+    expect(found).toHaveLength(2);
+    expect(found[0]).toMatch(/^READER_FONT_UI ".*" must be a font family name/);
+    expect(found[1]).toMatch(/^READER_FONT_READING ".*" must be a font family name/);
+  });
+
+  it('escapes control characters in an echoed role value', () => {
+    expect(problems({ READER_FONT_UI: 'a\u001b[31mb' })).toEqual([
+      'READER_FONT_UI "a?[31mb" must be a font family name (letters, digits, spaces)',
+    ]);
+  });
+
+  it('warns, without an error, when a role is set in system mode (Q8)', () => {
+    const config = parseReaderConfig(
+      { READER_FONTS: 'system', READER_FONT_UI: 'My Sans', READER_FONT_READING: 'My Serif' },
+      IDS,
+    );
+    expect(config.warnings).toEqual([
+      'READER_FONT_UI is set but READER_FONTS is system, which uses no web fonts',
+      'READER_FONT_READING is set but READER_FONTS is system, which uses no web fonts',
+    ]);
+  });
+
+  it('names mounted books in two problems only when a folder was loaded', () => {
+    const env = { READER_ENTRY: 'default-book', READER_BOOK: 'acme/missing' } as const;
+    expect(problems(env)).toEqual(['READER_BOOK "acme/missing" is not a bundled book']);
+    try {
+      parseReaderConfig(env, IDS, { mounted: true });
+      throw new Error('expected a config error');
+    } catch (err) {
+      expect((err as ConfigError).problems).toEqual([
+        'READER_BOOK "acme/missing" is not a bundled or mounted book',
+      ]);
+    }
+    try {
+      parseReaderConfig({}, [], { mounted: true });
+      throw new Error('expected a config error');
+    } catch (err) {
+      expect((err as ConfigError).problems).toEqual([
+        'READER_LIBRARY is on but the library is empty (add books to READER_RESOURCES_DIR or set READER_LIBRARY=off)',
+      ]);
+    }
+  });
+
+  it('never reaches the public config sent to the browser (S11)', () => {
+    const config = parseReaderConfig(
+      {
+        READER_RESOURCES_DIR: '/secret-place',
+        READER_RESOURCES_MODE: 'replace',
+        READER_FONT_UI: 'Secret Sans',
+        READER_FONT_READING: 'Secret Serif',
+      },
+      IDS,
+    );
+    const shown = JSON.stringify(publicConfig(config));
+    for (const value of ['secret-place', 'replace', 'Secret Sans', 'Secret Serif']) {
+      expect(shown).not.toContain(value);
+    }
+    expect(Object.keys(publicConfig(config))).not.toContain('resources');
+    expect(Object.keys(publicConfig(config))).not.toContain('fontRoles');
+  });
+});
+
 describe('parseReaderConfig defaults (ADR 0005)', () => {
   it('defaults to the library entry with the library on and ?src disabled', () => {
     expect(parseReaderConfig({}, IDS)).toEqual({
@@ -30,6 +189,9 @@ describe('parseReaderConfig defaults (ADR 0005)', () => {
       fetchTimeoutSeconds: 15,
       srcMaxBytes: 5_242_880,
       sync: null,
+      fonts: 'self',
+      resources: { dir: null, mode: 'add' },
+      fontRoles: { ui: null, reading: null },
       port: 8080,
       host: '0.0.0.0',
       warnings: [],

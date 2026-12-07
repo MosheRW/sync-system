@@ -13,7 +13,8 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.tools.json --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "author": "tsc -p tsconfig.tools.json && node dist-tools/tools/author/cli.js"
+    "author": "tsc -p tsconfig.tools.json && node dist-tools/tools/author/cli.js",
+    "fonts": "tsc -p tsconfig.tools.json && node dist-tools/tools/fonts/build-fonts.js"
   },
   "dependencies": {
     "zod": "^4.6.7"

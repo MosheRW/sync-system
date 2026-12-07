@@ -7,6 +7,38 @@ reader release ([ADR 0023](../../docs/decisions/0023-reader-version-tag-and-imag
 
 ## Unreleased
 
+- Your own books and fonts (#177,
+  [ADR 0035](../../docs/decisions/0035-reader-host-mounted-books-and-fonts.md)):
+  the production server reads `books/<namespace>/<slug>.json` and
+  `fonts/<Family_Name>-<weight>.woff2` once at startup from a folder
+  mounted read-only at `/resources` (`READER_RESOURCES_DIR`, the image's
+  default). `READER_RESOURCES_MODE=add|replace` (default `add`) lists them
+  next to or instead of the bundled books; `READER_FONT_UI` and
+  `READER_FONT_READING` pick the fonts by family name. Symlinks are
+  refused; reading stops at 500 books / 32 MiB and 20 fonts / 16 MiB.
+  Everything in the folder is public. `/health` shows the counts when a
+  folder is mounted; without one nothing changes.
+- The library index is now injected into `index.html` (`#reader-library`)
+  and checked again in the browser; a loaded book must carry the requested
+  content ID.
+
+- Web fonts (#176,
+  [ADR 0034](../../docs/decisions/0034-reader-web-fonts-and-delivery-modes.md)):
+  Noto Sans Hebrew for the interface and Noto Serif Hebrew for book text
+  (SIL OFL 1.1), bundled and served by the reader itself (about 71 KB for
+  all eight files, Hebrew with niqqud and cantillation, and Latin). Their
+  licence texts are served at `/fonts/<slug>/OFL.txt`; the image label is
+  now `GPL-3.0-only AND OFL-1.1`.
+- New setting `READER_FONTS=self|google|system` (default `self`): `google`
+  loads the same fonts from Google Fonts and widens only the CSP's
+  `style-src` and `font-src` by the two Google origins (it sends visitors'
+  IP addresses to Google); `system` uses the system fonts as before. Any
+  other value is a `Config error`. A build without `dist/font-index.json`
+  fails to start with a `Startup error`.
+- `--weight-strong` is now 700 (was 600): only 400 and 700 are shipped.
+- New sample `samples/pointed-he` (Genesis 1:1-5 with niqqud and
+  cantillation, mixed Hebrew and English).
+
 - Content schema version 2 (#123,
   [ADR 0028](../../docs/decisions/0028-content-schema-v2-verses-and-flags.md)):
   verse blocks (label, one text or two parts shown as `A – B`), instruction

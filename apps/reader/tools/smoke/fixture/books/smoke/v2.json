@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 2,
+  "contentId": "smoke/v2",
+  "title": "Smoke book (v2)",
+  "lang": "he",
+  "dir": "rtl",
+  "pages": [{ "blocks": [{ "type": "verse", "label": "א", "text": "ספר מהתיקייה." }] }]
+}

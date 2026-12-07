@@ -1,5 +1,7 @@
+import type { FontMode } from '../src/config/schema.js';
 import { syncOriginOf } from '../src/config/sync-url.js';
 import { checkAllowedOrigin } from '../src/content/origin.js';
+import { fontDirectives } from './fonts.js';
 
 /** What `connect-src` allows besides `'self'`. */
 export interface ConnectSources {
@@ -7,6 +9,11 @@ export interface ConnectSources {
   srcOrigins: readonly string[];
   /** The checked `READER_SYNC_URL` (#24 AC1), or `null` when sync is off. */
   syncUrl?: string | null;
+  /**
+   * `READER_FONTS` (ADR 0034, #176 C8): only `google` changes the CSP, and
+   * only `style-src` and `font-src`, by two constant origins. Defaults to `self`.
+   */
+  fonts?: FontMode;
 }
 
 /**
@@ -23,7 +30,12 @@ export interface ConnectSources {
  * throw for every name (including `default`), so no code can launder a
  * string into a sink. Both are constants; no input reaches them.
  */
-export function contentSecurityPolicy({ srcOrigins, syncUrl = null }: ConnectSources): string {
+export function contentSecurityPolicy({
+  srcOrigins,
+  syncUrl = null,
+  fonts = 'self',
+}: ConnectSources): string {
+  const { styleSrc, fontSrc } = fontDirectives(fonts);
   const origins: string[] = [];
   for (const entry of srcOrigins) {
     const checked = checkAllowedOrigin(entry);
@@ -38,9 +50,9 @@ export function contentSecurityPolicy({ srcOrigins, syncUrl = null }: ConnectSou
   return [
     "default-src 'none'",
     "script-src 'self'",
-    "style-src 'self'",
+    styleSrc,
     "img-src 'self'",
-    "font-src 'self'",
+    fontSrc,
     ["connect-src 'self'", ...origins].join(' '),
     "manifest-src 'self'",
     "base-uri 'none'",

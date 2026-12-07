@@ -34,6 +34,10 @@ RUN pnpm --filter @mosherw/sync-system-reader build \
 
 FROM node:24-alpine@sha256:8a32c8cf649a49915a66e81e7a609223c708d0adabf288ee3f4077d765542f85 AS runtime
 ENV NODE_ENV=production
+# Books and fonts from a read-only bind mount (ADR 0035): mounting a folder
+# at /resources is enough. No directory is created: without a mount the
+# reader behaves exactly as before.
+ENV READER_RESOURCES_DIR=/resources
 WORKDIR /app
 # Files stay owned by root, so the node user cannot modify the app. No
 # source maps (Vite default) and no Vite in the image: only what runs.
@@ -45,8 +49,10 @@ COPY --from=build /out/dist-server ./dist-server
 COPY LICENSE ./LICENSE
 # Static OCI labels (ADR 0017, ADR 0023). A release adds only .version and
 # .revision with --label at build time; no credential is ever a build ARG or ENV.
+# The bundled web fonts are SIL OFL 1.1 (ADR 0034); their licence texts ship
+# in dist/fonts/<slug>/OFL.txt and are served at /fonts/<slug>/OFL.txt.
 LABEL org.opencontainers.image.source="https://github.com/MosheRW/sync-system" \
-  org.opencontainers.image.licenses="GPL-3.0-only" \
+  org.opencontainers.image.licenses="GPL-3.0-only AND OFL-1.1" \
   org.opencontainers.image.title="sync-system-reader" \
   org.opencontainers.image.description="Reading app: renders JSON content with RTL, LTR and mixed-direction text, and fingerprints it for group sync."
 USER node

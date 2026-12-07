@@ -1147,6 +1147,11 @@ it). It builds `linux/amd64`, checks `/health`, the user and the labels,
 and builds `linux/arm64`. Never run R1, R4 or R5 in a dry run. Afterwards:
 `unset REF RM SRC_URL` and `rm -rf "$IMG"`.
 
+Then run the container smoke of the mounted folder (#177) against the same
+code: `bash apps/reader/tools/smoke/mounted-resources.sh` builds the image
+and must end with `PASS`. It also prints the memory peak of a folder at the
+limits; it must stay under 200 MiB (`--memory 256m`).
+
 ## Dry run (QA)
 
 The same steps without a tag, a token, a login, a push or a publish (AC54).

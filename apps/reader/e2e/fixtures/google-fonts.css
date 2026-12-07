@@ -1,0 +1,35 @@
+/* Stand-in for the Google Fonts css2 response in e2e/fonts.spec.ts (#176):
+   the spec routes fonts.googleapis.com to this file and fonts.gstatic.com to
+   committed WOFF2 files, so the test never reaches Google. */
+@font-face {
+  font-family: 'Noto Serif Hebrew';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('https://fonts.gstatic.com/s/notoserifhebrew/e2e/hebrew-400.woff2') format('woff2');
+  unicode-range: U+0591-05C7, U+05D0-05EA, U+05EF-05F4, U+FB1D-FB4F, U+200C-200F, U+25CC, U+20AA;
+}
+@font-face {
+  font-family: 'Noto Serif Hebrew';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('https://fonts.gstatic.com/s/notoserifhebrew/e2e/latin-400.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+2000-206F;
+}
+@font-face {
+  font-family: 'Noto Sans Hebrew';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('https://fonts.gstatic.com/s/notosanshebrew/e2e/hebrew-400.woff2') format('woff2');
+  unicode-range: U+0591-05C7, U+05D0-05EA, U+05EF-05F4, U+FB1D-FB4F, U+200C-200F, U+25CC, U+20AA;
+}
+@font-face {
+  font-family: 'Noto Sans Hebrew';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('https://fonts.gstatic.com/s/notosanshebrew/e2e/latin-400.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+2000-206F;
+}

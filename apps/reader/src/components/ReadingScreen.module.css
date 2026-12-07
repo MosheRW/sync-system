@@ -124,6 +124,9 @@
    line breaks in the text are kept (AC14, AC33). */
 .block {
   margin: 0;
+  /* Book text in the reading font (#176 design 5.2); verses, instructions and
+     content headings inherit it. */
+  font-family: var(--font-reading, var(--font-fallback));
   text-align: start;
   white-space: pre-line;
   overflow-wrap: break-word;
