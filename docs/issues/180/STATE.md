@@ -2,7 +2,7 @@
 - Path: fast
 - Phase: architecture
 - Branch: chore/180-reader-fonts-advisories
-- PR: none
+- PR: #181
 - Plan approved by user: no
 - Security-sensitive: yes
 - Review rounds: 0
