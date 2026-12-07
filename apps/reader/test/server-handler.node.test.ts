@@ -2,7 +2,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createHandler, parsePath } from '../server/handler.js';
+import { createHandler, healthBody, parsePath } from '../server/handler.js';
 import { contentSecurityPolicy, securityHeaders } from '../server/headers.js';
 import { run } from '../server/run.js';
 import type { StaticFile } from '../server/static-files.js';
@@ -209,6 +209,80 @@ describe('handler edge cases', () => {
         headers: { 'X-Version': '7.7.7' },
       });
       expect(await response.text()).toBe('{"status":"ok","version":"3.2.1"}');
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('adds the resource counts to /health only when given (#177, ADR 0035 E1)', async () => {
+    const counts = {
+      mode: 'add' as const,
+      books: { loaded: 3, rejected: 1 },
+      fonts: { loaded: 2, rejected: 0 },
+    };
+    expect(healthBody('1.2.3')).toBe('{"status":"ok","version":"1.2.3"}');
+    expect(healthBody('1.2.3', counts)).toBe(
+      '{"status":"ok","version":"1.2.3","resources":{"mode":"add","books":{"loaded":3,"rejected":1},"fonts":{"loaded":2,"rejected":0}}}',
+    );
+    // Only integers and the enum: a smuggled name or a bad count is refused.
+    expect(() => healthBody('1', { ...counts, mode: 'x' as 'add' })).toThrow();
+    expect(() =>
+      healthBody('1', { ...counts, books: { loaded: 'a.json' as unknown as number, rejected: 0 } }),
+    ).toThrow();
+    const withExtra = { ...counts, names: ['books/acme/x.json'] };
+    expect(healthBody('1', withExtra)).not.toContain('acme');
+    const s = await serve({
+      files: new Map(),
+      indexHtml: 'x',
+      libraryOn: false,
+      version: '3.2.1',
+      headers: securityHeaders({ srcOrigins: [] }),
+      resources: counts,
+    });
+    try {
+      const response = await fetch(`${s.url}/health`);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(await response.text()).toBe(healthBody('3.2.1', counts));
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('never maps a URL to the mount: traversal and /resources paths are 404 (#177 R2)', async () => {
+    const files = new Map<string, StaticFile>([
+      [
+        '/assets/books/0123456789abcdef0123456789abcdef.json',
+        {
+          body: Buffer.from('{}'),
+          contentType: 'application/json; charset=utf-8',
+          cacheControl: 'x',
+        },
+      ],
+    ]);
+    const s = await serve({
+      files,
+      indexHtml: 'x',
+      libraryOn: false,
+      version: READER_VERSION,
+      headers: securityHeaders({ srcOrigins: [] }),
+    });
+    try {
+      for (const path of [
+        '/assets/books/../../etc/passwd',
+        '/assets/books/%2e%2e/%2e%2e/etc/passwd',
+        '/assets/books/..%2f..%2fetc%2fpasswd',
+        '/assets/books/..%5c..%5cetc%5cpasswd',
+        '/resources/books/acme/x.json',
+        '/books/acme/x.json',
+        '/assets/books/acme/x.json',
+        '/assets/books/0123456789abcdef.json',
+      ]) {
+        const response = await fetch(`${s.url}${path}`);
+        expect(response.status, path).toBe(404);
+      }
+      const ok = await fetch(`${s.url}/assets/books/0123456789abcdef0123456789abcdef.json`);
+      expect(ok.status).toBe(200);
+      expect(ok.headers.get('x-content-type-options')).toBe('nosniff');
     } finally {
       await s.close();
     }

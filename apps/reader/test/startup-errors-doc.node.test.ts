@@ -49,7 +49,7 @@ const startupTemplates = templates(section, 'Startup error: ');
 describe('docs/startup-errors.md lists every reader startup error (#36 AC40)', () => {
   it('has templates with at least one literal word besides the prefix', () => {
     expect(configTemplates.length).toBeGreaterThan(15);
-    expect(startupTemplates).toHaveLength(4);
+    expect(startupTemplates).toHaveLength(7);
     for (const template of [...configTemplates, ...startupTemplates]) {
       const literal = template.replace(/^(Config|Startup) error: /, '').replace(/<[a-z]+>/g, '');
       expect(literal, template).toMatch(/[A-Za-z]{2,}/);
@@ -60,6 +60,19 @@ describe('docs/startup-errors.md lists every reader startup error (#36 AC40)', (
   for (const c of READER_CASES) {
     try {
       parseReaderConfig(c.env, c.ids ?? LIBRARY_IDS);
+    } catch (err) {
+      if (!(err instanceof ConfigError)) throw err;
+      printed.push(...err.problems.map((problem) => `Config error: ${problem}`));
+    }
+  }
+
+  // The two texts a mounted folder changes (#177): parseReaderConfig with `mounted`.
+  for (const [env, ids] of [
+    [{ READER_ENTRY: 'default-book', READER_BOOK: 'acme/missing' }, LIBRARY_IDS],
+    [{}, []],
+  ] as const) {
+    try {
+      parseReaderConfig(env, ids, { mounted: true });
     } catch (err) {
       if (!(err instanceof ConfigError)) throw err;
       printed.push(...err.problems.map((problem) => `Config error: ${problem}`));
@@ -85,6 +98,9 @@ describe('docs/startup-errors.md lists every reader startup error (#36 AC40)', (
     STARTUP_MESSAGES.libraryIndex,
     STARTUP_MESSAGES.indexHtml,
     STARTUP_MESSAGES.fontIndex,
+    STARTUP_MESSAGES.resourcesDir,
+    STARTUP_MESSAGES.resourcesReplaceMissing,
+    STARTUP_MESSAGES.resourcesSubfolder,
     STARTUP_MESSAGES.listen(8080, 'EADDRINUSE'),
   ].map((message) => `Startup error: ${message}`);
 

@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { ResourceCounts } from './resources/load.js';
 import type { StaticFile } from './static-files.js';
 
 export interface HandlerOptions {
@@ -12,6 +13,34 @@ export interface HandlerOptions {
   headers: Readonly<Record<string, string>>;
   /** The build's `READER_VERSION`, reported on `/health` (ADR 0023 C1). */
   version: string;
+  /** Counts of a mounted folder (ADR 0035 E1); absent: `/health` is as before. */
+  resources?: ResourceCounts;
+}
+
+const count = (value: number) => {
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error('refusing a bad count');
+  return value;
+};
+
+/**
+ * The `/health` body, built once from the version and (with a mounted
+ * folder) integers and the mode enum only: never a file name or a request
+ * value (ADR 0035 E1, security S10).
+ */
+export function healthBody(version: string, resources?: ResourceCounts): string {
+  if (resources === undefined) return JSON.stringify({ status: 'ok', version });
+  if (resources.mode !== 'add' && resources.mode !== 'replace') {
+    throw new Error('refusing an unknown resource mode');
+  }
+  return JSON.stringify({
+    status: 'ok',
+    version,
+    resources: {
+      mode: resources.mode,
+      books: { loaded: count(resources.books.loaded), rejected: count(resources.books.rejected) },
+      fonts: { loaded: count(resources.fonts.loaded), rejected: count(resources.fonts.rejected) },
+    },
+  });
 }
 
 const URL_BASE = 'http://reader.invalid';
@@ -28,10 +57,7 @@ const URL_BASE = 'http://reader.invalid';
  */
 export function createHandler(options: HandlerOptions) {
   const indexBody = Buffer.from(options.indexHtml, 'utf8');
-  const healthBody = Buffer.from(
-    JSON.stringify({ status: 'ok', version: options.version }),
-    'utf8',
-  );
+  const health = Buffer.from(healthBody(options.version, options.resources), 'utf8');
 
   return function handle(req: IncomingMessage, res: ServerResponse): void {
     try {
@@ -57,7 +83,7 @@ export function createHandler(options: HandlerOptions) {
       return;
     }
     if (pathname === '/health') {
-      send(req, res, 200, 'application/json', 'no-store', healthBody);
+      send(req, res, 200, 'application/json', 'no-store', health);
       return;
     }
     if (pathname === '/' || (pathname === '/library' && options.libraryOn)) {

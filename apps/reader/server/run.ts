@@ -4,7 +4,12 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ConfigError } from '../src/config/config-error.js';
-import { type EnvSource, parseReaderConfig } from '../src/config/schema.js';
+import {
+  type EnvSource,
+  type ReaderConfig,
+  parseReaderConfig,
+  parseResourceSettings,
+} from '../src/config/schema.js';
 import { READER_VERSION } from '../src/config/version.js';
 import type { LibraryEntry } from '../src/library/types.js';
 import { createClientErrorHandler } from './client-error.js';
@@ -12,7 +17,9 @@ import { createHandler } from './handler.js';
 import { FontDataError, type PreparedFonts, prepareFonts, readFontIndex } from './fonts.js';
 import { securityHeaders } from './headers.js';
 import { renderIndexHtml } from './html.js';
-import { loadStaticFiles } from './static-files.js';
+import { type LoadOutcome, loadResources } from './resources/load.js';
+import type { ScanFs } from './resources/scan.js';
+import { type StaticFile, loadStaticFiles } from './static-files.js';
 
 export interface RunIO {
   /** Startup errors and warnings; defaults to process.stderr. */
@@ -23,6 +30,8 @@ export interface RunIO {
   distDir?: string;
   /** Server timeouts in ms; tests shorten them. Defaults: 15 s headers, 30 s request, 30 s check interval. */
   timeouts?: Partial<ServerTimeouts>;
+  /** The file system calls used on the mounted folder; tests inject spies (security S11). */
+  resourcesFs?: ScanFs;
 }
 
 export interface ServerTimeouts {
@@ -44,6 +53,11 @@ export const STARTUP_MESSAGES = {
   indexHtml: 'dist/index.html is missing or has no config placeholder',
   fontIndex: 'dist/font-index.json is missing or invalid (run the build first)',
   listen: (port: number, code: string) => `cannot listen on port ${port} (${code})`,
+  resourcesDir:
+    'READER_RESOURCES_DIR is not a readable folder (check the mount and that uid 1000 can read it)',
+  resourcesReplaceMissing:
+    'READER_RESOURCES_MODE is replace but READER_RESOURCES_DIR does not exist',
+  resourcesSubfolder: 'READER_RESOURCES_DIR books/ or fonts/ is not a readable folder',
 } as const;
 
 export type RunResult =
@@ -52,17 +66,31 @@ export type RunResult =
 
 const DEFAULT_DIST = fileURLToPath(new URL('../../dist/', import.meta.url));
 
-function readLibraryIds(distDir: string): string[] | null {
+function readLibraryEntries(distDir: string): LibraryEntry[] | null {
   try {
     const entries = JSON.parse(
       readFileSync(join(distDir, 'library-index.json'), 'utf8'),
     ) as unknown;
     if (!Array.isArray(entries)) return null;
-    return (entries as LibraryEntry[]).map((entry) => entry.contentId);
+    return entries as LibraryEntry[];
   } catch {
     return null;
   }
 }
+
+const IMMUTABLE = 'public, max-age=31536000, immutable';
+
+/** The served path of a mounted book (ADR 0035 B1): built from the 32-hex hash only. */
+export function mountedBookPath(file: string): string {
+  if (!/^[0-9a-f]{32}$/.test(file)) throw new Error('refusing a bad mounted book name');
+  return `/assets/books/${file}.json`;
+}
+
+const RESOURCE_ERRORS = {
+  root: STARTUP_MESSAGES.resourcesDir,
+  subfolder: STARTUP_MESSAGES.resourcesSubfolder,
+  'replace-missing': STARTUP_MESSAGES.resourcesReplaceMissing,
+} as const;
 
 /**
  * Starts the reader server (ADR 0001, 0005): validates the env against the
@@ -76,27 +104,62 @@ export async function run(env: EnvSource, io: RunIO = {}): Promise<RunResult> {
   const stdout = io.stdout ?? ((text: string) => void process.stdout.write(text));
   const distDir = io.distDir ?? DEFAULT_DIST;
 
-  const libraryIds = readLibraryIds(distDir);
-  if (libraryIds === null) {
+  const bundled = readLibraryEntries(distDir);
+  if (bundled === null) {
     stderr(`Startup error: ${STARTUP_MESSAGES.libraryIndex}\n`);
     return { ok: false, exitCode: 1 };
   }
+  const bundledIds = bundled.map((entry) => entry.contentId);
+  const configProblems = (err: unknown) => {
+    if (!(err instanceof ConfigError)) throw err;
+    for (const problem of err.problems) stderr(`Config error: ${problem}\n`);
+    return { ok: false as const, exitCode: 1 };
+  };
 
-  let config;
-  try {
-    config = parseReaderConfig(env, libraryIds);
-  } catch (err) {
-    if (err instanceof ConfigError) {
-      for (const problem of err.problems) stderr(`Config error: ${problem}\n`);
-      return { ok: false, exitCode: 1 };
+  // The mounted folder (ADR 0035): its settings first; with a bad one the
+  // full config check runs on the bundled library, so every problem is listed.
+  const settings = parseResourceSettings(env);
+  if (settings.problems.length > 0) {
+    try {
+      parseReaderConfig(env, bundledIds);
+    } catch (err) {
+      return configProblems(err);
     }
-    throw err;
+    throw new Error('resource settings refused but the config passed');
+  }
+  const resources: LoadOutcome = loadResources(settings.resources, bundled, io.resourcesFs);
+  if (resources.kind === 'error') {
+    stderr(`Startup error: ${RESOURCE_ERRORS[resources.problem]}\n`);
+    return { ok: false, exitCode: 1 };
+  }
+  const mounted = resources.kind === 'loaded';
+  if (mounted) for (const line of resources.logs) stderr(`${line}\n`);
+
+  let config: ReaderConfig;
+  try {
+    config = parseReaderConfig(
+      env,
+      mounted ? resources.entries.map((entry) => entry.contentId) : bundledIds,
+      { mounted },
+    );
+  } catch (err) {
+    return configProblems(err);
   }
   for (const warning of config.warnings) stderr(`Warning: ${warning}\n`);
 
   // Fonts (ADR 0034): every face validated and the stylesheet rendered once,
   // before listening; any problem is one fixed message (#176 C14).
-  const files = loadStaticFiles(distDir);
+  const files: Map<string, StaticFile> = loadStaticFiles(distDir);
+  if (mounted) {
+    // Exactly the validated bytes, at server-built paths (B1, R2); never a file name.
+    for (const book of resources.books) {
+      files.set(mountedBookPath(book.file), {
+        body: book.bytes,
+        contentType: 'application/json; charset=utf-8',
+        cacheControl: IMMUTABLE,
+      });
+    }
+  }
   const fontIndex = readFontIndex(distDir);
   let fonts: PreparedFonts;
   try {
@@ -114,6 +177,7 @@ export async function run(env: EnvSource, io: RunIO = {}): Promise<RunResult> {
       readFileSync(join(distDir, 'index.html'), 'utf8'),
       config,
       fonts.links,
+      mounted ? { v: 1, mode: resources.mode, entries: resources.entries } : null,
     );
   } catch {
     stderr(`Startup error: ${STARTUP_MESSAGES.indexHtml}\n`);
@@ -134,6 +198,7 @@ export async function run(env: EnvSource, io: RunIO = {}): Promise<RunResult> {
       libraryOn: config.library === 'on',
       headers,
       version: READER_VERSION,
+      ...(mounted ? { resources: resources.counts } : {}),
     }),
   );
   server.requestTimeout = timeouts.requestMs;
