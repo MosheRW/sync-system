@@ -77,7 +77,12 @@ sums and sizes into `fonts.json`. It writes them into a copy of
 `apps/reader/fonts` next to it first and then swaps the copy in, so a failed
 write leaves the folder as it was. On Windows, stop anything that holds the
 folder open (an editor, `pnpm dev`) first, or the swap fails and the old
-folder stays. Review the size change and commit them
+folder stays. If a run is killed mid-swap it can leave
+`apps/reader/.fonts-staging-<random>/` (the copy) and, when a restore
+failed, `apps/reader/.fonts-staging-<random>-previous/` (the old folder,
+named in the error). Both are gitignored; check that `apps/reader/fonts`
+is intact (restore it from the `-previous` folder if not), then delete
+them. Review the size change and commit them
 together. The tool never runs in the build, in CI or in the image.
 
 ## Switch to another pairing
