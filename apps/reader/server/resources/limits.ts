@@ -18,11 +18,16 @@ export interface ReadBudget {
 
 const MIB = 1_048_576;
 
-/** `books/`: 5 MiB per file (as `?src`), 500 files, 64 MiB read (Gate 1, Gate 2 Q3). */
+/**
+ * `books/`: 5 MiB per file (as `?src`), 500 files, 32 MiB read (Gate 1,
+ * Gate 2 Q3). Gate 2 allowed 64 MiB only if the container smoke stayed under
+ * about 200 MiB peak RSS with `--memory 256m`; it measured more, so the
+ * books total is the fallback, 32 MiB (`tools/smoke/mounted-resources.sh`).
+ */
 export const BOOK_BUDGET: Readonly<ReadBudget> = {
   fileBytes: 5 * MIB,
   files: 500,
-  totalBytes: 64 * MIB,
+  totalBytes: 32 * MIB,
   entries: 2000,
 };
 

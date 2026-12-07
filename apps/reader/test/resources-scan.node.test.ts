@@ -363,15 +363,15 @@ describe('scanSubfolder: read budgets (R8, S3)', () => {
 
   it('stops at the total byte budget with the real caps (sparse files)', () => {
     const nodes: Record<string, FixtureNode> = {};
-    for (let i = 0; i < 13; i += 1)
+    for (let i = 0; i < 7; i += 1)
       nodes[`books/ns/b${String(i).padStart(2, '0')}.json`] = {
         sparse: BOOK_BUDGET.fileBytes,
       };
     const result = books(tree(nodes));
-    expect(result.accepted).toHaveLength(12);
-    expect(result.stop).toEqual({ kind: 'bytes', cap: 67_108_864, notRead: 0 });
+    expect(result.accepted).toHaveLength(6);
+    expect(result.stop).toEqual({ kind: 'bytes', cap: 33_554_432, notRead: 0 });
     expect(reasons(result)).toEqual({
-      'books/ns/b12.json': 'limit reached (67108864 bytes in total)',
+      'books/ns/b06.json': 'limit reached (33554432 bytes in total)',
     });
   });
 
