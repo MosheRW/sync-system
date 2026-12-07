@@ -1,0 +1,12 @@
+# Font subsetting toolchain of apps/reader/tools/fonts (ADR 0034, #176 C11).
+# Installed only with `pip install --require-hashes --only-binary=:all:
+# --no-deps`; every wheel the pip in the pinned image may pick is listed.
+# To bump: change the version and replace the hashes with the ones PyPI
+# shows for the wheels, then rebuild the fonts and review the diff.
+fonttools==4.59.2 \
+    --hash=sha256:6235fc06bcbdb40186f483ba9d5d68f888ea68aa3c8dac347e05a7c54346fbc8 \
+    --hash=sha256:83ad6e5d06ef3a2884c4fa6384a20d6367b5cfe560e3b53b07c9dc65a7020e73 \
+    --hash=sha256:8bd0f759020e87bb5d323e6283914d9bf4ae35a7307dafb2cbd1e379e720ad37
+brotli==1.2.1 \
+    --hash=sha256:264fd5b200f6f6170cb551a4b9fcaabf8aa846ddaefe72db4d5f49f9d3743df9 \
+    --hash=sha256:b5b458950312830913f837e179ce9221000ab7a20b4e42d7b48c1fcd79140de1

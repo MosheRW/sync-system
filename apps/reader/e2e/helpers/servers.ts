@@ -79,8 +79,15 @@ export async function startSyncServer(
   );
 }
 
-/** The built reader server with the production CSP and headers, pointed at `syncPort`. */
-export async function startReader(port: number, syncPort: number): Promise<ChildProcess> {
+/**
+ * The built reader server with the production CSP and headers, pointed at
+ * `syncPort`. `extraEnv` adds reader settings (e.g. `READER_FONTS`, #176).
+ */
+export async function startReader(
+  port: number,
+  syncPort: number,
+  extraEnv: Record<string, string> = {},
+): Promise<ChildProcess> {
   return startProcess(
     join(readerRoot, 'dist-server', 'server', 'main.js'),
     {
@@ -89,6 +96,7 @@ export async function startReader(port: number, syncPort: number): Promise<Child
       HOST: '127.0.0.1',
       READER_SYNC_URL: `ws://127.0.0.1:${syncPort}/ws`,
       READER_SYNC_API_KEY: DEV_API_KEY,
+      ...extraEnv,
     },
     /reader listening on port/,
   );

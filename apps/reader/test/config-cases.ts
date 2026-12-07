@@ -113,6 +113,13 @@ export const READER_CASES: readonly ReaderCase[] = [
     problems: ['READER_UI_LANG "fr" must be one of: auto, en, he'],
   },
   {
+    id: 'READER_FONTS unknown',
+    target: 'READER_FONTS',
+    env: { READER_FONTS: 'bundled' },
+    sentinels: [],
+    problems: ['READER_FONTS "bundled" must be one of: self, google, system'],
+  },
+  {
     id: 'READER_SRC_ORIGINS with credentials',
     target: 'READER_SRC_ORIGINS',
     env: { READER_SRC_ORIGINS: 'https://SENTINELUSER:SENTINELPASS@content.example.org' },

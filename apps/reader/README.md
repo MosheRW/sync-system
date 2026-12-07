@@ -161,6 +161,7 @@ settings are under [Groups](#groups).
 | `READER_BOOK`                  | a bundled content ID                                    | none                               | `samples/psalms-he`           |
 | `READER_LIBRARY`               | `on` \| `off`                                           | `off` for `single-book`, else `on` | `off`                         |
 | `READER_UI_LANG`               | `auto` \| `en` \| `he`                                  | `auto` (browser languages)         | `he`                          |
+| `READER_FONTS`                 | `self` \| `google` \| `system`                          | `self` (bundled fonts)             | `google`                      |
 | `READER_SRC_ORIGINS`           | comma-separated exact origins                           | empty: `?src` disabled             | `https://content.example.org` |
 | `READER_FETCH_TIMEOUT_SECONDS` | integer 1-120                                           | `15`                               | `30`                          |
 | `READER_SRC_MAX_BYTES`         | integer 1024-52428800                                   | `5242880` (5 MiB)                  | `1048576`                     |
@@ -186,6 +187,20 @@ Rules (each violation is a startup error naming the variable):
   is accepted only for `localhost` and `127.0.0.1`, **for development only**: with
   `NODE_ENV=production` the server prints a warning, because any `?src` link
   could then make readers' browsers call that port on their own machine.
+- `READER_FONTS` picks where the web fonts come from
+  ([ADR 0034](../../docs/decisions/0034-reader-web-fonts-and-delivery-modes.md),
+  see [Fonts and licences](#fonts-and-licences)). `self` (default) serves the
+  bundled fonts from the reader itself: no third-party request, works
+  offline. `google` loads them from Google Fonts instead. **Privacy:** every
+  visitor's browser then sends its IP address and user agent (and which
+  subsets the page needs) to Google; in the EU this is personal data sent to
+  a third party and is likely to need the visitors' consent under the GDPR
+  (for example LG München I, 3 O 17493/20, 2022, was about exactly Google
+  Fonts). There is no Subresource Integrity for Google's CSS (it differs per
+  browser), so `google` also means trusting Google with the page's styling.
+  Offline or with Google blocked, the page falls back to the system fonts.
+  `system` loads no web font at all (the look before #176, and a kill switch
+  if a font ever misbehaves). The values are exact and case-sensitive.
 - `READER_SRC_MAX_BYTES`: keep the default unless you need more. A large
   file is parsed, validated and hashed on the reader's device; tens of
   megabytes can freeze a phone's browser tab.
@@ -213,6 +228,41 @@ The interface ships in English and Hebrew
 the first browser language whose primary subtag is `en` or `he` wins, else
 English. The interface direction (`<html dir>`) follows the interface
 language; the content keeps its own direction.
+
+## Fonts and licences
+
+The reader ships two free fonts
+([ADR 0034](../../docs/decisions/0034-reader-web-fonts-and-delivery-modes.md)),
+both covering Hebrew (with niqqud and cantillation) and Latin:
+
+| Role                         | Family            | Licence                                                                                          |
+| ---------------------------- | ----------------- | ------------------------------------------------------------------------------------------------ |
+| Interface (`--font-ui`)      | Noto Sans Hebrew  | SIL Open Font License 1.1 ([`fonts/noto-sans-hebrew/OFL.txt`](fonts/noto-sans-hebrew/OFL.txt))   |
+| Book text (`--font-reading`) | Noto Serif Hebrew | SIL Open Font License 1.1 ([`fonts/noto-serif-hebrew/OFL.txt`](fonts/noto-serif-hebrew/OFL.txt)) |
+
+- Weights 400 and 700 only, no italic. Each family and weight is split into a
+  `hebrew` and a `latin` file by `unicode-range`, so a page downloads only
+  what its text uses. All eight WOFF2 files together are **71,124 bytes**
+  (a test fails above 300 KiB). Characters outside the subsets (for example
+  `±` or `½`) fall back to the system fonts per character.
+- With `READER_FONTS=self` the server renders one stylesheet at startup,
+  `/assets/fonts/fonts-<hash>.css` (the `@font-face` rules with
+  `font-display: swap`, and the two role variables), and links it from
+  `index.html`. The font files are at
+  `/assets/fonts/<family>-<weight>-<subset>-<hash>.woff2` (cached for a
+  year); the licence texts at `/fonts/noto-sans-hebrew/OFL.txt` and
+  `/fonts/noto-serif-hebrew/OFL.txt`. Text shows in the system fonts while
+  the fonts load, and stays in them if they fail.
+- With `google` the same families come from Google Fonts; the served
+  stylesheet then only sets the role variables. With `system` nothing is
+  linked and the CSS uses `--font-fallback`, the system stack.
+- The image's `org.opencontainers.image.licenses` label is
+  `GPL-3.0-only AND OFL-1.1`.
+
+The font files are made by a pinned, offline tool from the
+[google/fonts](https://github.com/google/fonts) sources; see
+[`fonts/README.md`](fonts/README.md) for their provenance, how to rebuild
+and verify them, and how to switch to another pairing.
 
 ## Fetched content (`?src`)
 
@@ -247,6 +297,20 @@ base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src
 `Cross-Origin-Resource-Policy: same-origin` and
 `Permissions-Policy: camera=(), microphone=(), geolocation=()`. The server
 logs nothing per request (query strings carry URLs).
+
+The CSP depends on `READER_FONTS` in exactly two directives:
+
+| `READER_FONTS`   | `style-src`                           | `font-src`                         |
+| ---------------- | ------------------------------------- | ---------------------------------- |
+| `self` (default) | `'self'`                              | `'self'`                           |
+| `system`         | `'self'`                              | `'self'`                           |
+| `google`         | `'self' https://fonts.googleapis.com` | `'self' https://fonts.gstatic.com` |
+
+`self` and `system` send the same CSP as before #176, byte for byte. In
+`google` mode nothing else widens: `script-src`, `img-src` and
+`connect-src` stay as above, and Trusted Types stay enforced in every mode
+(the font `<link>` tags are written by the server into `index.html`; no
+script creates them).
 
 ### Trusted Types
 
@@ -663,6 +727,9 @@ written for this project. `samples/verses-he` shows schema version 2: verse
 labels, two-part lines, instructions, the display options and two flags,
 `morning` and `evening`. `samples/repeat-he` (Psalm 136 in Hebrew) shows the
 repeat counter: the first verse is counted 3 times, the last 7.
+`samples/pointed-he` (Genesis 1:1-5 with niqqud, one verse with
+cantillation, every Hebrew point and mixed Hebrew and English lines) is the
+test book for the fonts.
 
 To write a version 2 book from plain text instead of JSON, use the
 [authoring aid](#authoring-aid), then follow the steps above with its output.

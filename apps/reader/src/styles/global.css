@@ -13,7 +13,7 @@ body {
 body {
   background: var(--color-bg);
   color: var(--color-text);
-  font-family: var(--font-ui);
+  font-family: var(--font-ui, var(--font-fallback));
   font-size: var(--text-md);
   line-height: var(--text-md-lh);
   -webkit-text-size-adjust: 100%;

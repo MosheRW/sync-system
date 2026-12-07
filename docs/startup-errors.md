@@ -218,6 +218,7 @@ printed, never the value.
 | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `Config error: READER_ENTRY "<value>" must be one of: library, error, default-book, single-book`                                             | Use one of the listed entries.                                                                                                     |
 | `Config error: READER_UI_LANG "<value>" must be one of: auto, en, he`                                                                        | Use one of the listed languages.                                                                                                   |
+| `Config error: READER_FONTS "<value>" must be one of: self, google, system`                                                                  | Use `self` (bundled fonts, the default), `google` (Google Fonts) or `system` (no web fonts); the values are case-sensitive.        |
 | `Config error: READER_LIBRARY "<value>" must be one of: on, off`                                                                             | Use `on` or `off`.                                                                                                                 |
 | `Config error: READER_BOOK is required when READER_ENTRY is <value>`                                                                         | Set `READER_BOOK` to a bundled content ID.                                                                                         |
 | `Config error: READER_BOOK is set but READER_ENTRY is <value>, which never opens it (use default-book or single-book, or unset READER_BOOK)` | Do what the message says.                                                                                                          |
@@ -256,11 +257,12 @@ cannot be bound gives `Startup error: cannot listen on port <n> (<code>)`.
 
 ### Startup error
 
-| Message                                                                              | Fix                                                                                                            |
-| ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `Startup error: dist/library-index.json is missing or invalid (run the build first)` | Build the reader (`pnpm --filter @mosherw/sync-system-reader build`) or use the image.                         |
-| `Startup error: dist/index.html is missing or has no config placeholder`             | Rebuild the reader; do not edit `dist/index.html` by hand.                                                     |
-| `Startup error: cannot listen on port <n> (<code>)`                                  | `EADDRINUSE`: another process uses the port; `EACCES`: the port needs privileges; `EADDRNOTAVAIL`: fix `HOST`. |
+| Message                                                                              | Fix                                                                                                                                                            |
+| ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Startup error: dist/library-index.json is missing or invalid (run the build first)` | Build the reader (`pnpm --filter @mosherw/sync-system-reader build`) or use the image.                                                                         |
+| `Startup error: dist/index.html is missing or has no config placeholder`             | Rebuild the reader; do not edit `dist/index.html` by hand.                                                                                                     |
+| `Startup error: dist/font-index.json is missing or invalid (run the build first)`    | Build the reader or use the image; the build writes the font index from `apps/reader/fonts/fonts.json` (ADR 0034). Do not edit `dist/font-index.json` by hand. |
+| `Startup error: cannot listen on port <n> (<code>)`                                  | `EADDRINUSE`: another process uses the port; `EACCES`: the port needs privileges; `EADDRNOTAVAIL`: fix `HOST`.                                                 |
 
 ## Not caught
 

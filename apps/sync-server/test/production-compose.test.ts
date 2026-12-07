@@ -371,6 +371,7 @@ describe('production env example (#174 AC11, security N1)', () => {
         'READER_BOOK',
         'READER_LIBRARY',
         'READER_UI_LANG',
+        'READER_FONTS',
         'NGINX_WS_CONN_PER_IP',
         'NGINX_WS_RATE',
         'NGINX_WS_BURST',

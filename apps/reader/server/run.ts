@@ -9,6 +9,7 @@ import { READER_VERSION } from '../src/config/version.js';
 import type { LibraryEntry } from '../src/library/types.js';
 import { createClientErrorHandler } from './client-error.js';
 import { createHandler } from './handler.js';
+import { FontDataError, type PreparedFonts, prepareFonts, readFontIndex } from './fonts.js';
 import { securityHeaders } from './headers.js';
 import { renderIndexHtml } from './html.js';
 import { loadStaticFiles } from './static-files.js';
@@ -41,6 +42,7 @@ const DEFAULT_TIMEOUTS: ServerTimeouts = {
 export const STARTUP_MESSAGES = {
   libraryIndex: 'dist/library-index.json is missing or invalid (run the build first)',
   indexHtml: 'dist/index.html is missing or has no config placeholder',
+  fontIndex: 'dist/font-index.json is missing or invalid (run the build first)',
   listen: (port: number, code: string) => `cannot listen on port ${port} (${code})`,
 } as const;
 
@@ -92,9 +94,27 @@ export async function run(env: EnvSource, io: RunIO = {}): Promise<RunResult> {
   }
   for (const warning of config.warnings) stderr(`Warning: ${warning}\n`);
 
+  // Fonts (ADR 0034): every face validated and the stylesheet rendered once,
+  // before listening; any problem is one fixed message (#176 C14).
+  const files = loadStaticFiles(distDir);
+  const fontIndex = readFontIndex(distDir);
+  let fonts: PreparedFonts;
+  try {
+    if (fontIndex === null) throw new FontDataError('no font index');
+    fonts = prepareFonts(config.fonts, fontIndex, files);
+  } catch {
+    stderr(`Startup error: ${STARTUP_MESSAGES.fontIndex}\n`);
+    return { ok: false, exitCode: 1 };
+  }
+  if (fonts.stylesheet !== null) files.set(fonts.stylesheet.path, fonts.stylesheet.file);
+
   let indexHtml: string;
   try {
-    indexHtml = renderIndexHtml(readFileSync(join(distDir, 'index.html'), 'utf8'), config);
+    indexHtml = renderIndexHtml(
+      readFileSync(join(distDir, 'index.html'), 'utf8'),
+      config,
+      fonts.links,
+    );
   } catch {
     stderr(`Startup error: ${STARTUP_MESSAGES.indexHtml}\n`);
     return { ok: false, exitCode: 1 };
@@ -103,12 +123,13 @@ export async function run(env: EnvSource, io: RunIO = {}): Promise<RunResult> {
   const headers = securityHeaders({
     srcOrigins: config.srcOrigins,
     syncUrl: config.sync?.url ?? null,
+    fonts: config.fonts,
   });
   const timeouts = { ...DEFAULT_TIMEOUTS, ...io.timeouts };
   const server = createServer(
     { connectionsCheckingInterval: timeouts.checkIntervalMs },
     createHandler({
-      files: loadStaticFiles(distDir),
+      files,
       indexHtml,
       libraryOn: config.library === 'on',
       headers,

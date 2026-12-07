@@ -95,6 +95,7 @@ describe('reader server responses (architecture 5.5, security C1)', () => {
   it.each([
     '/index.html',
     '/library-index.json',
+    '/font-index.json',
     '/assets/missing.js',
     '/../package.json',
     '/%2e%2e/%2e%2e/package.json',

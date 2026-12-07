@@ -30,7 +30,11 @@
   --color-backdrop: rgb(0 0 0 / 40%);
   --shadow-raised: 0 4px 16px rgb(0 0 0 / 16%);
 
-  --font-ui:
+  /* Fallback only: the system stack of ADR 0002, used when web fonts are off
+     (READER_FONTS=system), blocked or still loading. --font-ui and
+     --font-reading are set by the server's font stylesheet from the font
+     manifest (ADR 0034); CSS reads them as var(--font-x, var(--font-fallback)). */
+  --font-fallback:
     system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Noto Sans Hebrew',
     'Noto Naskh Arabic', Arial, sans-serif;
 
@@ -49,7 +53,8 @@
   --text-code-lg: 2.5rem;
   --text-code-lg-lh: 1.2;
   --weight-regular: 400;
-  --weight-strong: 600;
+  /* 700: a real bold of the shipped fonts (only 400 and 700 are bundled). */
+  --weight-strong: 700;
 
   --space-1: 0.25rem;
   --space-2: 0.5rem;
