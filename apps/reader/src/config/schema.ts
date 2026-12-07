@@ -302,6 +302,24 @@ export function parseResourceSettings(env: EnvSource): ResourceSettingsResult {
   return { resources: { dir, mode }, fontRoles: { ui, reading }, problems };
 }
 
+/**
+ * `READER_FONT_UI` / `READER_FONT_READING` against the families the server
+ * knows once the folder is loaded (ADR 0035 D1, security S7). One problem
+ * per role that names no known family; values only through `shown()`.
+ */
+export function fontRoleProblems(roles: FontRoleSettings, families: readonly string[]): string[] {
+  const problems: string[] = [];
+  for (const [name, value] of [
+    ['READER_FONT_UI', roles.ui],
+    ['READER_FONT_READING', roles.reading],
+  ] as const) {
+    if (value !== null && !families.includes(value)) {
+      problems.push(`${name} ${shown(value)} is not a bundled or mounted font family`);
+    }
+  }
+  return problems;
+}
+
 export interface ParseReaderConfigOptions {
   /**
    * A host-mounted folder was loaded (ADR 0035): `libraryIds` then holds the

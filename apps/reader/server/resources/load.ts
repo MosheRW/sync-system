@@ -1,7 +1,8 @@
 import type { ResourceMode, ResourceSettings } from '../../src/config/schema.js';
 import type { LibraryEntry } from '../../src/library/types.js';
 import { type MergedEntry, type MountedBook, mergeLibrary, validateBooks } from './books.js';
-import { BOOK_SCAN, MAX_LOG_LINE, MAX_REJECTION_LINES } from './limits.js';
+import { type MountedFont, validateFonts } from './fonts.js';
+import { BOOK_SCAN, FONT_SCAN, MAX_LOG_LINE, MAX_REJECTION_LINES } from './limits.js';
 import {
   type BudgetStop,
   NODE_SCAN_FS,
@@ -34,6 +35,8 @@ export interface LoadedResources {
   entries: MergedEntry[];
   /** Validated mounted books that are listed (served at `/assets/books/<file>.json`). */
   books: MountedBook[];
+  /** Validated mounted fonts (served unless `READER_FONTS=system`). */
+  fonts: MountedFont[];
   counts: ResourceCounts;
   /** `Resources: ...` lines for stderr, already escaped and cut (S6). */
   logs: string[];
@@ -102,6 +105,7 @@ export function loadResources(
   if (settings.dir === null) return { kind: 'none' };
   let rootReal: string | null;
   let bookScan: ScanResult;
+  let fontScan: ScanResult;
   try {
     rootReal = resolveRoot(settings.dir, fs);
     if (rootReal === null) {
@@ -110,11 +114,14 @@ export function loadResources(
         : { kind: 'none' };
     }
     bookScan = scanSubfolder(rootReal, BOOK_SCAN, fs);
+    fontScan = scanSubfolder(rootReal, FONT_SCAN, fs);
   } catch (err) {
     if (err instanceof ResourceFolderError) return { kind: 'error', problem: err.kind };
     throw err;
   }
-  if (settings.mode === 'add' && looked(bookScan) === 0) return { kind: 'none' };
+  if (settings.mode === 'add' && looked(bookScan) === 0 && looked(fontScan) === 0) {
+    return { kind: 'none' };
+  }
 
   const validated = validateBooks(bookScan.accepted);
   // Distinct served names (L2): a clash rejects the later file, never the server.
@@ -132,12 +139,23 @@ export function loadResources(
   rejected.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
   const merged = mergeLibrary(bundled, books, settings.mode);
 
+  const fontsChecked = validateFonts(fontScan.accepted);
+  const fonts = fontsChecked.fonts;
+  const fontRejected = [...fontScan.rejected, ...fontsChecked.rejected].sort((a, b) =>
+    a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0,
+  );
+
   const notRead = bookScan.stop?.notRead ?? 0;
+  const fontsNotRead = fontScan.stop?.notRead ?? 0;
+  const booksSeen = books.length + rejected.length + notRead;
+  const fontsSeen = fonts.length + fontRejected.length + fontsNotRead;
   const logs = [
     ...rejectionLines('books', rejected),
     ...(bookScan.stop === null ? [] : [stopLine('books', bookScan.stop)]),
+    ...rejectionLines('fonts', fontRejected),
+    ...(fontScan.stop === null ? [] : [stopLine('fonts', fontScan.stop)]),
     ...merged.overrides.map((o) => `Resources: ${o.rel} replaces the bundled book ${o.contentId}`),
-    `Resources: ${books.length} of ${books.length + rejected.length + notRead} books and 0 of 0 fonts loaded from ${settings.dir} (mode ${settings.mode})`,
+    `Resources: ${books.length} of ${booksSeen} books and ${fonts.length} of ${fontsSeen} fonts loaded from ${settings.dir} (mode ${settings.mode})`,
   ].map(logLine);
 
   return {
@@ -145,10 +163,11 @@ export function loadResources(
     mode: settings.mode,
     entries: merged.entries,
     books,
+    fonts,
     counts: {
       mode: settings.mode,
       books: { loaded: books.length, rejected: rejected.length + notRead },
-      fonts: { loaded: 0, rejected: 0 },
+      fonts: { loaded: fonts.length, rejected: fontRejected.length + fontsNotRead },
     },
     logs,
   };

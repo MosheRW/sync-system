@@ -7,6 +7,7 @@ import { ConfigError } from '../src/config/config-error.js';
 import {
   type EnvSource,
   type ReaderConfig,
+  fontRoleProblems,
   parseReaderConfig,
   parseResourceSettings,
 } from '../src/config/schema.js';
@@ -14,10 +15,16 @@ import { READER_VERSION } from '../src/config/version.js';
 import type { LibraryEntry } from '../src/library/types.js';
 import { createClientErrorHandler } from './client-error.js';
 import { createHandler } from './handler.js';
-import { FontDataError, type PreparedFonts, prepareFonts, readFontIndex } from './fonts.js';
+import {
+  FontDataError,
+  type PreparedFonts,
+  knownFamilies,
+  prepareFonts,
+  readFontIndex,
+} from './fonts.js';
 import { securityHeaders } from './headers.js';
 import { renderIndexHtml } from './html.js';
-import { type LoadOutcome, loadResources } from './resources/load.js';
+import { type LoadOutcome, loadResources, logLine } from './resources/load.js';
 import type { ScanFs } from './resources/scan.js';
 import { type StaticFile, loadStaticFiles } from './static-files.js';
 
@@ -161,13 +168,49 @@ export async function run(env: EnvSource, io: RunIO = {}): Promise<RunResult> {
     }
   }
   const fontIndex = readFontIndex(distDir);
-  let fonts: PreparedFonts;
-  try {
-    if (fontIndex === null) throw new FontDataError('no font index');
-    fonts = prepareFonts(config.fonts, fontIndex, files);
-  } catch {
+  if (fontIndex === null) {
     stderr(`Startup error: ${STARTUP_MESSAGES.fontIndex}\n`);
     return { ok: false, exitCode: 1 };
+  }
+  // Mounted fonts (ADR 0035 D1): served and declared in `self` and `google`;
+  // ignored, with one line, in `system` (Gate 2 Q8).
+  const mountedFonts = mounted && config.fonts !== 'system' ? resources.fonts : [];
+  if (mounted && config.fonts === 'system' && resources.fonts.length > 0) {
+    stderr(
+      `${logLine(`Resources: READER_FONTS=system, ${resources.fonts.length} mounted fonts not used`)}\n`,
+    );
+  }
+  if (config.fonts !== 'system') {
+    const roleProblems = fontRoleProblems(
+      config.fontRoles,
+      knownFamilies(
+        config.fonts,
+        fontIndex,
+        mountedFonts.map((font) => font.face),
+      ),
+    );
+    if (roleProblems.length > 0) return configProblems(new ConfigError(roleProblems));
+  }
+  for (const font of mountedFonts) {
+    files.set(font.path, { body: font.bytes, contentType: 'font/woff2', cacheControl: IMMUTABLE });
+  }
+  let fonts: PreparedFonts;
+  try {
+    fonts = prepareFonts(
+      config.fonts,
+      fontIndex,
+      files,
+      mountedFonts.map((font) => font.face),
+      config.fontRoles,
+    );
+  } catch (err) {
+    if (!(err instanceof FontDataError)) throw err;
+    stderr(`Startup error: ${STARTUP_MESSAGES.fontIndex}\n`);
+    return { ok: false, exitCode: 1 };
+  }
+  for (const family of fonts.replaced) {
+    const font = mountedFonts.find((f) => f.family === family)!;
+    stderr(`${logLine(`Resources: ${font.rel} replaces the bundled font family ${family}`)}\n`);
   }
   if (fonts.stylesheet !== null) files.set(fonts.stylesheet.path, fonts.stylesheet.file);
 

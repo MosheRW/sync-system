@@ -14,6 +14,7 @@ import {
   bookV1,
   bookV2,
   makeResources,
+  woff2Like,
 } from './helpers/resources-fixture.js';
 import { makeDist } from './helpers/server.js';
 
@@ -379,7 +380,10 @@ describe('CSP and headers do not change with a mounted folder (AC12, S10)', () =
     await plain.close();
     const mounted = await serve({
       READER_FONTS: mode,
-      READER_RESOURCES_DIR: folder({ 'books/acme/one.json': bookV1('acme/one') }),
+      READER_RESOURCES_DIR: folder({
+        'books/acme/one.json': bookV1('acme/one'),
+        'fonts/My_Serif-700.woff2': woff2Like(),
+      }),
     });
     try {
       expect(mounted.csp).toBe(plain.csp);
@@ -388,6 +392,125 @@ describe('CSP and headers do not change with a mounted folder (AC12, S10)', () =
       expect(response.headers.get('content-security-policy')).toBe(plain.csp);
     } finally {
       await mounted.close();
+    }
+  });
+});
+
+function stylesheetOf(html: string): string | null {
+  return /href="(\/assets\/fonts\/fonts-[0-9a-f]{16}\.css)"/.exec(html)?.[1] ?? null;
+}
+
+describe('mounted fonts (AC11, ADR 0035 D1, Gate 2 Q8)', () => {
+  const fonts = () =>
+    folder({
+      'fonts/My_Serif-700.woff2': woff2Like(),
+      'fonts/My_Serif.woff2': woff2Like(96),
+      'fonts/bad!.woff2': woff2Like(),
+      'fonts/OFL.txt': 'licence text from the host',
+    });
+
+  it('self: registered, served from the reader, selectable by role', async () => {
+    const s = await serve({ READER_RESOURCES_DIR: fonts(), READER_FONT_READING: 'My Serif' });
+    try {
+      const css = await (await fetch(`${s.base}${stylesheetOf(s.html)!}`)).text();
+      const urls = [...css.matchAll(/url\("(\/assets\/fonts\/mounted-[^"]+)"\)/g)].map(
+        (m) => m[1]!,
+      );
+      expect(urls).toHaveLength(2);
+      for (const url of urls) {
+        const response = await fetch(`${s.base}${url}`);
+        expect(response.status).toBe(200);
+        expect(response.headers.get('content-type')).toBe('font/woff2');
+        expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+      }
+      expect(css).toContain('--font-reading: "My Serif"');
+      expect(css).toContain("Operator-provided fonts: licensing is the operator's responsibility.");
+      expect(css).not.toContain('licence text from the host');
+      expect(css).not.toContain('bad');
+      expect(s.html).not.toContain('My_Serif');
+      expect(s.html).not.toContain('My Serif');
+      expect(JSON.parse(s.health)).toMatchObject({
+        resources: { fonts: { loaded: 2, rejected: 2 } },
+      });
+      expect(s.stderr).toContain('Resources: fonts/OFL.txt skipped: not a .woff2 file\n');
+      expect(s.stderr).toContain('Resources: fonts/bad!.woff2 skipped: name not allowed\n');
+      expect(s.stderr).toMatch(/Resources: 0 of 0 books and 2 of 4 fonts loaded from /);
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('self: replacing a bundled family is logged', async () => {
+    const s = await serve({
+      READER_RESOURCES_DIR: folder({ 'fonts/Noto_Sans_Hebrew.woff2': woff2Like() }),
+    });
+    try {
+      expect(s.stderr).toContain(
+        'Resources: fonts/Noto_Sans_Hebrew.woff2 replaces the bundled font family Noto Sans Hebrew\n',
+      );
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('google: mounted names never reach the Google URL', async () => {
+    const s = await serve({
+      READER_FONTS: 'google',
+      READER_RESOURCES_DIR: fonts(),
+      READER_FONT_UI: 'My Serif',
+    });
+    try {
+      const google = /href="(https:\/\/fonts\.googleapis\.com[^"]+)"/.exec(s.html)![1]!;
+      expect(google).not.toMatch(/My/);
+      const css = await (await fetch(`${s.base}${stylesheetOf(s.html)!}`)).text();
+      expect(css.match(/@font-face/g)).toHaveLength(2);
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('system: mounted fonts are not used or served; roles only warn', async () => {
+    const s = await serve({
+      READER_FONTS: 'system',
+      READER_RESOURCES_DIR: fonts(),
+      READER_FONT_UI: 'Nothing Like This',
+    });
+    try {
+      expect(s.html).not.toContain('/assets/fonts/');
+      expect(s.stderr).toContain('Resources: READER_FONTS=system, 2 mounted fonts not used\n');
+      expect(s.stderr).toContain(
+        'Warning: READER_FONT_UI is set but READER_FONTS is system, which uses no web fonts\n',
+      );
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('a role naming no known family is a Config error', async () => {
+    const { result, stderr } = await start({
+      READER_RESOURCES_DIR: fonts(),
+      READER_FONT_UI: 'Unknown Sans',
+      READER_FONT_READING: 'My Serif',
+    });
+    expect(result).toEqual({ ok: false, exitCode: 1 });
+    expect(stderr()).toContain(
+      'Config error: READER_FONT_UI "Unknown Sans" is not a bundled or mounted font family\n',
+    );
+    expect(stderr()).not.toContain('READER_FONT_READING "My Serif"');
+    const noMount = await start({ READER_FONT_READING: 'My Serif' });
+    expect(noMount.result).toEqual({ ok: false, exitCode: 1 });
+    expect(noMount.stderr()).toBe(
+      'Config error: READER_FONT_READING "My Serif" is not a bundled or mounted font family\n',
+    );
+  });
+
+  it('a bundled family name in a role works without a mount', async () => {
+    const s = await serve({ READER_FONT_READING: 'Noto Sans Hebrew' });
+    try {
+      const css = await (await fetch(`${s.base}${stylesheetOf(s.html)!}`)).text();
+      expect(css).toContain('--font-reading: "Noto Sans Hebrew"');
+    } finally {
+      await s.close();
     }
   });
 });

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { STARTUP_MESSAGES } from '../server/run.js';
 import { ConfigError } from '../src/config/config-error.js';
-import { parseReaderConfig } from '../src/config/schema.js';
+import { fontRoleProblems, parseReaderConfig } from '../src/config/schema.js';
 import { LIBRARY_IDS, READER_CASES } from './config-cases.js';
 
 const doc = readFileSync(
@@ -78,6 +78,13 @@ describe('docs/startup-errors.md lists every reader startup error (#36 AC40)', (
       printed.push(...err.problems.map((problem) => `Config error: ${problem}`));
     }
   }
+
+  // A role naming no known family, found after the folder is loaded (#177).
+  printed.push(
+    ...fontRoleProblems({ ui: 'Unknown Sans', reading: null }, []).map(
+      (problem) => `Config error: ${problem}`,
+    ),
+  );
 
   it('every Config error printed by the invalid-config cases is listed', () => {
     expect(printed.length).toBeGreaterThanOrEqual(READER_CASES.length);
