@@ -2,7 +2,7 @@
 - Path: full
 - Phase: architecture
 - Branch: feat/183-reader-hanukca-display
-- PR: none
+- PR: #189
 - Plan approved by user: no
 - Security-sensitive: yes
 - Review rounds: 0
