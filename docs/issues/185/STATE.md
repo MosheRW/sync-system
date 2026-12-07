@@ -10,6 +10,6 @@
 ## Model log
 - pm grooming: sonnet (default) → DONE
 ## Open questions
-- See docs/issues/185/spec.md (7 open questions)
+- none (resolved at Gate 1, see spec.md)
 ## Deviations from plan
 - none

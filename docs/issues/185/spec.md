@@ -13,11 +13,11 @@ ephemeral.
 
 ## User decisions (settled, from the issue comment)
 1. The leader sees an anonymous count (e.g. `7/12 finished`) beside the page controls; no names.
-2. One press per member per page; pressing again takes it back.
+2. One press per member per page; pressing again takes it back (refined at Gate 1: free toggle, see Decisions at Gate 1).
 3. Counts reset whenever the leader moves to another page; returning to a page starts from 0.
 4. Members see only their own button state, not the count.
 5. On by default; the leader can switch it off for the group.
-6. Needs a protocol change: a new member-to-server message; the server keeps one flag per connection and sends only the total to the leader; one state change per member per page plus a rate limit. ADR and security review at Gate 2.
+6. Needs a protocol change: a new member-to-server message; the server keeps one flag per connection and sends only the total to the leader; a per-connection rate limit. ADR and security review at Gate 2.
 
 ## User stories
 - As a member, I want to press "finished" when I reach the end of the page, so that the leader knows without me speaking.
@@ -31,11 +31,11 @@ Member button
 - [ ] A member in a group with the feature on sees a "finished" button for the current page, in an unpressed state.
 - [ ] Pressing it sets the member's own state to finished (visible on the button); pressing again returns it to unpressed.
 - [ ] The member never sees the count or any other member's state.
-- [ ] The leader's own view has no "finished" button (leader is not counted as a member; see open question 1).
+- [ ] The leader's own view has no "finished" button (the leader is not counted as a member).
 
 Leader count
 - [ ] The leader sees `<finished>/<total> finished` beside the page controls and it updates live when members press or unpress.
-- [ ] The denominator is the number of currently connected members (see open question 1 on the leader).
+- [ ] The denominator is the number of currently connected members; the leader is excluded. With 0 members the leader sees no count (hidden, not `0/0`).
 - [ ] The leader receives only the numbers (finished, total): no names, participant ids or per-member data, in the message, the UI or logs.
 
 Reset on page change
@@ -45,17 +45,17 @@ Reset on page change
 
 Disconnect / reconnect
 - [ ] When a member disconnects, their flag is removed and the count and denominator update for the leader.
-- [ ] When a member reconnects or resumes, their button state matches the server's flag (unpressed unless the server still holds it; see open question 2).
+- [ ] When a member reconnects or resumes, their button state matches the server's flag (always unpressed, because the flag is cleared on disconnect).
 - [ ] When the leader reconnects or resumes, they get the current count without any member having to press again.
 - [ ] A late joiner starts unpressed and is included in the denominator.
 
 Leader on/off switch
 - [ ] New groups have the feature on by default.
 - [ ] The leader can switch it off and on again from the leader UI.
-- [ ] When off: members see no button (or none that sends anything), the leader sees no count, and the server ignores or rejects the member message.
+- [ ] When off: members see no button, the leader sees no count, and the server silently ignores the member message (no error).
 - [ ] Switching it off clears all flags; switching it on starts from 0.
 - [ ] Members are told when the setting changes, so their UI updates without reload.
-- [ ] The setting survives leader hand-off and leader resume in the same way as other group settings (architect to confirm).
+- [ ] The setting survives leader hand-off and leader resume.
 
 Privacy
 - [ ] The server stores one boolean per connection in memory only; nothing is written to disk or database, and nothing is kept after the group ends or the connection closes.
@@ -63,7 +63,7 @@ Privacy
 - [ ] Flags and counts do not appear in logs, metrics labels or error details.
 
 Abuse limits
-- [ ] A member can change their state at most once per page (press, plus the take-back allowed by decision 2); further changes on the same page are rejected with a documented error.
+- [ ] A member may press and unpress any number of times on a page; only the per-connection rate limit bounds this.
 - [ ] A per-connection rate limit applies; over the limit returns `RATE_LIMITED` with `details.retryAfterMs`.
 - [ ] A message from the leader, from a non-member, or from a connection not in a group is rejected with a documented error.
 - [ ] Count updates sent to the leader are bounded (coalesced or rate-limited) so a large group cannot flood the leader.
@@ -79,11 +79,14 @@ Protocol and docs
 - Auto-advancing the page when everyone has finished.
 - Reader display, content schema and notes work (#183, #186, #184).
 
+## Decisions at Gate 1
+1. Denominator is connected members only; the leader is excluded. With 0 members the leader sees no count (hidden).
+2. The flag is cleared on disconnect; on resume the member's button is unpressed.
+3. Free toggle: a member may press and unpress any number of times on a page; only the per-connection rate limit bounds it.
+4. Rate-limit values and the leader-update coalescing interval are left to the architect.
+5. When the feature is off, the server silently ignores the member message (no error).
+6. On/off is a live toggle by the leader, on by default.
+7. The setting survives leader hand-off and leader resume.
+
 ## Open questions
-1. Does the leader count in the denominator? Assumed no (members only, so a solo leader sees `0/0`); confirm. Also how to show `0/0`.
-2. Reconnect: does a member's flag survive a brief disconnect and resume on the same page, or is it cleared? Assumed: cleared on disconnect, so a resumed member starts unpressed.
-3. Does "one state change per member per page" mean press plus one take-back, or press and unlimited toggling under the rate limit? The decision text says "one press... pressing again takes it back"; assumed press plus take-back, with further changes rejected.
-4. Exact rate limit values and the leader-update coalescing interval (architect, as server configuration).
-5. When the feature is switched off, should the message be rejected with an error or silently ignored? Assumed rejected with a documented error.
-6. Is the on/off setting a group-creation option, a live toggle, or both? Assumed a live toggle, with the default on at creation.
-7. Does the setting persist across leader hand-off (auto or frozen) and leader resume? Assumed yes.
+- none
