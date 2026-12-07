@@ -19,6 +19,43 @@ function problems(env: EnvSource, ids: readonly string[] = IDS): readonly string
   throw new Error('expected a config error');
 }
 
+describe('READER_FONTS (#176, ADR 0034)', () => {
+  it.each(['self', 'google', 'system'] as const)('accepts %s', (mode) => {
+    expect(parseReaderConfig({ READER_FONTS: mode }, IDS).fonts).toBe(mode);
+  });
+
+  it('defaults to self when unset, empty or blank', () => {
+    expect(parseReaderConfig({}, IDS).fonts).toBe('self');
+    expect(parseReaderConfig({ READER_FONTS: '' }, IDS).fonts).toBe('self');
+    expect(parseReaderConfig({ READER_FONTS: '  ' }, IDS).fonts).toBe('self');
+  });
+
+  it('trims the value', () => {
+    expect(parseReaderConfig({ READER_FONTS: ' google ' }, IDS).fonts).toBe('google');
+  });
+
+  it.each(['SELF', 'Google', 'bundled', 'self,google', 'none'])(
+    'refuses %s (exact, case-sensitive values)',
+    (value) => {
+      expect(problems({ READER_FONTS: value })).toEqual([
+        `READER_FONTS "${value}" must be one of: self, google, system`,
+      ]);
+    },
+  );
+
+  it('escapes control characters in the echoed value', () => {
+    expect(problems({ READER_FONTS: 'a\u0007b' })).toEqual([
+      'READER_FONTS "a?b" must be one of: self, google, system',
+    ]);
+  });
+
+  it('never reaches the public config sent to the browser', () => {
+    const config = parseReaderConfig({ READER_FONTS: 'google' }, IDS);
+    expect(Object.keys(publicConfig(config))).not.toContain('fonts');
+    expect(JSON.stringify(publicConfig(config))).not.toContain('google');
+  });
+});
+
 describe('parseReaderConfig defaults (ADR 0005)', () => {
   it('defaults to the library entry with the library on and ?src disabled', () => {
     expect(parseReaderConfig({}, IDS)).toEqual({
@@ -30,6 +67,7 @@ describe('parseReaderConfig defaults (ADR 0005)', () => {
       fetchTimeoutSeconds: 15,
       srcMaxBytes: 5_242_880,
       sync: null,
+      fonts: 'self',
       port: 8080,
       host: '0.0.0.0',
       warnings: [],

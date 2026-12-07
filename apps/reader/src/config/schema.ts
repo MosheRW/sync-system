@@ -9,8 +9,11 @@ import { READER_VERSION } from './version.js';
 
 export const ENTRY_MODES = ['library', 'error', 'default-book', 'single-book'] as const;
 export const UI_LANG_SETTINGS = ['auto', 'en', 'he'] as const;
+/** Where the reader's web fonts come from (ADR 0034); server only, never sent to the browser. */
+export const FONT_MODES = ['self', 'google', 'system'] as const;
 export type EntryMode = (typeof ENTRY_MODES)[number];
 export type UiLangSetting = (typeof UI_LANG_SETTINGS)[number];
+export type FontMode = (typeof FONT_MODES)[number];
 export type LibrarySetting = 'on' | 'off';
 
 export const CONFIG_LIMITS = {
@@ -72,6 +75,8 @@ export interface PublicConfig {
 }
 
 export interface ReaderConfig extends PublicConfig {
+  /** `READER_FONTS` (ADR 0034): picks the `<link>` tags and the CSP; not in `PublicConfig`. */
+  fonts: FontMode;
   port: number;
   host: string;
   /** Non-fatal startup notes (security F9), printed by the server. */
@@ -247,6 +252,7 @@ export function parseReaderConfig(env: EnvSource, libraryIds: readonly string[])
 
   const entry = parseChoice(env, 'READER_ENTRY', ENTRY_MODES, 'library', problems);
   const uiLang = parseChoice(env, 'READER_UI_LANG', UI_LANG_SETTINGS, 'auto', problems);
+  const fonts = parseChoice(env, 'READER_FONTS', FONT_MODES, 'self', problems);
   const library = parseChoice<LibrarySetting>(
     env,
     'READER_LIBRARY',
@@ -340,6 +346,7 @@ export function parseReaderConfig(env: EnvSource, libraryIds: readonly string[])
     fetchTimeoutSeconds,
     srcMaxBytes,
     sync,
+    fonts,
     port,
     host,
     warnings,

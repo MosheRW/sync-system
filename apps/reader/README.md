@@ -161,6 +161,7 @@ settings are under [Groups](#groups).
 | `READER_BOOK`                  | a bundled content ID                                    | none                               | `samples/psalms-he`           |
 | `READER_LIBRARY`               | `on` \| `off`                                           | `off` for `single-book`, else `on` | `off`                         |
 | `READER_UI_LANG`               | `auto` \| `en` \| `he`                                  | `auto` (browser languages)         | `he`                          |
+| `READER_FONTS`                 | `self` \| `google` \| `system`                          | `self` (bundled fonts)             | `google`                      |
 | `READER_SRC_ORIGINS`           | comma-separated exact origins                           | empty: `?src` disabled             | `https://content.example.org` |
 | `READER_FETCH_TIMEOUT_SECONDS` | integer 1-120                                           | `15`                               | `30`                          |
 | `READER_SRC_MAX_BYTES`         | integer 1024-52428800                                   | `5242880` (5 MiB)                  | `1048576`                     |
