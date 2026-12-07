@@ -1,17 +1,18 @@
 # State: #177 feat: reader loads books and fonts from a host-mounted folder
 - Path: full
-- Phase: implementation
+- Phase: validation
 - Branch: feat/177-reader-host-resources
 - PR: #179 (ready for review, base feat/176-reader-fonts)
 - Plan approved by user: yes
 - Security-sensitive: yes
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: opus (NEXT_MODEL) → DONE
 - security plan: opus (rule) → PASS
 - engineer implement: opus (rule: security-sensitive) → DONE (one run was cut by an API rate limit and resumed on the same model; nothing was redone)
+- qa validate: opus (NEXT_MODEL) → PASS
 ## Gate 1 decisions (user)
 1. Default merge mode: `add`.
 2. Layout: one mount `/resources` with `books/` and `fonts/` subfolders.
@@ -30,6 +31,8 @@
 - S4 memory smoke (`apps/reader/tools/smoke/mounted-resources.sh`, `--memory 256m`, worst-case folder): books total 64 MiB → cgroup memory.peak 207 MiB (VmHWM 243 MiB, docker stats 188 MiB), over the ~200 MiB condition; books total 32 MiB → memory.peak 167 MiB (VmHWM 215 MiB, docker stats 160 MiB). Baseline without a mount: VmHWM 81 MiB. Per Gate 2 Q3 the books total is 32 MiB; the smoke PASSes.
 - The smoke ran against an image built locally from a copy of the Dockerfile whose base is pulled from mirror.gcr.io with the same pinned digest, because docker.io pulls fail with 401 on this machine (Docker Desktop credentials). The real Dockerfile was not run end to end through docker.io here.
 - POSIX-only unit tests (symlink, FIFO, unreadable file) skip on Windows; the container smoke covers symlinks and a FIFO on Linux.
+## QA verdict (round 1)
+- PASS: lint, typecheck, build, unit tests (4 POSIX-only scan tests skipped on Windows), reader e2e 32/32, both compose configs, and the container smoke (PASS, cgroup peak 164 MiB at 32 MiB books; image built from the Dockerfile with the base from mirror.gcr.io at the pinned digest). Acceptance criteria 16/16 met. Three non-blocking advisories in the PR comment (files-map clash check, symlinked subfolder not in the smoke, smoke hang with bind mounts from %TEMP%).
 ## Open questions
 - none
 ## Deviations from plan
