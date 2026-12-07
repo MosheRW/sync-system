@@ -6,10 +6,11 @@
 - Plan approved by user: no
 - Security-sensitive: yes
 - Review rounds: 0
-- Last updated by: architect
+- Last updated by: security
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: opus (NEXT_MODEL) → DONE
+- security plan: opus (rule) → PASS
 ## Gate 1 decisions (user)
 1. Default merge mode: `add`.
 2. Layout: one mount `/resources` with `books/` and `fonts/` subfolders.
@@ -21,5 +22,6 @@
 8. Library index: built by the server at startup, served at runtime, merged with the build-time index.
 ## Open questions
 - Gate 2 questions 1-9 in architecture.md section 13 (ADR 0035, font roles, total caps, font file names, /health shape, symlinks, replace with missing folder, system mode, dev/preview).
+- Security plan review PASS (0 critical, 0 high, 3 medium, 7 low): required controls S1-S11 in security.md become part of the plan; security recommends F2 for Q6 (F1 acceptable with S1/S2) and accepts 64/16 MiB totals for Q3 if the S4 memory smoke stays under ~200 MiB peak RSS.
 ## Deviations from plan
 - Stacked on feat/176-reader-fonts (depends on #176). Builds on ADR 0034 and #176 security controls C1-C15 as #176 finally lands.
