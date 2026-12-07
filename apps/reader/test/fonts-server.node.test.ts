@@ -311,7 +311,11 @@ describe('prepareFonts per mode', () => {
   });
 
   it('system: no links and no stylesheet', () => {
-    expect(prepareFonts('system', index, assets)).toEqual({ links: '', stylesheet: null });
+    expect(prepareFonts('system', index, assets)).toEqual({
+      links: '',
+      stylesheet: null,
+      replaced: [],
+    });
   });
 
   it('refuses a face whose file is not served', () => {

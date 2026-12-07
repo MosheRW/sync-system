@@ -34,6 +34,10 @@ RUN pnpm --filter @mosherw/sync-system-reader build \
 
 FROM node:24-alpine@sha256:8a32c8cf649a49915a66e81e7a609223c708d0adabf288ee3f4077d765542f85 AS runtime
 ENV NODE_ENV=production
+# Books and fonts from a read-only bind mount (ADR 0035): mounting a folder
+# at /resources is enough. No directory is created: without a mount the
+# reader behaves exactly as before.
+ENV READER_RESOURCES_DIR=/resources
 WORKDIR /app
 # Files stay owned by root, so the node user cannot modify the app. No
 # source maps (Vite default) and no Vite in the image: only what runs.

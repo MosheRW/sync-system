@@ -53,7 +53,35 @@ export interface FaceInput {
   hash: string;
   /** The path the source claims; must equal the path the server builds (C3). */
   path: string;
+  /**
+   * A face from the mounted folder (#177, ADR 0035 R9): `slug` and `subset`
+   * are empty, `hash` has 32 hex characters, and the path is
+   * `/assets/fonts/mounted-<weight>-<hash>.woff2`.
+   */
+  mounted?: true;
 }
+
+/** Served path of a mounted face (ADR 0035 R9): weight and content hash only, never a name. */
+export const MOUNTED_FACE_PATH_PATTERN =
+  /^\/assets\/fonts\/mounted-([1-9]00)-([0-9a-f]{32})\.woff2$/;
+
+/** The served path of a mounted face, from validated parts only (C3). */
+export function mountedFaceUrlPath(weight: number, hash32: string): string {
+  if (
+    !Number.isInteger(weight) ||
+    weight < 100 ||
+    weight > 900 ||
+    weight % 100 !== 0 ||
+    !/^[0-9a-f]{32}$/.test(hash32)
+  ) {
+    throw new FontDataError('refusing to build a mounted font path from unchecked parts');
+  }
+  return `/assets/fonts/mounted-${weight}-${hash32}.woff2`;
+}
+
+/** The licence line for mounted faces (ADR 0035 R10): constant, no mounted text. */
+export const MOUNTED_LICENCE_LINE =
+  "Operator-provided fonts: licensing is the operator's responsibility.";
 
 /** A face that passed `validateFace`: safe to render into CSS. */
 export interface ValidFace {
@@ -107,7 +135,10 @@ export function validateFace(face: FaceInput): ValidFace {
   if (!isUnicodeRange(face.unicodeRange)) throw new FontDataError('invalid unicode-range');
   let path: string;
   try {
-    path = faceUrlPath(face.slug, face.weight, face.subset, face.hash);
+    path =
+      face.mounted === true
+        ? mountedFacePath(face)
+        : faceUrlPath(face.slug, face.weight, face.subset, face.hash);
   } catch {
     throw new FontDataError('invalid font path parts');
   }
@@ -119,6 +150,11 @@ export function validateFace(face: FaceInput): ValidFace {
     unicodeRange: face.unicodeRange,
     path,
   };
+}
+
+function mountedFacePath(face: FaceInput): string {
+  if (face.slug !== '' || face.subset !== '') throw new FontDataError('invalid mounted face');
+  return mountedFaceUrlPath(face.weight, face.hash);
 }
 
 /** A licence entry for the stylesheet comment (C2): every field by strict pattern. */
@@ -157,6 +193,8 @@ export interface FontCssInput {
   faces: readonly ValidFace[];
   roles: Roles | null;
   licences: readonly Licence[];
+  /** Mounted faces are rendered: add the constant operator line (ADR 0035 R10). */
+  mountedNotice?: boolean;
 }
 
 /**
@@ -165,13 +203,19 @@ export interface FontCssInput {
  * role variables. Re-checks every value it writes, so a caller can't skip
  * the validators (C1-C4).
  */
-export function renderFontCss({ faces, roles, licences }: FontCssInput): string {
+export function renderFontCss({
+  faces,
+  roles,
+  licences,
+  mountedNotice = false,
+}: FontCssInput): string {
   const lines: string[] = ['/*', ' * Web fonts of the reader (ADR 0034).'];
   for (const licence of licences.map(validateLicence)) {
     lines.push(
       ` * ${licence.family}: ${licence.copyright}. Licence ${licence.spdx}: ${licence.path}`,
     );
   }
+  if (mountedNotice) lines.push(` * ${MOUNTED_LICENCE_LINE}`);
   lines.push(' */');
   for (const input of faces) {
     const face = validateFace({
@@ -194,7 +238,14 @@ export function renderFontCss({ faces, roles, licences }: FontCssInput): string 
 }
 
 /** The parts of a served face path, for re-validation (strict pattern, else refused). */
-function splitFacePath(path: string): { slug: string; subset: string; hash: string } {
+function splitFacePath(path: string): {
+  slug: string;
+  subset: string;
+  hash: string;
+  mounted?: true;
+} {
+  const mounted = MOUNTED_FACE_PATH_PATTERN.exec(path);
+  if (mounted !== null) return { slug: '', subset: '', hash: mounted[2]!, mounted: true };
   const match =
     /^\/assets\/fonts\/([a-z0-9]+(?:-[a-z0-9]+)*)-[0-9]{1,4}-(hebrew|latin)-([0-9a-f]{16})\.woff2$/.exec(
       path,
@@ -295,50 +346,99 @@ export interface PreparedFonts {
   links: string;
   /** The stylesheet to serve, or `null` in `system` mode. */
   stylesheet: { path: string; file: StaticFile } | null;
+  /** Bundled families a mounted family of the same name replaced (#177 D1), sorted. */
+  replaced: string[];
+}
+
+/** Role overrides (`READER_FONT_UI`, `READER_FONT_READING`); `null`: the manifest role. */
+export interface RoleOverrides {
+  ui: string | null;
+  reading: string | null;
+}
+
+const NO_OVERRIDES: RoleOverrides = { ui: null, reading: null };
+
+/**
+ * The families a role may name in a mode (#177 D1): in `self` every face's
+ * family (bundled and mounted), in `google` the Google families left after
+ * replacement plus the mounted ones; none in `system`.
+ */
+export function knownFamilies(
+  mode: FontMode,
+  index: FontIndex,
+  mounted: readonly FaceInput[] = [],
+): string[] {
+  const mountedFamilies = new Set(mounted.map((face) => face.family));
+  const names =
+    mode === 'self'
+      ? [...index.faces.map((face) => face.family), ...mountedFamilies]
+      : mode === 'google'
+        ? [
+            ...index.google
+              .map((entry) => entry.family)
+              .filter((family) => !mountedFamilies.has(family)),
+            ...mountedFamilies,
+          ]
+        : [];
+  return [...new Set(names)].sort();
 }
 
 /**
  * Everything the server needs for a font mode, from the font index and the
- * faces of other sources (#177 appends there). Every face is validated and
- * its path must be a served file (C1, C3); roles must name a face family
- * (`self`) or a Google family (`google`) (C4). Throws `FontDataError`.
+ * mounted faces (#177). Every face is validated and its path must be a
+ * served file (C1, C3); roles must name a known family (C4). A mounted
+ * family with a bundled family's name replaces all its bundled faces, and
+ * in `google` its Google family (D1); mounted names never reach the Google
+ * URL (S7). `system` renders nothing. Throws `FontDataError`.
  */
 export function prepareFonts(
   mode: FontMode,
   index: FontIndex,
   served: { has(path: string): boolean },
-  extraFaces: readonly FaceInput[] = [],
+  mountedFaces: readonly FaceInput[] = [],
+  overrides: RoleOverrides = NO_OVERRIDES,
 ): PreparedFonts {
-  const faces = [...index.faces, ...extraFaces].map(validateFace);
-  for (const face of faces) {
+  const bundledFaces = index.faces.map(validateFace);
+  const mounted = mountedFaces.map(validateFace);
+  for (const face of [...bundledFaces, ...mounted]) {
     if (!served.has(face.path)) throw new FontDataError('font face is not a served file');
   }
   const licences = index.licences.map(validateLicence);
-  if (mode === 'system') return { links: '', stylesheet: null };
+  if (mode === 'system') return { links: '', stylesheet: null, replaced: [] };
+
+  const mountedFamilies = new Set(mounted.map((face) => face.family));
+  const replaced = [
+    ...new Set(
+      (mode === 'self'
+        ? bundledFaces.map((face) => face.family)
+        : index.google.map((entry) => entry.family)
+      ).filter((family) => mountedFamilies.has(family)),
+    ),
+  ].sort();
+  const roles = validateRoles(
+    { ui: overrides.ui ?? index.roles.ui, reading: overrides.reading ?? index.roles.reading },
+    knownFamilies(mode, index, mountedFaces),
+  );
 
   if (mode === 'self') {
-    const roles = validateRoles(
-      index.roles,
-      faces.map((face) => face.family),
+    const faces = [...bundledFaces.filter((face) => !mountedFamilies.has(face.family)), ...mounted];
+    const stylesheet = fontStylesheetFile(
+      renderFontCss({ faces, roles, licences, mountedNotice: mounted.length > 0 }),
     );
-    const stylesheet = fontStylesheetFile(renderFontCss({ faces, roles, licences }));
-    return { links: fontLinksHtml('self', stylesheet.path, null), stylesheet };
+    return { links: fontLinksHtml('self', stylesheet.path, null), stylesheet, replaced };
   }
   if (mode === 'google') {
-    const roles = validateRoles(
-      index.roles,
-      index.google.map((entry) => entry.family),
-    );
-    const googleUrl = googleStylesheetUrl(index.google);
+    // Only bundled, manifest-listed families go to Google (S7).
+    const google = index.google.filter((entry) => !mountedFamilies.has(entry.family));
     // Bundled faces are not declared: Google's and ours never compete (ADR 0034).
     const stylesheet = fontStylesheetFile(
-      renderFontCss({
-        faces: faces.filter((f) => !index.faces.some((b) => b.path === f.path)),
-        roles,
-        licences,
-      }),
+      renderFontCss({ faces: mounted, roles, licences, mountedNotice: mounted.length > 0 }),
     );
-    return { links: fontLinksHtml('google', stylesheet.path, googleUrl), stylesheet };
+    const links =
+      google.length === 0
+        ? fontLinksHtml('self', stylesheet.path, null)
+        : fontLinksHtml('google', stylesheet.path, googleStylesheetUrl(google));
+    return { links, stylesheet, replaced };
   }
   throw new FontDataError('unknown font mode');
 }

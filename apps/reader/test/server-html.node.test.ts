@@ -4,9 +4,11 @@ import { parseReaderConfig } from '../src/config/schema.js';
 import {
   CONFIG_PLACEHOLDER,
   FONTS_PLACEHOLDER,
+  LIBRARY_PLACEHOLDER,
   renderIndexHtml,
   serialiseConfig,
 } from '../server/html.js';
+import { type RuntimeIndex, parseRuntimeIndex } from '../src/library/runtime-index.js';
 import { INDEX_TEMPLATE } from './helpers/server.js';
 
 const IDS = ['samples/psalms-he'];
@@ -101,9 +103,13 @@ describe('font links placeholder (#176 security C6)', () => {
   });
 
   it('works with the placeholders in either order', () => {
-    const html = renderIndexHtml(`a${CONFIG_PLACEHOLDER}b${FONTS_PLACEHOLDER}c`, config, 'LINKS');
+    const html = renderIndexHtml(
+      `a${CONFIG_PLACEHOLDER}b${FONTS_PLACEHOLDER}c${LIBRARY_PLACEHOLDER}d`,
+      config,
+      'LINKS',
+    );
     expect(html).toMatch(
-      /^a<script type="application\/json" id="reader-config">.*<\/script>bLINKSc$/,
+      /^a<script type="application\/json" id="reader-config">.*<\/script>bLINKScd$/,
     );
   });
 
@@ -117,5 +123,87 @@ describe('font links placeholder (#176 security C6)', () => {
 
   it('is the placeholder the built index.html carries', () => {
     expect(INDEX_TEMPLATE).toContain(FONTS_PLACEHOLDER);
+  });
+});
+
+function libraryBlockOf(html: string): string | null {
+  const match = /<script type="application\/json" id="reader-library">(.*?)<\/script>/s.exec(html);
+  return match === null ? null : match[1]!;
+}
+
+describe('runtime library block (#177, ADR 0035 A1, security S8)', () => {
+  const config = parseReaderConfig({}, IDS);
+  const FILE = '0123456789abcdef0123456789abcdef';
+  const index = (title: string): RuntimeIndex => ({
+    v: 1,
+    mode: 'add',
+    entries: [
+      { contentId: 'samples/psalms-he', dir: 'rtl' },
+      { contentId: 'acme/x', dir: 'ltr', title, lang: 'en', file: FILE },
+    ],
+  });
+
+  it('removes the placeholder and adds no block without a mounted folder', () => {
+    const html = renderIndexHtml(INDEX_TEMPLATE, config, '');
+    expect(html).not.toContain(LIBRARY_PLACEHOLDER);
+    expect(html).not.toContain('reader-library');
+    expect(html).toContain('</script></head>');
+  });
+
+  it('injects the index, which the browser schema accepts as it is', () => {
+    const html = renderIndexHtml(INDEX_TEMPLATE, config, '', index('Mounted'));
+    const value = JSON.parse(libraryBlockOf(html)!) as unknown;
+    expect(value).toEqual(index('Mounted'));
+    expect(parseRuntimeIndex(value)).toEqual(index('Mounted'));
+  });
+
+  it('escapes a hostile mounted title (</script>, U+2028) and round-trips it', () => {
+    const title = `</script><script>alert(1)</script>&${LS}${PS}<!--`;
+    const html = renderIndexHtml(INDEX_TEMPLATE, config, '', index(title));
+    const block = libraryBlockOf(html)!;
+    for (const char of ['<', '>', '&', LS, PS]) expect(block).not.toContain(char);
+    expect(html.match(/<\/script>/g)).toHaveLength(3);
+    const parsed = parseRuntimeIndex(JSON.parse(block));
+    expect(parsed?.entries[1]?.title).toBe(title);
+  });
+
+  it('inserts placeholder text and $ patterns from a title literally', () => {
+    const title = `${CONFIG_PLACEHOLDER}$&$'${FONTS_PLACEHOLDER}`;
+    const html = renderIndexHtml(INDEX_TEMPLATE, config, 'LINKS', index(title));
+    expect(html.match(/id="reader-config"/g)).toHaveLength(1);
+    expect(html.match(/LINKS/g)).toHaveLength(1);
+    expect(parseRuntimeIndex(JSON.parse(libraryBlockOf(html)!))?.entries[1]?.title).toBe(title);
+  });
+
+  it('refuses to serialise a value the browser would refuse', () => {
+    const bad = (entry: Record<string, unknown>) =>
+      ({ v: 1, mode: 'add', entries: [entry] }) as unknown as RuntimeIndex;
+    for (const entry of [
+      { contentId: 'acme/x', dir: 'ltr', file: 'short' },
+      { contentId: 'Acme/X', dir: 'ltr' },
+      { contentId: 'acme/x', dir: 'auto' },
+      { contentId: 'acme/x', dir: 'ltr', title: 'x'.repeat(201) },
+    ]) {
+      expect(() => renderIndexHtml(INDEX_TEMPLATE, config, '', bad(entry))).toThrow();
+    }
+  });
+
+  it('copies only the schema fields', () => {
+    const extra = index('t');
+    (extra.entries[1] as unknown as Record<string, unknown>)['path'] = '/host/secret.json';
+    const html = renderIndexHtml(INDEX_TEMPLATE, config, '', extra);
+    expect(html).not.toContain('secret');
+  });
+
+  it('requires the library placeholder exactly once', () => {
+    const two = `${FONTS_PLACEHOLDER}${CONFIG_PLACEHOLDER}`;
+    expect(() => renderIndexHtml(two, config, '')).toThrow(/exactly once/);
+    expect(() =>
+      renderIndexHtml(`${two}${LIBRARY_PLACEHOLDER}${LIBRARY_PLACEHOLDER}`, config, ''),
+    ).toThrow(/exactly once/);
+  });
+
+  it('is in the app template', () => {
+    expect(INDEX_TEMPLATE).toContain(LIBRARY_PLACEHOLDER);
   });
 });

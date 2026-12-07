@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { FONT_INDEX_FILE, buildFontAssets } from '../../plugins/fonts.js';
 
 export const INDEX_TEMPLATE =
-  '<!doctype html><html><head><!--reader-fonts--><!--reader-config--><script type="module" src="/assets/app-abc123.js"></script></head><body><div id="root"></div></body></html>';
+  '<!doctype html><html><head><!--reader-fonts--><!--reader-config--><!--reader-library--><script type="module" src="/assets/app-abc123.js"></script></head><body><div id="root"></div></body></html>';
 
 export const FONTS_DIR = join(import.meta.dirname, '..', '..', 'fonts');
 

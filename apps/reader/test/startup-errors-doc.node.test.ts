@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { STARTUP_MESSAGES } from '../server/run.js';
 import { ConfigError } from '../src/config/config-error.js';
-import { parseReaderConfig } from '../src/config/schema.js';
+import { fontRoleProblems, parseReaderConfig } from '../src/config/schema.js';
 import { LIBRARY_IDS, READER_CASES } from './config-cases.js';
 
 const doc = readFileSync(
@@ -49,7 +49,7 @@ const startupTemplates = templates(section, 'Startup error: ');
 describe('docs/startup-errors.md lists every reader startup error (#36 AC40)', () => {
   it('has templates with at least one literal word besides the prefix', () => {
     expect(configTemplates.length).toBeGreaterThan(15);
-    expect(startupTemplates).toHaveLength(4);
+    expect(startupTemplates).toHaveLength(8);
     for (const template of [...configTemplates, ...startupTemplates]) {
       const literal = template.replace(/^(Config|Startup) error: /, '').replace(/<[a-z]+>/g, '');
       expect(literal, template).toMatch(/[A-Za-z]{2,}/);
@@ -65,6 +65,26 @@ describe('docs/startup-errors.md lists every reader startup error (#36 AC40)', (
       printed.push(...err.problems.map((problem) => `Config error: ${problem}`));
     }
   }
+
+  // The two texts a mounted folder changes (#177): parseReaderConfig with `mounted`.
+  for (const [env, ids] of [
+    [{ READER_ENTRY: 'default-book', READER_BOOK: 'acme/missing' }, LIBRARY_IDS],
+    [{}, []],
+  ] as const) {
+    try {
+      parseReaderConfig(env, ids, { mounted: true });
+    } catch (err) {
+      if (!(err instanceof ConfigError)) throw err;
+      printed.push(...err.problems.map((problem) => `Config error: ${problem}`));
+    }
+  }
+
+  // A role naming no known family, found after the folder is loaded (#177).
+  printed.push(
+    ...fontRoleProblems({ ui: 'Unknown Sans', reading: null }, []).map(
+      (problem) => `Config error: ${problem}`,
+    ),
+  );
 
   it('every Config error printed by the invalid-config cases is listed', () => {
     expect(printed.length).toBeGreaterThanOrEqual(READER_CASES.length);
@@ -85,6 +105,10 @@ describe('docs/startup-errors.md lists every reader startup error (#36 AC40)', (
     STARTUP_MESSAGES.libraryIndex,
     STARTUP_MESSAGES.indexHtml,
     STARTUP_MESSAGES.fontIndex,
+    STARTUP_MESSAGES.resourcesDir,
+    STARTUP_MESSAGES.resourcesReplaceMissing,
+    STARTUP_MESSAGES.resourcesSubfolder,
+    STARTUP_MESSAGES.fileClash,
     STARTUP_MESSAGES.listen(8080, 'EADDRINUSE'),
   ].map((message) => `Startup error: ${message}`);
 

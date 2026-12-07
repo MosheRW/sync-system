@@ -202,6 +202,16 @@ services:
       READER_UI_LANG: ${READER_UI_LANG:-}
       # self (bundled, default), google (shares visitors' IP with Google) or system.
       READER_FONTS: ${READER_FONTS:-}
+      # Your own books and fonts (apps/reader/README.md, "Your own books and
+      # fonts"): add (default) or replace, and font roles by family name.
+      # The image reads /resources; mount it read-only below.
+      READER_RESOURCES_MODE: ${READER_RESOURCES_MODE:-}
+      READER_FONT_UI: ${READER_FONT_UI:-}
+      READER_FONT_READING: ${READER_FONT_READING:-}
+    # volumes:
+    #   # books/<namespace>/<slug>.json and fonts/<Family_Name>-<weight>.woff2,
+    #   # readable by uid 1000. Everything in it is public to every visitor.
+    #   - /srv/reader-resources:/resources:ro
     read_only: true
     cap_drop:
       - ALL

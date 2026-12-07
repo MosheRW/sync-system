@@ -4,11 +4,12 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { entries, loaders } from 'virtual:reader-library';
 import { App } from './app/App.js';
-import { boot } from './app/boot.js';
+import { boot, readInjectedConfig } from './app/boot.js';
 import { createContentLoader } from './content/loader.js';
 import { stripLaterTickets, takeQrTicket } from './group/deep-link.js';
 import { createPastedLinkSignal } from './group/pasted-link.js';
 import { safeLocalStorage, safeSessionStorage } from './group/session-store.js';
+import { readLibrarySource } from './library/library-source.js';
 import './styles/tokens.css';
 import './styles/global.css';
 
@@ -20,16 +21,25 @@ const qrLanding = takeQrTicket(window.location, window.history);
 const pastedLinks = createPastedLinkSignal();
 stripLaterTickets(window, pastedLinks.notify);
 
+// The library: the build-time one, or the server's runtime index when a
+// folder is mounted (#177, ADR 0035).
+const injected = readInjectedConfig(document);
+const library = readLibrarySource(document, entries, loaders, {
+  origin: window.location.origin,
+  fetchTimeoutSeconds: injected.ok ? injected.config.fetchTimeoutSeconds : 15,
+});
+
 const { config, configIssue, uiLang, route } = boot(
   document,
   navigator.languages,
   window.location,
-  entries.map((entry) => entry.contentId),
+  library.entries.map((entry) => entry.contentId),
+  library.issue,
 );
 
 const loader = config
   ? createContentLoader({
-      bundled: loaders,
+      bundled: library.loaders,
       config: {
         srcOrigins: config.srcOrigins,
         fetchTimeoutSeconds: config.fetchTimeoutSeconds,
@@ -47,7 +57,7 @@ if (container) {
         configIssue={configIssue}
         uiLang={uiLang}
         route={route}
-        entries={entries}
+        entries={library.entries}
         loader={loader}
         storage={safeSessionStorage()}
         flagStorage={safeLocalStorage()}
