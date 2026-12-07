@@ -82,6 +82,7 @@ import {
   type GroupRecord,
   type GroupStore,
   connectedCount,
+  initialFinished,
   pauseDeadline,
 } from './group-store.js';
 import type { EndedGroupsStore } from './ended-groups.js';
@@ -1266,6 +1267,7 @@ export class GroupService implements GroupActions {
       roster: roster.roster,
       nextAdmissionSeq: roster.nextAdmissionSeq,
       nextGuestNumber: roster.nextGuestNumber,
+      finished: initialFinished(),
     };
     try {
       await this.deps.store.create(record);
@@ -2060,6 +2062,7 @@ export class GroupService implements GroupActions {
       roster: roster.roster,
       nextAdmissionSeq: roster.nextAdmissionSeq,
       nextGuestNumber: roster.nextGuestNumber,
+      finished: initialFinished(),
     };
     if ((await this.deps.store.createIfAbsent(record)) === 'exists') {
       await this.joins.releaseCodes(namespace, claims.gid, initial.codes);
