@@ -6,11 +6,12 @@
 - Plan approved by user: no
 - Security-sensitive: yes
 - Review rounds: 0
-- Last updated by: architect
+- Last updated by: security
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - designer design: opus (NEXT_MODEL) → DONE
 - architect plan: opus (NEXT_MODEL) → DONE
+- security plan: opus (rule) → PASS
 ## Gate 1 decisions
 - Weights: regular (400) + bold (700) only, no italic, for reading text and UI.
 - Size budget: ~300 KB total for all bundled font files, subset to Hebrew + Latin.
