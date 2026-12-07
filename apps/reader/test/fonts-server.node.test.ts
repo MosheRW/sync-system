@@ -4,6 +4,7 @@ import { buildFontAssets } from '../plugins/fonts.js';
 import {
   type FaceInput,
   FontDataError,
+  GOOGLE_STYLE_SOURCE,
   escapeAttribute,
   fontLinksHtml,
   fontStylesheetFile,
@@ -217,6 +218,9 @@ describe('googleStylesheetUrl and fontLinksHtml (C5)', () => {
       'https://fonts.googleapis.com/css2?family=Noto+Sans+Hebrew:wght@400;700&family=Noto+Serif+Hebrew:wght@400;700&display=swap',
     );
     expect(new URL(url).origin).toBe('https://fonts.googleapis.com');
+    // The link and the CSP source can't drift apart (#180, R9).
+    expect(`${new URL(url).origin}${new URL(url).pathname}`).toBe(GOOGLE_STYLE_SOURCE);
+    expect(GOOGLE_STYLE_SOURCE).toBe('https://fonts.googleapis.com/css2');
   });
 
   it.each(["Noto'", 'Noto"', 'Noto>', 'Noto\nSans', 'Noto&x=1', 'Noto#x', 'a/b'])(
@@ -347,13 +351,13 @@ describe('CSP per font mode (ADR 0034, security C8)', () => {
     expect(contentSecurityPolicy({ ...sources, fonts: 'system' })).toBe(TODAY_WITH_SOURCES);
   });
 
-  it('google changes only style-src and font-src, by exactly the two Google origins', () => {
+  it('google changes only style-src and font-src, by exactly the two Google sources', () => {
     const self = contentSecurityPolicy({ ...sources, fonts: 'self' }).split('; ');
     const google = contentSecurityPolicy({ ...sources, fonts: 'google' }).split('; ');
     expect(google).toHaveLength(self.length);
     const changed = google.filter((directive, i) => directive !== self[i]);
     expect(changed).toEqual([
-      "style-src 'self' https://fonts.googleapis.com",
+      "style-src 'self' https://fonts.googleapis.com/css2",
       "font-src 'self' https://fonts.gstatic.com",
     ]);
     for (const name of ['default-src', 'script-src', 'img-src', 'connect-src']) {

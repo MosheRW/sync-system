@@ -189,12 +189,12 @@ test.describe('READER_FONTS=google', () => {
     await expectLaidOut(page);
   });
 
-  test('widens only style-src and font-src, by the two Google origins', async () => {
+  test('widens only style-src and font-src, by the two Google sources', async () => {
     const google = (await fetch(url('google', '/'))).headers.get('content-security-policy')!;
     const self = (await fetch(url('self', '/'))).headers.get('content-security-policy')!;
     expect(google).toBe(
       self
-        .replace("style-src 'self'", "style-src 'self' https://fonts.googleapis.com")
+        .replace("style-src 'self'", "style-src 'self' https://fonts.googleapis.com/css2")
         .replace("font-src 'self'", "font-src 'self' https://fonts.gstatic.com"),
     );
   });

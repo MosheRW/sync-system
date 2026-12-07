@@ -163,7 +163,7 @@ describe('fonts per READER_FONTS mode (#176, ADR 0034)', () => {
       ]);
       expect(html).toContain('referrerpolicy="no-referrer"');
       const csp = response.headers.get('content-security-policy')!;
-      expect(csp).toContain("style-src 'self' https://fonts.googleapis.com;");
+      expect(csp).toContain("style-src 'self' https://fonts.googleapis.com/css2;");
       expect(csp).toContain("font-src 'self' https://fonts.gstatic.com;");
       const css = await (await fetch(`${base}${linked(html).at(-1)}`)).text();
       expect(css).not.toContain('@font-face');

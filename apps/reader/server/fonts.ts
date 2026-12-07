@@ -25,9 +25,18 @@ import type { StaticFile } from './static-files.js';
 
 /** Build output with the bundled faces; never served (security C7). */
 export const FONT_INDEX_FILE = 'font-index.json';
-/** The only Google Fonts stylesheet endpoint used (google mode, C5). */
-export const GOOGLE_CSS_BASE = 'https://fonts.googleapis.com/css2?';
-const GOOGLE_STYLE_ORIGIN = 'https://fonts.googleapis.com';
+/**
+ * The Google Fonts stylesheet endpoint: the `style-src` source in google mode,
+ * path-restricted so no other path on the host can load a stylesheet (#180).
+ */
+export const GOOGLE_STYLE_SOURCE = 'https://fonts.googleapis.com/css2';
+/** The only Google Fonts stylesheet URL prefix used (google mode, C5); derived, so link and CSP can't drift. */
+export const GOOGLE_CSS_BASE = `${GOOGLE_STYLE_SOURCE}?`;
+/** What a CSP path-restricted source compares: origin and path, no query (R9). */
+const styleSourceOf = (url: string) => {
+  const parsed = new URL(url);
+  return `${parsed.origin}${parsed.pathname}`;
+};
 const GOOGLE_FONT_ORIGIN = 'https://fonts.gstatic.com';
 /** Served path of the startup-rendered stylesheet. */
 export const FONT_CSS_PATH_PATTERN = /^\/assets\/fonts\/fonts-[0-9a-f]{16}\.css$/;
@@ -305,7 +314,7 @@ export function fontLinksHtml(
       if (
         googleUrl === null ||
         !googleUrl.startsWith(GOOGLE_CSS_BASE) ||
-        new URL(googleUrl).origin !== GOOGLE_STYLE_ORIGIN
+        styleSourceOf(googleUrl) !== GOOGLE_STYLE_SOURCE
       ) {
         throw new FontDataError('invalid Google stylesheet URL');
       }
@@ -442,7 +451,7 @@ export function fontDirectives(mode: FontMode): { styleSrc: string; fontSrc: str
       return { styleSrc: "style-src 'self'", fontSrc: "font-src 'self'" };
     case 'google':
       return {
-        styleSrc: `style-src 'self' ${GOOGLE_STYLE_ORIGIN}`,
+        styleSrc: `style-src 'self' ${GOOGLE_STYLE_SOURCE}`,
         fontSrc: `font-src 'self' ${GOOGLE_FONT_ORIGIN}`,
       };
     default:

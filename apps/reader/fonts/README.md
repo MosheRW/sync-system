@@ -25,9 +25,15 @@ Both `OFL.txt` files come from the same commit
 Copyright 2022 The Noto Project Authors
 (https://github.com/notofonts/hebrew); no Reserved Font Name.
 
+The bundled Noto subsets have no `tnum` feature, but their default digits
+are already equal-width (advance width: sans 400 = 576, sans 700 = 582,
+serif 400 = 559 units), so counters don't shift.
+
 The tool downloads each source from its fixed
 `raw.githubusercontent.com/google/fonts/<commit>/...` URL, checks its SHA-256
-against `fonts.json` before anything parses it, and stops on a mismatch. It
+against `fonts.json` before anything parses it, and stops on a mismatch,
+when a download exceeds 16 MiB (checked while streaming), or when one takes
+longer than 2 minutes. On any failure it removes its temporary directory. It
 then runs [`fonttools`](https://github.com/fonttools/fonttools) 4.59.2 and
 `brotli` 1.2.1 (pinned by hash in `tools/fonts/requirements.txt`) in a
 Docker image built from `python:3.13-slim` pinned by digest, with no
@@ -67,7 +73,16 @@ pnpm --filter @mosherw/sync-system-reader test
 ```
 
 The tool writes the WOFF2 files, the licence texts, and the new SHA-256
-sums and sizes into `fonts.json`. Review the size change and commit them
+sums and sizes into `fonts.json`. It writes them into a copy of
+`apps/reader/fonts` next to it first and then swaps the copy in, so a failed
+write leaves the folder as it was. On Windows, stop anything that holds the
+folder open (an editor, `pnpm dev`) first, or the swap fails and the old
+folder stays. If a run is killed mid-swap it can leave
+`apps/reader/.fonts-staging-<random>/` (the copy) and, when a restore
+failed, `apps/reader/.fonts-staging-<random>-previous/` (the old folder,
+named in the error). Both are gitignored; check that `apps/reader/fonts`
+is intact (restore it from the `-previous` folder if not), then delete
+them. Review the size change and commit them
 together. The tool never runs in the build, in CI or in the image.
 
 ## Switch to another pairing

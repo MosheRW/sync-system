@@ -25,5 +25,9 @@ playwright-report
 # A real production env file copied next to the example by mistake (#174).
 deploy/production/*.env
 
+# Font tool leftovers if a run is killed mid-swap: its staging copy and the
+# `-previous` backup kept when a restore fails (#180).
+apps/reader/.fonts-staging-*/
+
 # Container smoke work folders (#177): bind mounts from %TEMP% hang on Docker Desktop.
 apps/reader/tools/smoke/.work/
