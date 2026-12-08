@@ -2,7 +2,7 @@
 - Path: full
 - Phase: architecture
 - Branch: feat/184-reader-linked-notes
-- PR: none
+- PR: #192 (draft, base `feat/186-reader-inline-emphasis`)
 - Plan approved by user: no
 - Security-sensitive: yes (v3 `notes` content + peer-input position v3 decoder; see architecture.md 11)
 - Review rounds: 0
