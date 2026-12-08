@@ -1,12 +1,12 @@
 # State: #183 feat(reader): display verses with the hadlakat-nerot spacing and layout
 - Path: full
-- Phase: design
+- Phase: architecture
 - Branch: feat/183-reader-hanukca-display
-- PR: none
+- PR: #189
 - Plan approved by user: no
-- Security-sensitive: no
+- Security-sensitive: yes
 - Review rounds: 0
-- Last updated by: designer
+- Last updated by: architect
 - Stack: #183 (bottom) → #186 → #184; merge bottom-up.
 ## Model log
 - pm grooming: sonnet (default) → DONE
@@ -33,6 +33,7 @@
   no theme flash; state announced, keyboard operable.
 - Banner line 2 on a page with no heading is left out (no carry-forward).
 ## Open questions
-- none
+- Gate 2: ADR 0036 choices A-G (see architecture.md section 2).
+- Gate 2: no reader release between the #183 and #184 merges (v3 stays open, ADR 0036 D1).
 ## Deviations from plan
 - none
