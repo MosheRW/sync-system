@@ -387,6 +387,13 @@ export class GroupService implements GroupActions {
       patch: async (record, patch) =>
         (await this.deps.store.patch(record.appNamespace, record.id, patch)) ?? record,
       toLeader: (record, message) => this.toLeader(record, message),
+      deliverLater: (to, message) => this.deliverLater(to, message),
+      at: (timeMs, task) => deps.scheduler.at(timeMs, task),
+      countFailed: (err) => {
+        // Redis down or busy: a later change sends the count again.
+        if (err instanceof StorageUnavailableError || err instanceof StorageBusyError) return;
+        deps.logger.error({ event: 'finished_count_error', err: safeErr(err) }, 'count');
+      },
       now: () => this.now(),
     });
     this.lifecycle = new LifecycleService({
@@ -411,6 +418,7 @@ export class GroupService implements GroupActions {
       leaderState: (record) => this.leaderState(record),
       codesPayload: (record) => this.joins.payload(record),
       rosterSnapshot: (record) => this.rosterSnapshot(record),
+      finishedLeadGained: (leader, record) => this.finished.leadGained(leader, record),
       onLeaderReturn: (leader, record) => this.joins.onLeaderReturn(leader, record),
       refreshLeader: (record, pid, at) => this.refreshLeader(record, pid, at),
       endEmpty: (app, groupId) => this.endGroup(app, groupId, 'empty'),
@@ -2037,6 +2045,7 @@ export class GroupService implements GroupActions {
     // The roster, then pending approval requests and a running pause, are
     // sent after the reply (#13 AC31, #10 AC21, AC29, AC34).
     this.deliverLater(session, this.rosterSnapshot(updated));
+    this.finished.leadGained(session, updated);
     await this.joins.onLeaderReturn(session, updated);
     this.deps.logger.info(
       { event: 'group_resumed', namespace, groupRef: groupRef(record.id), recreated: false },
@@ -2150,6 +2159,7 @@ export class GroupService implements GroupActions {
     this.lifecycle.armKeepAlive(app, record);
     this.attach(session, record.id, claims.pid);
     this.deliverLater(session, this.rosterSnapshot(record));
+    this.finished.leadGained(session, record);
     await this.admitParked(app, record);
     // Members parked on other instances are admitted there (12.10).
     for (const instance of (await this.deps.parked?.recreated(namespace, record.id)) ?? []) {
@@ -2293,6 +2303,7 @@ export class GroupService implements GroupActions {
     }
     // Step 6.
     this.deliverLater(session, this.rosterSnapshot(current));
+    this.finished.leadGained(session, current);
     if (codes.rotated) {
       this.deliverLater(session, {
         type: 'codes.updated',
@@ -2502,6 +2513,8 @@ export class GroupService implements GroupActions {
 
   /** One changed entry, to the leader (#13 AC31). */
   private rosterUpdated(record: GroupRecord, pid: string): void {
+    // #185: a member joined, came back or left: the leader's total may move.
+    this.finished.countChanged(record);
     const entry = findEntry(record.roster, pid);
     if (entry === undefined) return;
     this.toLeader(record, {
@@ -2513,6 +2526,7 @@ export class GroupService implements GroupActions {
 
   /** Entries that left the roster, to the leader (#13 AC31). */
   private rosterRemoved(record: GroupRecord, pids: readonly string[]): void {
+    if (pids.length > 0) this.finished.countChanged(record);
     for (const participantId of pids) {
       this.toLeader(record, { type: 'roster.removed', groupId: record.id, participantId });
     }

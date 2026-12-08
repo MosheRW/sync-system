@@ -4,6 +4,7 @@ import {
   type ServerMessage,
 } from '@mosherw/sync-system-protocol';
 import {
+  FINISHED_COUNT_INTERVAL_MS,
   FINISHED_GROUP_WINDOW_MS,
   FINISHED_SET_WINDOW_MS,
   FINISHED_SETS_PER_CONNECTION_PER_WINDOW,
@@ -12,7 +13,9 @@ import {
 import { SlidingWindowRateLimiter } from '../limits/rate-limiter.js';
 import { actionErrorMessage, errorMessage } from '../ws/error-messages.js';
 import { type GroupPatch, type GroupRecord, finishedCount, withFinished } from './group-store.js';
+import type { Target } from './recipients.js';
 import type { Membership, Session } from './session.js';
+import type { Cancel } from '../time/scheduler.js';
 
 /** What the finished button needs from GroupService (the facade). */
 export interface FinishedHost {
@@ -26,7 +29,21 @@ export interface FinishedHost {
   patch(record: GroupRecord, patch: GroupPatch): Promise<GroupRecord>;
   /** Sends `message` to the group's attached leader, after its pending replies. */
   toLeader(record: GroupRecord, message: ServerMessage): void;
+  /** Sends `message` to `to` after the replies it is already owed. */
+  deliverLater(to: Target, message: ServerMessage): void;
+  /** Runs `task` once at or after `timeMs` (an unref'd timer). */
+  at(timeMs: number, task: () => void): Cancel;
+  /** A trailing count task failed (logged without record data, C9). */
+  countFailed(err: unknown): void;
   now(): number;
+}
+
+/** The count coalescer's state for one group on this instance (C10). */
+interface CountState {
+  /** When the last count left this instance for the group. */
+  sentAt: number;
+  /** The one pending trailing timer, if any. */
+  cancel: Cancel | undefined;
 }
 
 function groupKey(namespace: string, groupId: string): string {
@@ -48,6 +65,10 @@ export class FinishedService {
   private readonly connectionLimiter: SlidingWindowRateLimiter;
   /** finished.set per group, per instance (Gate 2, F1); forgotten on group end. */
   private readonly groupLimiter: SlidingWindowRateLimiter;
+  /** At most one timer per group (C10), keyed by namespace and group. */
+  private readonly counts = new Map<string, CountState>();
+  /** Set on server shutdown: no new count task starts. */
+  private closed = false;
 
   constructor(private readonly host: FinishedHost) {
     const now = (): number => host.now();
@@ -103,12 +124,54 @@ export class FinishedService {
   }
 
   /**
-   * The leader's count may have changed in the current task: tell the
-   * leader, while the feature is on. Under the group lock.
+   * The leader's count may have changed in the current task (#185 C2,
+   * security C10): a member pressed, joined, left or was removed, or the
+   * page moved. `record` is the record as this task leaves it. When the
+   * last count left at least FINISHED_COUNT_INTERVAL_MS ago, the count
+   * goes out with this task's commit; otherwise one timer per group sends
+   * it at the end of that interval, from a locked task that reads the
+   * record again, whatever the number of changes meanwhile. Nothing is sent
+   * while the feature is off, the group is gone or no leader is attached.
    */
   countChanged(record: GroupRecord): void {
+    if (this.closed) return;
+    const namespace = record.appNamespace;
+    const groupId = record.id;
+    const key = groupKey(namespace, groupId);
+    const state = this.counts.get(key) ?? { sentAt: -Infinity, cancel: undefined };
+    this.counts.set(key, state);
+    if (state.cancel !== undefined) return;
+    const dueAt = state.sentAt + FINISHED_COUNT_INTERVAL_MS;
+    if (dueAt <= this.host.now()) {
+      // Leading edge: with this task's other effects.
+      this.send(record, state);
+      return;
+    }
+    state.cancel = this.host.at(dueAt, () => {
+      state.cancel = undefined;
+      if (this.closed) return;
+      this.host
+        .runLocked(namespace, groupId, async () => {
+          const current = await this.host.get(namespace, groupId);
+          if (current !== undefined) this.send(current, state);
+        })
+        .catch((err: unknown) => this.host.countFailed(err));
+    });
+  }
+
+  private send(record: GroupRecord, state: CountState): void {
     if (!record.finished.enabled) return;
+    state.sentAt = this.host.now();
     this.host.toLeader(record, countMessage(record));
+  }
+
+  /**
+   * A leader got the lead (create, resume, grant, take-back): it gets the
+   * current count after its reply, while the feature is on. Under the lock.
+   */
+  leadGained(leader: Target, record: GroupRecord): void {
+    if (!record.finished.enabled) return;
+    this.host.deliverLater(leader, countMessage(record));
   }
 
   /** The connection closed: its press budget goes (F4). */
@@ -116,15 +179,26 @@ export class FinishedService {
     this.connectionLimiter.forget(connectionId);
   }
 
-  /** The group ended: its budget goes. */
+  /** The group ended: its budget and its count timer go (C10). */
   forgetGroup(namespace: string, groupId: string): void {
-    this.groupLimiter.forget(groupKey(namespace, groupId));
+    const key = groupKey(namespace, groupId);
+    this.groupLimiter.forget(key);
+    this.counts.get(key)?.cancel?.();
+    this.counts.delete(key);
   }
 
-  /** Server shutdown. */
+  /** Server shutdown: every budget and timer goes. */
   close(): void {
+    this.closed = true;
     this.connectionLimiter.clear();
     this.groupLimiter.clear();
+    for (const state of this.counts.values()) state.cancel?.();
+    this.counts.clear();
+  }
+
+  /** Number of groups with coalescer state. For tests only. */
+  get countStates(): number {
+    return this.counts.size;
   }
 
   /** Number of tracked limiter keys. For tests only. */

@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { InMemoryGroupStore } from '../src/groups/in-memory-group-store.js';
 import {
+  FINISHED_COUNT_INTERVAL_MS,
   FINISHED_GROUP_WINDOW_MS,
   FINISHED_SET_WINDOW_MS,
   FINISHED_SETS_PER_CONNECTION_PER_WINDOW,
@@ -15,16 +16,19 @@ import type { TestClient } from './helpers/test-client.js';
 import { type TestServer, startTestServer } from './helpers/test-server.js';
 
 let ts: TestServer | undefined;
+/** The clock of the server started by `start()`. */
+let clock: ManualScheduler | undefined;
 
 afterEach(async () => {
   await ts?.close();
   ts = undefined;
 });
 
-async function start(members: number) {
+async function start(members: number, logLevel?: 'trace') {
   const scheduler = new ManualScheduler();
+  clock = scheduler;
   const store = new InMemoryGroupStore();
-  ts = await startTestServer({ scheduler, store });
+  ts = await startTestServer({ scheduler, store, ...(logLevel ? { logLevel } : {}) });
   const group = await createGroupWithMembers(ts, members);
   return { scheduler, store, ts, group };
 }
@@ -34,8 +38,13 @@ async function press(member: TestClient, finished: boolean, round = 0, reqId = '
   return member.next();
 }
 
-/** The leader's latest count, after the frames already sent have arrived. */
+/**
+ * The leader's latest count, once a held-back count was sent (one interval
+ * later) and the frames already sent have arrived.
+ */
 async function latestCount(leader: TestClient) {
+  await leader.expectNoMessage(30);
+  clock?.advance(FINISHED_COUNT_INTERVAL_MS);
   await leader.expectNoMessage(60);
   return leader.finishedCounts.at(-1);
 }
@@ -409,5 +418,98 @@ describe('recreation keeps the switch (#185, C11)', () => {
     expect(await member.client.next('group.joined')).toMatchObject({
       finished: { enabled: false, round: 0 },
     });
+  });
+});
+
+describe('counts to the leader (#185, C6, C10)', () => {
+  it('a member who disconnects lowers both numbers; a late joiner raises the total', async () => {
+    const { group, ts: server } = await start(2);
+    await press(group.members[0]!, true);
+    await press(group.members[1]!, true);
+    expect(await latestCount(group.leader)).toMatchObject({ finished: 2, total: 2 });
+    await group.members[0]!.close();
+    expect(await latestCount(group.leader)).toMatchObject({ finished: 1, total: 1 });
+    const late = await server.connectReady();
+    late.send({ type: 'group.joinByCode', ...group.join });
+    await late.next('group.joined');
+    expect(await latestCount(group.leader)).toMatchObject({ finished: 1, total: 2 });
+  });
+
+  it('a burst of presses gives one count at once and one trailing count', async () => {
+    const { group } = await start(3);
+    await latestCount(group.leader);
+    // The last count left over an interval ago: the next change goes at once.
+    clock!.advance(FINISHED_COUNT_INTERVAL_MS);
+    const before = group.leader.finishedCounts.length;
+    for (const member of group.members) await press(member, true);
+    await group.leader.expectNoMessage(30);
+    expect(group.leader.finishedCounts.slice(before)).toHaveLength(1);
+    clock!.advance(FINISHED_COUNT_INTERVAL_MS);
+    await group.leader.expectNoMessage(30);
+    const sent = group.leader.finishedCounts.slice(before);
+    expect(sent).toHaveLength(2);
+    expect(sent.at(-1)).toMatchObject({ finished: 3, total: 3 });
+  });
+
+  it('sends no count while off', async () => {
+    const { group, ts: server } = await start(1);
+    await toggle(group.leader, false);
+    await latestCount(group.leader);
+    const before = group.leader.finishedCounts.length;
+    const late = await server.connectReady();
+    late.send({ type: 'group.joinByCode', ...group.join });
+    await late.next('group.joined');
+    await latestCount(group.leader);
+    expect(group.leader.finishedCounts).toHaveLength(before);
+  });
+
+  it('a resuming leader and a new leader get the current count', async () => {
+    const { group, scheduler, ts: server } = await start(2);
+    await press(group.members[1]!, true);
+    await latestCount(group.leader);
+    await group.leader.close();
+    const back = await server.connectReady();
+    back.send({ type: 'group.resume', token: group.leaderToken });
+    await back.next('group.resumed');
+    expect(await back.next('finished.count')).toMatchObject({ finished: 1, total: 2 });
+    await back.close();
+    await group.members[0]!.next('leader.offline');
+    await group.members[0]!.next('leader.online');
+    await group.members[0]!.next('leader.offline');
+    scheduler.advance(30_000);
+    await group.members[0]!.next('leader.granted');
+    // The new leader is no longer counted; the other member's flag stays.
+    expect(await group.members[0]!.next('finished.count')).toMatchObject({
+      finished: 1,
+      total: 1,
+    });
+  });
+
+  it('logs no participant ID, flag, round or count (C9)', async () => {
+    const { group, ts: server } = await start(2, 'trace');
+    await press(group.members[0]!, true);
+    group.leader.send({ type: 'position.update', position: 2 });
+    await group.leader.next('position.ack');
+    await press(group.members[1]!, true, 1);
+    await toggle(group.leader, false);
+    await toggle(group.leader, true);
+    await group.members[0]!.close();
+    await latestCount(group.leader);
+    const text = server.logs.text;
+    for (const id of [...group.memberIds, group.leaderId]) expect(text).not.toContain(id);
+    for (const record of server.logs.records()) {
+      for (const key of ['finished', 'round', 'pids', 'total', 'count']) {
+        expect(Object.keys(record), String(record.event)).not.toContain(key);
+      }
+    }
+    const switches = server.logs.records().filter((r) => String(r.event).startsWith('finished_'));
+    expect(switches.map((r) => r.event)).toEqual(['finished_disabled', 'finished_enabled']);
+    for (const record of switches) {
+      expect(
+        Object.keys(record)
+          .filter((k) => !['level', 'time', 'msg', 'pid', 'hostname'].includes(k))
+          .sort(),
+      ).toEqual(['event', 'groupRef', 'namespace']);
+    }
   });
 });
