@@ -25,6 +25,7 @@ import {
   type KeepAliveAckMessage,
   type LeaderActivityMessage,
   type LeaderTakeBackMessage,
+  type FinishedSetMessage,
   CloseCode,
   MAX_BLOCK_LIST_SIZE,
   type ViceClearMessage,
@@ -124,6 +125,7 @@ import { canSupersede, classifyToken } from './resume.js';
 import { logHintFailure, openHints } from './open-hints.js';
 import { nextTerm } from '../lifecycle/succession.js';
 import { type RefreshPolicy, TokenRefresher } from './token-refresher.js';
+import { FinishedService } from './finished.js';
 import { type GroupActions, type Membership, type Session, membershipKey } from './session.js';
 
 export interface GroupServiceDeps {
@@ -285,6 +287,8 @@ export class GroupService implements GroupActions {
   private readonly createWarnedAt = new Map<string, number>();
   /** When this process started (#13 6.9 layer 2). */
   private readonly processStartedAt: number;
+  /** The finished button (#185). */
+  private readonly finished: FinishedService;
 
   constructor(private readonly deps: GroupServiceDeps) {
     this.lock = new GroupLock(
@@ -371,6 +375,15 @@ export class GroupService implements GroupActions {
       deps.logger,
     );
     this.processStartedAt = deps.processStartedAt ?? deps.scheduler.now();
+    this.finished = new FinishedService({
+      owned: (session) => this.owned(session),
+      runLocked: (namespace, groupId, task) => this.lock.run(namespace, groupId, task),
+      get: (namespace, groupId) => this.deps.store.get(namespace, groupId),
+      patch: async (record, patch) =>
+        (await this.deps.store.patch(record.appNamespace, record.id, patch)) ?? record,
+      toLeader: (record, message) => this.toLeader(record, message),
+      now: () => this.now(),
+    });
     this.lifecycle = new LifecycleService({
       store: deps.store,
       timers: this.timers,
@@ -715,6 +728,7 @@ export class GroupService implements GroupActions {
         const key = groupKey(effect.ns, effect.gid);
         this.deps.rateLimiter.forget(key);
         this.controls.forgetGroup(effect.ns, effect.gid);
+        this.finished.forgetGroup(effect.ns, effect.gid);
         this.refresher.clear(key);
         return;
       }
@@ -867,6 +881,7 @@ export class GroupService implements GroupActions {
     this.createLimiter.clear();
     this.createWarnedAt.clear();
     this.controls.close();
+    this.finished.close();
     this.appBudgetWarnedAt.clear();
     this.joins.close();
   }
@@ -1345,6 +1360,11 @@ export class GroupService implements GroupActions {
       }
       return reply;
     });
+  }
+
+  /** finished.set (#185): a member sets or clears its own flag. */
+  setFinished(session: Session, message: FinishedSetMessage): Promise<ServerMessage> {
+    return this.finished.set(session, message);
   }
 
   /** leader.takeBack (#13 AC24). */
@@ -2657,6 +2677,7 @@ export class GroupService implements GroupActions {
     this.checkLimiter.forget(session.connectionId);
     this.recreateLimiter.forget(session.connectionId);
     this.createLimiter.forget(session.connectionId);
+    this.finished.forgetConnection(session.connectionId);
     await this.joins.onDisconnect(session);
     // A parked session just stops waiting.
     this.parking.unpark(session);
@@ -2785,6 +2806,7 @@ export class GroupService implements GroupActions {
     const key = groupKey(namespace, groupId);
     this.deps.rateLimiter.forget(key);
     this.controls.forgetGroup(namespace, groupId);
+    this.finished.forgetGroup(namespace, groupId);
     this.timers.clearGroup(namespace, groupId);
     this.refresher.clear(key);
     await this.joins.onGroupGone(namespace, groupId, record);
