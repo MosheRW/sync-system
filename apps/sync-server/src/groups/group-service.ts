@@ -83,8 +83,10 @@ import {
   type GroupRecord,
   type GroupStore,
   connectedCount,
+  finishedCount,
   initialFinished,
   pauseDeadline,
+  withoutFinished,
 } from './group-store.js';
 import type { EndedGroupsStore } from './ended-groups.js';
 import type { CodeIndexStore } from '../joins/code-index.js';
@@ -1583,6 +1585,8 @@ export class GroupService implements GroupActions {
       leaderOnline: record.leaderOnline && record.pause === undefined,
       locked: record.locked,
       ...(record.pause === undefined ? {} : { leaderPause: pauseOnWire(record.pause, this.now()) }),
+      // #185: the switch and the round only (security C6).
+      finished: { enabled: record.finished.enabled, round: record.finished.round },
     };
     return record.position.has
       ? { ...base, hasPosition: true, position: record.position.payload }
@@ -1621,11 +1625,25 @@ export class GroupService implements GroupActions {
       const stored = await this.deps.store.setPosition(namespace, groupId, message.position, at);
       if (!stored) return errorMessage(ErrorCode.NOT_IN_GROUP);
 
+      // #185 (ADR 0039 B3): any update not marked as the same page clears
+      // every finished flag and starts a new round, in this same task.
+      let finishedRound = record.finished.round;
+      if (message.keepFinished !== true) {
+        const before = finishedCount(record).finished;
+        const reset = await this.deps.store.patch(namespace, groupId, {
+          finished: { enabled: record.finished.enabled, round: finishedRound + 1, pids: [] },
+        });
+        if (reset === undefined) return errorMessage(ErrorCode.NOT_IN_GROUP);
+        finishedRound = reset.finished.round;
+        if (before > 0) this.finished.countChanged(reset);
+      }
+
       // Members only: the leader gets position.ack, not the broadcast (AC13).
       this.toMembers(record, {
         type: 'position.updated',
         groupId,
         position: message.position,
+        finishedRound,
       });
       this.deps.logger.debug(
         { event: 'position_updated', namespace, groupRef: groupRef(groupId) },
@@ -2419,7 +2437,13 @@ export class GroupService implements GroupActions {
     const state = findEntry(record.roster, pid)
       ? { ...rosterStateOf(record), roster: setConnected(record.roster, pid, true, now) }
       : admitToRoster(rosterStateOf(record), pid, name, now, marked);
-    const updated = await this.putRoster(record, state);
+    const roster = await this.putRoster(record, state);
+    // #185 (security C7): a member that (re)attaches starts unpressed.
+    const finished = withoutFinished(roster, [pid]);
+    const updated =
+      finished === roster.finished
+        ? roster
+        : ((await this.deps.store.patch(roster.appNamespace, roster.id, { finished })) ?? roster);
     if (pid !== updated.leaderId) this.rosterUpdated(updated, pid);
     return updated;
   }

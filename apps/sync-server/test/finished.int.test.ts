@@ -189,3 +189,107 @@ describe('press limits (#185, C3, Gate 2 F1)', () => {
     expect(await group.leader.next('position.ack', 5000)).toMatchObject({ reqId: 'p' });
   });
 });
+
+describe('reset on page moves (#185, ADR 0039 B3)', () => {
+  it('a position.update clears every flag, raises the round and shows 0/T', async () => {
+    const { group, store } = await start(2);
+    const [a, b] = group.members;
+    await press(a!, true);
+    await press(b!, true);
+    expect(await latestCount(group.leader)).toMatchObject({ finished: 2, total: 2 });
+    group.leader.send({ type: 'position.update', position: { page: 2 } });
+    await group.leader.next('position.ack');
+    for (const member of [a!, b!]) {
+      expect(await member.next('position.updated')).toMatchObject({ finishedRound: 1 });
+    }
+    expect(await latestCount(group.leader)).toMatchObject({ finished: 0, total: 2 });
+    expect((await store.get('app-a', group.groupId))!.finished).toEqual({
+      enabled: true,
+      round: 1,
+      pids: [],
+    });
+    // The old round no longer counts; the new one does.
+    expect(await press(a!, true, 0)).toMatchObject({ finished: false, round: 1 });
+    expect(await press(a!, true, 1)).toMatchObject({ finished: true, round: 1 });
+  });
+
+  it('keepFinished: true keeps the flags and the round', async () => {
+    const { group, store } = await start(1);
+    await press(group.members[0]!, true);
+    group.leader.send({ type: 'position.update', position: { page: 1, n: 2 }, keepFinished: true });
+    await group.leader.next('position.ack');
+    expect(await group.members[0]!.next('position.updated')).toMatchObject({ finishedRound: 0 });
+    expect((await store.get('app-a', group.groupId))!.finished.pids).toEqual([group.memberIds[0]]);
+  });
+
+  it('returning to a page starts from 0 (a new round)', async () => {
+    const { group, store } = await start(1);
+    for (const page of [2, 1]) {
+      await press(group.members[0]!, true, page === 2 ? 0 : 1);
+      group.leader.send({ type: 'position.update', position: { page } });
+      await group.leader.next('position.ack');
+      await group.members[0]!.next('position.updated');
+    }
+    expect((await store.get('app-a', group.groupId))!.finished).toMatchObject({
+      round: 2,
+      pids: [],
+    });
+  });
+
+  it('a press racing a page move is never carried over', async () => {
+    const { group, store } = await start(1);
+    const member = group.members[0]!;
+    group.leader.send({ type: 'position.update', position: { page: 2 } });
+    member.send({ type: 'finished.set', reqId: 'late', finished: true, round: 0 });
+    await group.leader.next('position.ack');
+    expect(await member.next('position.updated')).toMatchObject({ finishedRound: 1 });
+    expect(await member.next('finished.ack')).toMatchObject({ finished: false, round: 1 });
+    expect((await store.get('app-a', group.groupId))!.finished.pids).toEqual([]);
+  });
+});
+
+describe('disconnect and reconnect (#185)', () => {
+  it('a member who disconnects loses the flag; on resume it is unpressed', async () => {
+    const { group, store, ts: server } = await start(2);
+    await press(group.members[0]!, true);
+    await group.members[0]!.close();
+    await waitFor(
+      async () => (await store.get('app-a', group.groupId))!.participantIds.length === 2,
+    );
+    expect((await store.get('app-a', group.groupId))!.finished.pids).toEqual([]);
+    const resumed = await server.connectReady();
+    resumed.send({ type: 'group.resume', token: group.memberTokens[0] });
+    expect(await resumed.next('group.joined')).toMatchObject({
+      finished: { enabled: true, round: 0 },
+    });
+    expect(await press(resumed, true)).toMatchObject({ finished: true });
+  });
+
+  it('a member that resumes on a new socket while attached starts unpressed', async () => {
+    const { group, store, ts: server } = await start(1);
+    await press(group.members[0]!, true);
+    const again = await server.connectReady();
+    again.send({ type: 'group.resume', token: group.memberTokens[0] });
+    await again.next('group.joined');
+    expect((await store.get('app-a', group.groupId))!.finished.pids).toEqual([]);
+  });
+
+  it('a late joiner starts unpressed and gets the current round', async () => {
+    const { group, ts: server } = await start(1);
+    group.leader.send({ type: 'position.update', position: { page: 3 } });
+    await group.leader.next('position.ack');
+    const late = await server.connectReady();
+    late.send({ type: 'group.joinByCode', ...group.join });
+    expect(await late.next('group.joined')).toMatchObject({
+      finished: { enabled: true, round: 1 },
+    });
+  });
+});
+
+async function waitFor(check: () => Promise<boolean>): Promise<void> {
+  for (let i = 0; i < 100; i++) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error('condition not met');
+}

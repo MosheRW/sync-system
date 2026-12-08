@@ -46,6 +46,7 @@ describe('member token rejoin (#5 AC17)', () => {
       metadata: { m: 1 },
       token: expect.any(String) as string,
       leaderOnline: true,
+      finished: { enabled: true, round: 0 },
       hasPosition: true,
       position: { p: 1 },
     });

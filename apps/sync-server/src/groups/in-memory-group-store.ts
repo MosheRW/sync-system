@@ -129,6 +129,9 @@ export class InMemoryGroupStore implements GroupStore {
     if (!record) return Promise.resolve(undefined);
     // `copy` of the patch, so the caller keeps no reference into the store.
     Object.assign(record, copy({ ...record, ...patch }));
+    // #185 (security C7): a leadership or membership change never leaves a
+    // flag on the leader or on a pid that is not an attached member.
+    record.finished = withoutFinished(record, []);
     return Promise.resolve(copy(record));
   }
 

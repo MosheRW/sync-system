@@ -102,3 +102,18 @@ describe('Redis encoding of the finished flags (#185, C8)', () => {
     expect(decodeGroup('app-a', ID, doc, pos(['']))).toBe('invalid');
   });
 });
+
+describe('the memory store keeps the finished invariants (#185, C7)', () => {
+  it('a leadership change drops the new leader flag', async () => {
+    const { InMemoryGroupStore } = await import('../src/groups/in-memory-group-store.js');
+    const store = new InMemoryGroupStore();
+    await store.create(
+      record({
+        participantIds: ['leader', 'a', 'b'],
+        finished: { enabled: true, round: 1, pids: ['a', 'b'] },
+      }),
+    );
+    const updated = await store.patch('app-a', ID, { leaderId: 'a' });
+    expect(updated!.finished.pids).toEqual(['b']);
+  });
+});
