@@ -26,6 +26,8 @@ import {
   type LeaderActivityMessage,
   type LeaderTakeBackMessage,
   type FinishedSetMessage,
+  type FinishedEnableMessage,
+  type FinishedDisableMessage,
   CloseCode,
   MAX_BLOCK_LIST_SIZE,
   type ViceClearMessage,
@@ -372,6 +374,7 @@ export class GroupService implements GroupActions {
           return swapped.granted;
         },
         toMembers: (record, message) => this.toMembers(record, message),
+        finishedCountChanged: (record) => this.finished.countChanged(record),
         now: () => this.now(),
       },
       deps.logger,
@@ -1364,6 +1367,14 @@ export class GroupService implements GroupActions {
     });
   }
 
+  /** finished.enable / finished.disable (#185): the leader's switch. */
+  setFinishedEnabled(
+    session: Session,
+    message: FinishedEnableMessage | FinishedDisableMessage,
+  ): Promise<ServerMessage> {
+    return this.controls.setFinishedEnabled(session, message);
+  }
+
   /** finished.set (#185): a member sets or clears its own flag. */
   setFinished(session: Session, message: FinishedSetMessage): Promise<ServerMessage> {
     return this.finished.set(session, message);
@@ -1447,6 +1458,8 @@ export class GroupService implements GroupActions {
       blockList: [...record.blockList],
       locked: record.locked,
       handoff: record.handoff,
+      // #185: kept by the leader's client for a recreation.
+      finishedEnabled: record.finished.enabled,
     };
     if (record.viceId !== undefined) state.viceId = record.viceId;
     return state;
@@ -2100,7 +2113,9 @@ export class GroupService implements GroupActions {
       roster: roster.roster,
       nextAdmissionSeq: roster.nextAdmissionSeq,
       nextGuestNumber: roster.nextGuestNumber,
-      finished: initialFinished(),
+      // The finished switch from the leader's recovery state (#185, security
+      // C11): honoured only here, when a leader recreates a missing group.
+      finished: initialFinished(message.finishedEnabled ?? true),
     };
     if ((await this.deps.store.createIfAbsent(record)) === 'exists') {
       await this.joins.releaseCodes(namespace, claims.gid, initial.codes);

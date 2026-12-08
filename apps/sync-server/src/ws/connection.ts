@@ -472,9 +472,7 @@ export class Connection implements HeartbeatTarget {
         break;
       case 'finished.enable':
       case 'finished.disable':
-        // #185: handled from a later change on; until then the same answer
-        // as before the types existed.
-        response = errorMessage(ErrorCode.INVALID_MESSAGE);
+        response = await groups.setFinishedEnabled(session, message);
         break;
     }
     this.reply(withReqId(response, message.reqId));

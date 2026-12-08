@@ -1,5 +1,6 @@
 // #185: the finished button end to end on one server (ADR 0039, security
 // C2-C6, Gate 2 F1).
+import { randomBytes } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { InMemoryGroupStore } from '../src/groups/in-memory-group-store.js';
 import {
@@ -8,7 +9,7 @@ import {
   FINISHED_SETS_PER_CONNECTION_PER_WINDOW,
   FINISHED_SETS_PER_GROUP_PER_WINDOW,
 } from '../src/limits/constants.js';
-import { createGroupWithMembers } from './helpers/groups.js';
+import { createGroupWithMembers, resumeWith } from './helpers/groups.js';
 import { ManualScheduler } from './helpers/manual-scheduler.js';
 import type { TestClient } from './helpers/test-client.js';
 import { type TestServer, startTestServer } from './helpers/test-server.js';
@@ -293,3 +294,120 @@ async function waitFor(check: () => Promise<boolean>): Promise<void> {
   }
   throw new Error('condition not met');
 }
+
+async function toggle(leader: TestClient, on: boolean, reqId = 's') {
+  leader.send({ type: on ? 'finished.enable' : 'finished.disable', reqId });
+  return leader.next();
+}
+
+describe('the leader switch (#185, C5)', () => {
+  it('is on by default and in the leader state', async () => {
+    const { group, store } = await start(0);
+    expect((await store.get('app-a', group.groupId))!.finished.enabled).toBe(true);
+    group.leader.send({ type: 'finished.disable' });
+    await group.leader.next('finished.changed');
+    const created = group.leader.received.find((f) => f.type === 'group.created');
+    expect(created?.type === 'group.created' && created.state.finishedEnabled).toBe(true);
+  });
+
+  it('off clears the flags, tells members, ignores presses; on starts from 0', async () => {
+    const { group, store } = await start(2);
+    const [a, b] = group.members;
+    await press(a!, true);
+    await latestCount(group.leader);
+    expect(await toggle(group.leader, false)).toEqual({
+      type: 'finished.changed',
+      reqId: 's',
+      groupId: group.groupId,
+      enabled: false,
+      round: 1,
+    });
+    for (const member of [a!, b!]) {
+      expect(await member.next('finished.changed')).toEqual({
+        type: 'finished.changed',
+        groupId: group.groupId,
+        enabled: false,
+        round: 1,
+      });
+    }
+    expect((await store.get('app-a', group.groupId))!.finished).toEqual({
+      enabled: false,
+      round: 1,
+      pids: [],
+    });
+    const counts = group.leader.finishedCounts.length;
+    expect(await press(a!, true, 1)).toMatchObject({ type: 'finished.ack', finished: false });
+    await group.leader.expectNoMessage(60);
+    expect(group.leader.finishedCounts).toHaveLength(counts);
+    // A no-op still replies.
+    expect(await toggle(group.leader, false)).toMatchObject({ enabled: false, round: 1 });
+    expect(await toggle(group.leader, true)).toMatchObject({ enabled: true, round: 2 });
+    expect(await a!.next('finished.changed')).toMatchObject({ enabled: true, round: 2 });
+    expect(await latestCount(group.leader)).toMatchObject({ finished: 0, total: 2 });
+  });
+
+  it('a member gets NOT_LEADER; the switch is limited per group', async () => {
+    const { group } = await start(1);
+    expect(await toggle(group.members[0]!, false)).toMatchObject({
+      code: 'NOT_LEADER',
+      message: 'Only the leader can turn off the finished button',
+    });
+    const replies = [];
+    for (let i = 0; i < 11; i++) replies.push(await toggle(group.leader, i % 2 === 1));
+    expect(replies.slice(0, 10).every((r) => r.type === 'finished.changed')).toBe(true);
+    expect(replies[10]).toMatchObject({ code: 'RATE_LIMITED' });
+    expect(replies[10]!.type === 'error' && Object.keys(replies[10].details ?? {})).toEqual([
+      'retryAfterMs',
+    ]);
+  });
+
+  it('survives a handoff and a leader resume', async () => {
+    const { group, scheduler, ts: server } = await start(1);
+    await toggle(group.leader, false);
+    await group.members[0]!.next('finished.changed');
+    await group.leader.close();
+    await group.members[0]!.next('leader.offline');
+    scheduler.advance(30_000);
+    const granted = await group.members[0]!.next('leader.granted');
+    expect(granted.state.finishedEnabled).toBe(false);
+    const back = await server.connectReady();
+    back.send({ type: 'group.resume', token: granted.token });
+    const resumed = await back.next('group.resumed');
+    expect(resumed.state.finishedEnabled).toBe(false);
+  });
+});
+
+describe('recreation keeps the switch (#185, C11)', () => {
+  it('honours finishedEnabled only when a leader recreates a missing group', async () => {
+    const secrets = { current: randomBytes(32), source: 'env' as const };
+    const store = new InMemoryGroupStore();
+    ts = await startTestServer({ tokenSecrets: secrets, store });
+    const group = await createGroupWithMembers(ts, 1);
+    // A live group: the field never overrides the live state.
+    const live = await resumeWith(ts, group.leaderToken, { finishedEnabled: false });
+    expect(live.reply).toMatchObject({ type: 'group.resumed', state: { finishedEnabled: true } });
+    await ts.close();
+    const fresh = new InMemoryGroupStore();
+    ts = await startTestServer({ tokenSecrets: secrets, store: fresh });
+    // A member's field is ignored: it only waits.
+    const member = await resumeWith(ts, group.memberTokens[0], { finishedEnabled: true });
+    expect(member.reply).toMatchObject({ type: 'group.waiting' });
+    const { reply } = await resumeWith(ts, group.leaderToken, {
+      metadata: {},
+      finishedEnabled: false,
+    });
+    expect(reply).toMatchObject({
+      type: 'group.resumed',
+      recreated: true,
+      state: { finishedEnabled: false },
+    });
+    expect((await fresh.get('app-a', group.groupId))!.finished).toEqual({
+      enabled: false,
+      round: 0,
+      pids: [],
+    });
+    expect(await member.client.next('group.joined')).toMatchObject({
+      finished: { enabled: false, round: 0 },
+    });
+  });
+});
