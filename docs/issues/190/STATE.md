@@ -2,7 +2,7 @@
 - Path: full
 - Phase: architecture
 - Branch: feat/190-reader-section-repeat
-- PR: none
+- PR: #193 (draft, base `feat/184-reader-linked-notes`)
 - Plan approved by user: no
 - Security-sensitive: yes (new nested `section` structure in untrusted v3 content; position decoder length now covers sections; see architecture.md 11)
 - Review rounds: 0
