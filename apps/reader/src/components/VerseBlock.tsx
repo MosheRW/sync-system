@@ -1,10 +1,16 @@
 import type { ReactNode } from 'react';
 import type { ContentDocument, Direction, Page } from '../content/schema.js';
 import type { DisplayOptions, VerseBlockV2 } from '../content/schema-v2.js';
-import { blockLayout, effectiveJustify, effectiveOption } from '../direction/effective.js';
+import {
+  blockLayout,
+  effectiveJustify,
+  effectiveLang,
+  effectiveOption,
+} from '../direction/effective.js';
 import { useI18n } from '../i18n/index.js';
 import type { RepeatView } from '../repeat/view.js';
 import readingStyles from './ReadingScreen.module.css';
+import { InlineText, useFirstWordSplit, useRichText } from './InlineText.js';
 import { RepeatCounter, verseName } from './RepeatCounter.js';
 import styles from './Verses.module.css';
 
@@ -30,13 +36,51 @@ export function splitFirstWord(text: string): [string, string] {
   return at === -1 ? [text, ''] : [text.slice(0, at), text.slice(at)];
 }
 
-function Text({ text, firstWord }: { text: string; firstWord: boolean }) {
+/**
+ * A verse text or half. In a v3 book (`rich`) it is parsed for inline
+ * emphasis (#186, ADR 0037) and the first word is cut on the tree; v1/v2
+ * keep the plain-text path byte for byte (E10).
+ */
+function Text({
+  text,
+  firstWord,
+  rich,
+  lang,
+}: {
+  text: string;
+  firstWord: boolean;
+  rich: boolean;
+  lang: string | undefined;
+}) {
+  if (rich) return <RichText text={text} firstWord={firstWord} lang={lang} />;
   if (!firstWord) return <>{text}</>;
   const [first, rest] = splitFirstWord(text);
   return (
     <>
       <span className={styles.firstWord}>{first}</span>
       {rest}
+    </>
+  );
+}
+
+function RichText({
+  text,
+  firstWord,
+  lang,
+}: {
+  text: string;
+  firstWord: boolean;
+  lang: string | undefined;
+}) {
+  const nodes = useRichText(text);
+  const split = useFirstWordSplit(nodes, lang);
+  if (!firstWord) return <InlineText nodes={nodes} lang={lang} />;
+  return (
+    <>
+      <span className={styles.firstWord}>
+        <InlineText nodes={split.first} lang={lang} cursiveOf={split.cursiveOf} />
+      </span>
+      <InlineText nodes={split.rest} lang={lang} cursiveOf={split.cursiveOf} />
     </>
   );
 }
@@ -52,6 +96,8 @@ export interface VerseBlockProps {
   pageIndex?: number | undefined;
   /** The repeat counters; absent: no counter (#124). */
   repeat?: RepeatView | undefined;
+  /** A v3 book: verse text and halves carry inline emphasis (#186). */
+  rich?: boolean | undefined;
 }
 
 /**
@@ -69,6 +115,7 @@ export function VerseBlock({
   index,
   pageIndex,
   repeat,
+  rich = false,
 }: VerseBlockProps) {
   // A verse only exists in a v2 or v3 document; a v1 one has no display options.
   const doc = document as DisplayOptions;
@@ -81,6 +128,8 @@ export function VerseBlock({
   // Only without a label (AC7).
   const firstWord = !hasLabel && effectiveOption(doc, page, block, 'firstWordEmphasis');
   const spreadParts = spread && block.parts !== undefined;
+  // The language an `em` with no letter falls back to (#186 design 4.2).
+  const textLang = effectiveLang(document, page, block);
 
   // Class names come from constants only, never from file text (security C4).
   const className = [
@@ -112,6 +161,8 @@ export function VerseBlock({
         quoted={quoted}
         firstWord={firstWord}
         justify={justify}
+        rich={rich}
+        lang={textLang}
       />
     </p>
   ) : (
@@ -122,13 +173,30 @@ export function VerseBlock({
         {block.parts !== undefined ? (
           <>
             <bdi dir={dir}>
-              <Text text={normalise(block.parts[0])} firstWord={firstWord} />
+              <Text
+                text={normalise(block.parts[0])}
+                firstWord={firstWord}
+                rich={rich}
+                lang={textLang}
+              />
             </bdi>
             <span className={styles.separator}>{VERSE_SEPARATOR}</span>
-            <bdi dir={dir}>{normalise(block.parts[1])}</bdi>
+            <bdi dir={dir}>
+              <Text
+                text={normalise(block.parts[1])}
+                firstWord={false}
+                rich={rich}
+                lang={textLang}
+              />
+            </bdi>
           </>
         ) : (
-          <Text text={normalise(block.text ?? '')} firstWord={firstWord} />
+          <Text
+            text={normalise(block.text ?? '')}
+            firstWord={firstWord}
+            rich={rich}
+            lang={textLang}
+          />
         )}
       </span>
     </p>
@@ -170,6 +238,8 @@ function SpreadParts({
   quoted,
   firstWord,
   justify,
+  rich,
+  lang,
 }: {
   parts: readonly [string, string];
   dir: Direction;
@@ -177,6 +247,8 @@ function SpreadParts({
   quoted: boolean;
   firstWord: boolean;
   justify: boolean;
+  rich: boolean;
+  lang: string | undefined;
 }) {
   const half = justify ? readingStyles.spreadJustify : undefined;
   const target = justify ? { 'data-justify-target': '' } : {};
@@ -185,13 +257,13 @@ function SpreadParts({
       <span className={half} {...target}>
         {label}
         <bdi dir={dir} className={quoted ? styles.quoteOpen : undefined}>
-          <Text text={normalise(parts[0])} firstWord={firstWord} />
+          <Text text={normalise(parts[0])} firstWord={firstWord} rich={rich} lang={lang} />
         </bdi>
         <span className={styles.separator}>{VERSE_SEPARATOR}</span>
       </span>
       <span className={half} {...target}>
         <bdi dir={dir} className={quoted ? styles.quoteClose : undefined}>
-          {normalise(parts[1])}
+          <Text text={normalise(parts[1])} firstWord={false} rich={rich} lang={lang} />
         </bdi>
       </span>
     </span>

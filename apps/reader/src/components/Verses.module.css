@@ -23,6 +23,15 @@
   font-weight: var(--weight-strong);
 }
 
+/* The first word wins over emphasis inside it (#186 design 4.4): the
+   element stays (semantics), the colour and spacing are the first word's;
+   the weight is already 700. */
+.firstWord em,
+.firstWord strong {
+  color: inherit;
+  letter-spacing: normal;
+}
+
 .separator {
   color: var(--color-text-muted);
 }

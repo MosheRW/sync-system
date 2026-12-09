@@ -127,3 +127,30 @@ describe('theme tokens (ADR 0036 G1)', () => {
     expect(blockAfter(tokens, ":root[data-theme='light'] {").trim()).toBe('color-scheme: light;');
   });
 });
+
+describe('inline emphasis styles (#186 design 4.1-4.4, ADR 0037 F1)', () => {
+  const inlineCss = readFileSync(join(src, 'components', 'Inline.module.css'), 'utf8');
+  const rule = (css: string, selector: string) =>
+    blockAfter(css, selector).replace(/\s+/g, ' ').trim();
+
+  it('defines the tracking token once', () => {
+    expect(rootTokens().get('--emphasis-tracking')).toBe('0.05em');
+    expect(tokens.match(/--emphasis-tracking:/g)).toHaveLength(1);
+  });
+
+  it('makes bold a real 700 and italic upright, muted and tracked, never synthesising a slant', () => {
+    expect(rule(inlineCss, '.strong {')).toBe(
+      'font-weight: var(--weight-strong); font-synthesis: weight;',
+    );
+    expect(rule(inlineCss, '.em {')).toBe(
+      'font-style: normal; color: var(--color-text-muted); letter-spacing: var(--emphasis-tracking); font-synthesis: weight;',
+    );
+    expect(rule(inlineCss, '.emCursive {')).toBe('letter-spacing: normal;');
+    expect(inlineCss).not.toMatch(/italic|oblique|@media|data-fonts/);
+  });
+
+  it('lets the first word win over emphasis inside it', () => {
+    expect(versesCss).toContain('.firstWord em,\n.firstWord strong {');
+    expect(rule(versesCss, '.firstWord em,')).toBe('color: inherit; letter-spacing: normal;');
+  });
+});

@@ -1,8 +1,15 @@
 import type { ReactNode } from 'react';
 import type { Block, ContentDocument, Page } from '../content/schema.js';
 import type { RepeatView } from '../repeat/view.js';
-import { blockDir, blockLayout, effectiveJustify, pageLayout } from '../direction/effective.js';
+import {
+  blockDir,
+  blockLayout,
+  effectiveJustify,
+  effectiveLang,
+  pageLayout,
+} from '../direction/effective.js';
 import type { DisplayOptions } from '../content/schema-v2.js';
+import { InlineText, useRichText } from './InlineText.js';
 import { InstructionBlock } from './InstructionBlock.js';
 import styles from './ReadingScreen.module.css';
 import { VerseBlock } from './VerseBlock.js';
@@ -33,6 +40,9 @@ export interface ContentBlockProps {
 export function ContentBlock({ doc, page, block, index, pageIndex, repeat }: ContentBlockProps) {
   const dir = blockDir(doc, page, block);
   const lang = block.lang ?? page.lang;
+  // Schema v3 rich text (#186, ADR 0037): read once here. v1/v2 strings are
+  // never parsed (E10).
+  const rich = doc.schemaVersion >= 3;
   if (block.type === 'verse') {
     return (
       <VerseBlock
@@ -44,6 +54,7 @@ export function ContentBlock({ doc, page, block, index, pageIndex, repeat }: Con
         index={index}
         pageIndex={pageIndex}
         repeat={repeat}
+        rich={rich}
       />
     );
   }
@@ -82,9 +93,14 @@ export function ContentBlock({ doc, page, block, index, pageIndex, repeat }: Con
       data-block-index={index}
       {...(justify ? { 'data-justify-target': '' } : {})}
     >
-      {text}
+      {rich ? <RichParagraph text={text} lang={effectiveLang(doc, page, block)} /> : text}
     </p>
   );
+}
+
+/** A v3 paragraph's text with inline emphasis, parsed once per string (E6). */
+function RichParagraph({ text, lang }: { text: string; lang: string | undefined }) {
+  return <InlineText nodes={useRichText(text)} lang={lang} />;
 }
 
 const NONE: ReadonlySet<string> = new Set();

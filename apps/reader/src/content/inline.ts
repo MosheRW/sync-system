@@ -320,11 +320,14 @@ export function plainTextOf(nodes: readonly InlineNode[]): string {
  * Splits a tree at an offset in its plain text, keeping its structure on
  * both sides: `strong(ab cd)` at 2 -> `[strong(ab)]`, `[strong( cd)]`. A
  * note exactly at the offset stays on the left (with the word before it),
- * except at offset 0. Empty elements are left out.
+ * except at offset 0. Empty elements are left out. `onPart` is told which
+ * element each new part of a split element came from (the renderer keeps
+ * the whole element's script class on both parts).
  */
 export function splitAtPlainOffset(
   nodes: readonly InlineNode[],
   at: number,
+  onPart?: (part: InlineNode, from: InlineNode) => void,
 ): [InlineNode[], InlineNode[]] {
   const left: InlineNode[] = [];
   const right: InlineNode[] = [];
@@ -351,9 +354,16 @@ export function splitAtPlainOffset(
     if (goesLeft) left.push(node);
     else if (pos >= at) right.push(node);
     else {
-      const [a, b] = splitAtPlainOffset(node.children, at - pos);
-      if (a.length > 0) left.push({ kind: node.kind, children: a });
-      if (b.length > 0) right.push({ kind: node.kind, children: b });
+      const [a, b] = splitAtPlainOffset(node.children, at - pos, onPart);
+      for (const [side, children] of [
+        [left, a],
+        [right, b],
+      ] as const) {
+        if (children.length === 0) continue;
+        const part: InlineNode = { kind: node.kind, children };
+        onPart?.(part, node);
+        side.push(part);
+      }
     }
     pos += size;
   }
@@ -364,12 +374,15 @@ export function splitAtPlainOffset(
  * The first word (#123 design 4.3) on a tree: cut at the first whitespace of
  * the plain text; a one-word text is all first word.
  */
-export function firstWordSplit(nodes: readonly InlineNode[]): [InlineNode[], InlineNode[]] {
+export function firstWordSplit(
+  nodes: readonly InlineNode[],
+  onPart?: (part: InlineNode, from: InlineNode) => void,
+): [InlineNode[], InlineNode[]] {
   const plain = plainTextOf(nodes);
   let at = 0;
   while (at < plain.length && !isWhitespaceCode(plain.charCodeAt(at))) at++;
   if (at >= plain.length) return [[...nodes], []];
-  return splitAtPlainOffset(nodes, at);
+  return splitAtPlainOffset(nodes, at, onPart);
 }
 
 /** The 1-based code-point position of a UTF-16 offset, for messages. */
