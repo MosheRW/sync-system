@@ -17,6 +17,18 @@ reader release ([ADR 0023](../../docs/decisions/0023-reader-version-tag-and-imag
   title and the page's first heading. Books without `layout` look exactly as
   before. The supported schema range is now 1 to 3; version 3 stays open
   for #186/#184 until the next reader release.
+- Bold and italic in version 3 books (#186,
+  [ADR 0037](../../docs/decisions/0037-inline-emphasis-in-content-schema-v3.md)):
+  verse text, both verse halves and paragraphs take `**bold**`, `*italic*`
+  and `***both***`, with `\*`, `\\` and `\[` for the literal characters.
+  Bold is weight 700; italic never slants: upright, muted and slightly
+  tracked (colour only in Arabic and other cursive scripts). A version 3
+  book with a broken marker is refused with its page, block and position;
+  headings, instructions, labels and titles stay plain. `[^id]` is reserved
+  for notes (#184). Rendered as React elements only, no CSP change.
+  Version 1 and 2 books are unchanged. The authoring aid writes version 3
+  with a `schema: 3` header line and reports emphasis mistakes with their
+  line and column.
 - Theme control (#183): every reading header has a button that cycles
   system, light and dark. The choice is kept on the device under
   `reader:v1:theme` (only `light` or `dark`; system stores nothing), applies

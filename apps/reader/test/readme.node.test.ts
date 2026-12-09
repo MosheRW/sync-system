@@ -27,6 +27,7 @@ describe('README drift guard (AC22)', () => {
       '## Fetched content (`?src`)',
       '## Content schema (version 1)',
       '## Content schema version 2',
+      '### Inline emphasis',
       '### Content ID',
       '### Schema-version policy',
       '## Fingerprint',
@@ -261,5 +262,72 @@ describe('README documents config errors (#36 AC39, AC40)', () => {
   it('documents exactly the known READER_ variables', () => {
     const names = new Set([...readme.matchAll(/^\| `(READER_[A-Z0-9_]+)` +\|/gm)].map((m) => m[1]));
     expect([...names].sort()).toEqual([...KNOWN_READER_VARIABLES].sort());
+  });
+});
+
+describe('README documents inline emphasis (#186, ADR 0037)', () => {
+  const v3 = readme.slice(
+    readme.indexOf('## Content schema version 3'),
+    readme.indexOf('## Fingerprint'),
+  );
+  const section = v3.slice(v3.indexOf('### Inline emphasis')).replace(/\s+/g, ' ');
+  const vectorV3Inline = readFileSync(
+    join(root, 'test', 'fixtures', 'fingerprint-vector-v3-inline.json'),
+    'utf8',
+  );
+
+  it('has the section inside the version 3 section, with the syntax and escapes', () => {
+    expect(v3).toContain('### Inline emphasis');
+    for (const syntax of ['`**word**`', '`*word*`', '`***word***`', '`\\*`', '`\\\\`', '`\\[`']) {
+      expect(section, syntax).toContain(syntax);
+    }
+    expect(section).toContain('[ADR 0037]');
+  });
+
+  it('says what is refused, how, and what stays plain', () => {
+    expect(section).toContain('**refused**');
+    expect(section).toContain('`invalid-text`');
+    expect(section).toContain(
+      '"**" at character 12 is never closed. Close it with "**", or write \\*\\* for literal asterisks.',
+    );
+    expect(section).toContain('no: plain text, `*` is shown as written');
+    expect(section).toContain('count the raw string');
+    expect(section).toContain('`[^id]`');
+    expect(section).toContain('`--emphasis-tracking`');
+  });
+
+  it('gives an example that is a valid version 3 file with emphasis', () => {
+    const example = /```json\r?\n([\s\S]*?)```/.exec(
+      v3.slice(v3.indexOf('### Inline emphasis')),
+    )?.[1];
+    expect(parseContentText(example ?? '')).toMatchObject({
+      ok: true,
+      document: { schemaVersion: 3 },
+    });
+  });
+
+  it('documents the inline test vector and its fingerprint', () => {
+    expect(readme).toContain(vectorV3Inline.trim());
+    expect(readme).toContain(
+      'Fingerprint: `b74e81cbcbc38709f851df398ca825871e8b3f7e7fa1831c326d6ae4777aac44`',
+    );
+  });
+
+  it('documents the authoring aid schema header, its errors and warnings', () => {
+    const aid = readme.slice(readme.indexOf('## Authoring aid'), readme.indexOf('## Groups'));
+    const flatAid = aid.replace(/\s+/g, ' ');
+    expect(aid).toContain('| `schema: 3`');
+    expect(flatAid).toContain('`\\\\*`');
+    expect(flatAid).toContain('is plain text: "*" is shown as written, not as emphasis.');
+    expect(flatAid).toContain(
+      'asterisks are literal in a schema 2 book; add "schema: 3" to the header for bold and italic',
+    );
+  });
+
+  it('says emphasis needs no Trusted Types policy', () => {
+    const tt = readme.slice(readme.indexOf('### Trusted Types'));
+    expect(tt.slice(0, tt.indexOf('\n## ')).replace(/\s+/g, ' ')).toContain(
+      'Inline emphasis (#186) needs no policy',
+    );
   });
 });
