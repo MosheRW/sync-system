@@ -6,11 +6,12 @@
 - Plan approved by user: no
 - Security-sensitive: yes (parses and renders untrusted content strings; Trusted Types CSP must hold)
 - Review rounds: 0
-- Last updated by: architect
+- Last updated by: security
 - Stack: #183 (bottom) → #186 → #184; merge bottom-up. Stacked on #183.
 ## Model log
 - architect architecture: opus → DONE (plan, ADR 0037 Proposed; Implementer model: opus)
 - pm grooming: sonnet (default) → DONE
+- security plan: opus (rule) → PASS
 ## Gate 1 decisions (user, 2026-12-08)
 - All acceptance criteria approved; spec recommendations accepted.
 - Syntax applies in verse text, prose, `parts` halves and note text (not
