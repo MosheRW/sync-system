@@ -11,7 +11,7 @@
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - security plan: opus (rule) → PASS
-- engineer implement: opus (architect `Implementer model: opus`) → in progress
+- engineer implement: opus (architect `Implementer model: opus`) → DONE
 ## Gate 1 decisions (user, 2026-12-08)
 - All acceptance criteria approved.
 - Per-book opt-in for the hanukca layout; existing books unchanged. Reuse
@@ -49,4 +49,29 @@
 ## Open questions
 - none
 ## Deviations from plan
-- none
+- Chunk 2 also changes the README "Schema-version policy" range line
+  (`1 to 2` -> `1 to 3`) so `readme.node.test.ts` stays green per chunk;
+  the full v3 docs are in chunk 10. Tests that used version 3 as "too new"
+  (`parse`, `app`, `compare`, `content-check`) now use version 4.
+- `hasV2Features(doc)` in `content/schema.ts` replaces the two
+  `schemaVersion === 2` gates (`repeat.ts`, `use-flags.ts`): a `>= 2`
+  type guard, so TypeScript narrows to the v2/v3 document (C3).
+- `InstructionBlockV3` is `InstructionBlockV2` (no `layout?: never`):
+  `never` broke the canonical-JSON typing; the layout helpers read
+  `layout` through a constant-value lookup instead (C4).
+- `effective.ts` also exports `usesSpread(doc)` (does any level use
+  spread), which decides whether the last-line pass runs.
+- `ThemeToggle` announces the new setting through the reading screen's one
+  shared polite live region (as the repeat counter does, #24 design 9)
+  instead of its own `role="status"`: a second polite region broke the
+  existing "one status region" tests and would double the polite regions.
+  Still announced only after a press, never on load.
+- `public/theme-init.js` uses `catch { ... }` (optional catch binding, with
+  a comment) instead of `catch (e) {}`: ESLint's `no-unused-vars` and
+  `no-empty`. Otherwise byte-for-byte the planned logic; 355 bytes.
+- The `tokens.css` header comment was updated in chunk 7 (with the dark
+  selectors it describes) instead of chunk 10.
+- Banner props and `themeSlot` landed in chunks 6 and 8 respectively (the
+  slot with the control that fills it).
+- Extra commit `test(reader): pass the stored theme as an object in the
+  no-flash check` fixes a typecheck error in chunk 9's e2e spec.
