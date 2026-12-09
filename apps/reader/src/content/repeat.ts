@@ -1,5 +1,5 @@
 import { CONTENT_LIMITS, CONTENT_LIMITS_V2 } from './limits.js';
-import type { ContentDocument } from './schema.js';
+import { type ContentDocument, hasV2Features } from './schema.js';
 
 /**
  * The counted verses of a document (#124, ADR 0032): every verse block with
@@ -50,7 +50,7 @@ const EMPTY: RepeatTable = Object.freeze({
  * numeric `Map` built from validated indices: no wire value is ever a key.
  */
 export function buildRepeatTable(doc: ContentDocument): RepeatTable {
-  if (doc.schemaVersion !== 2) return EMPTY;
+  if (!hasV2Features(doc)) return EMPTY;
   const verses: CountedVerse[] = [];
   const ordinals = new Map<number, number>();
   for (let p = 0; p < doc.pages.length; p++) {

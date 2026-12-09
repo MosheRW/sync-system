@@ -8,6 +8,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fontIndexSchema } from '../src/fonts/manifest.js';
 
 const root = join(import.meta.dirname, '..');
+/** The exact pre-paint theme script tag (#183, security L1). */
+const THEME_INIT_TAG = '<script src="/theme-init.js"></script>';
 const outDir = mkdtempSync(join(tmpdir(), 'reader-build-'));
 
 function allFiles(dir: string): string[] {
@@ -42,11 +44,56 @@ describe('production build is CSP-clean (security C7, C10)', () => {
   it('has no inline script, inline style or event-handler attribute', () => {
     const html = readFileSync(join(outDir, 'index.html'), 'utf8');
     for (const tag of html.match(/<script\b[^>]*>/g) ?? []) {
+      // The one classic script is pinned by the next test.
+      if (`${tag}</script>` === THEME_INIT_TAG) continue;
       expect(tag, tag).toMatch(/\bsrc="\/assets\/[^"]+\.js"/);
+      expect(tag, tag).toMatch(/\btype="module"/);
+    }
+    // Every script has a src and an empty body: nothing inline.
+    for (const script of html.match(/<script\b[^>]*>[\s\S]*?<\/script>/g) ?? []) {
+      expect(script, script).toMatch(/^<script\b[^>]*\bsrc="[^"]+"[^>]*><\/script>$/);
     }
     expect(html).not.toMatch(/<style\b/);
     expect(html).not.toMatch(/\sstyle=/);
     expect(html).not.toMatch(/\son[a-z]+=/i);
+  });
+
+  // The one classic script (#183, ADR 0036 F1, security L1, C6, C7): the
+  // exact tag, before every stylesheet, module script and the server's font
+  // placeholder, and the file shipped byte for byte.
+  it('loads /theme-init.js as the one classic script, first in <head>', () => {
+    const html = readFileSync(join(outDir, 'index.html'), 'utf8');
+    const scripts = html.match(/<script\b[^>]*>[\s\S]*?<\/script>/g) ?? [];
+    const classic = scripts.filter((tag) => !/\btype="module"/.test(tag));
+    expect(classic).toEqual([THEME_INIT_TAG]);
+    const at = html.indexOf(THEME_INIT_TAG);
+    expect(at).toBeGreaterThan(html.indexOf('<meta name="referrer"'));
+    expect(at).toBeLessThan(html.indexOf('<!--reader-fonts-->'));
+    expect(html.search(/<link\b[^>]*rel="stylesheet"/)).toBeGreaterThan(at);
+    for (const tag of scripts.filter((tag) => tag !== THEME_INIT_TAG)) {
+      expect(html.indexOf(tag)).toBeGreaterThan(at);
+    }
+  });
+
+  it('ships theme-init.js unchanged, tiny and sink-free (C6)', () => {
+    const built = readFileSync(join(outDir, 'theme-init.js'));
+    expect(built.equals(readFileSync(join(root, 'public', 'theme-init.js')))).toBe(true);
+    expect(built.length).toBeLessThanOrEqual(512);
+    const text = built.toString('utf8');
+    for (const sink of [
+      'innerHTML',
+      'outerHTML',
+      'insertAdjacentHTML',
+      'document.write',
+      'eval',
+      'Function',
+      'import',
+      'createElement',
+      'setTimeout',
+      'fetch',
+    ]) {
+      expect(text, sink).not.toContain(sink);
+    }
   });
 
   it('ships no source maps and no data: URLs in CSS', () => {

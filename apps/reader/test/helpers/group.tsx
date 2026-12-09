@@ -20,6 +20,7 @@ export async function renderGroupApp(
     client?: FakeSyncClient;
     storage?: MemoryStorage;
     flagStorage?: MemoryStorage;
+    themeStorage?: MemoryStorage;
     fetchImpl?: Parameters<typeof renderApp>[0]['fetchImpl'];
     location?: { search?: string; pathname?: string };
     uiLang?: 'en' | 'he';
@@ -35,6 +36,7 @@ export async function renderGroupApp(
     location: options.location ?? PRIDE,
     storage,
     ...(options.flagStorage ? { flagStorage: options.flagStorage } : {}),
+    ...(options.themeStorage ? { themeStorage: options.themeStorage } : {}),
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
     syncClient: client,
     uiLang: options.uiLang ?? 'en',

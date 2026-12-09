@@ -438,3 +438,22 @@ describe('clean terminal output (security C5)', () => {
     expect(hasUnsafe(stderr)).toBe(false);
   });
 });
+
+describe('inline emphasis errors (#186)', () => {
+  it('exits 1 for a broken marker in a schema 3 book and writes nothing', async () => {
+    write('in.txt', 'contentId: a/b\nschema: 3\n\nok\nThe *wind\n');
+    const { code, stderr } = await run(['in.txt']);
+    expect(code).toBe(EXIT_INVALID);
+    expect(stderr).toBe(
+      'in.txt:5: error: "*" at character 5 is never closed. Close it with "*", or write \\* for a literal asterisk.\n',
+    );
+    expect(existsSync(file('in.json'))).toBe(false);
+  });
+
+  it('writes a schema 3 book with emphasis', async () => {
+    write('in.txt', 'contentId: a/b\nschema: 3\n\n**ok** *fine*\n');
+    const { code } = await run(['in.txt']);
+    expect(code).toBe(EXIT_OK);
+    expect(JSON.parse(read('in.json'))).toMatchObject({ schemaVersion: 3 });
+  });
+});

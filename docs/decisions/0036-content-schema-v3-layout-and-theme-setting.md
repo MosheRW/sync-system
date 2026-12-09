@@ -1,6 +1,6 @@
 # 0036. Content schema v3 with a per-book reading layout, and the theme setting
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-08
 - Issue: #183
 
@@ -164,7 +164,12 @@ Token and class names follow the chosen value (`--spread-*`,
 
 ## Decision
 
-Proposed (to be decided at Gate 2): **A1, B1, C1, D1, E1, F1, G1**.
+Accepted at Gate 2 (user, 2026-12-09): **A1, B1, C1, D1, E1, F1, G1**.
+
+- D1 as accepted: v3 stays open across the whole stack, which has grown to
+  #183 -> #186 -> #184 -> #190. No reader release (no `reader-v*` tag, no
+  image) is cut until the top of the stack (#190) merges; v3's shape and
+  limits freeze with the first reader release after that.
 
 Schema v3 (TypeScript notation, `?` = optional). v3 is v2 plus `layout`;
 every v2 field, rule and limit applies unchanged:

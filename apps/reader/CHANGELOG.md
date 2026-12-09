@@ -7,6 +7,33 @@ reader release ([ADR 0023](../../docs/decisions/0023-reader-version-tag-and-imag
 
 ## Unreleased
 
+- Spread reading layout (#183, content schema version 3,
+  [ADR 0036](../../docs/decisions/0036-content-schema-v3-layout-and-theme-setting.md)):
+  a book, page or block opts in with `"layout": "spread"`: full justify
+  including the last line (a last line shorter than half the line stays at
+  the start side), 0.5vmin extra word spacing, 150% text from 430px up, a
+  viewport-relative gap between blocks, a 567px column with 4vw padding, two-
+  part verses spread across the line, and a centred banner with the book
+  title and the page's first heading. Books without `layout` look exactly as
+  before. The supported schema range is now 1 to 3; version 3 stays open
+  for #186/#184 until the next reader release.
+- Bold and italic in version 3 books (#186,
+  [ADR 0037](../../docs/decisions/0037-inline-emphasis-in-content-schema-v3.md)):
+  verse text, both verse halves and paragraphs take `**bold**`, `*italic*`
+  and `***both***`, with `\*`, `\\` and `\[` for the literal characters.
+  Bold is weight 700; italic never slants: upright, muted and slightly
+  tracked (colour only in Arabic and other cursive scripts). A version 3
+  book with a broken marker is refused with its page, block and position;
+  headings, instructions, labels and titles stay plain. `[^id]` is reserved
+  for notes (#184). Rendered as React elements only, no CSP change.
+  Version 1 and 2 books are unchanged. The authoring aid writes version 3
+  with a `schema: 3` header line and reports emphasis mistakes with their
+  line and column.
+- Theme control (#183): every reading header has a button that cycles
+  system, light and dark. The choice is kept on the device under
+  `reader:v1:theme` (only `light` or `dark`; system stores nothing), applies
+  to every screen before the first paint through the same-origin script
+  `/theme-init.js` (no CSP change), and is never sent.
 - Your own books and fonts (#177,
   [ADR 0035](../../docs/decisions/0035-reader-host-mounted-books-and-fonts.md)):
   the production server reads `books/<namespace>/<slug>.json` and

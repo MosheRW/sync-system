@@ -1,16 +1,18 @@
 # State: #183 feat(reader): display verses with the hadlakat-nerot spacing and layout
 - Path: full
-- Phase: architecture
+- Phase: validation
 - Branch: feat/183-reader-hanukca-display
 - PR: #189
-- Plan approved by user: no
+- Plan approved by user: yes
 - Security-sensitive: yes
-- Review rounds: 0
-- Last updated by: security
-- Stack: #183 (bottom) → #186 → #184; merge bottom-up.
+- Review rounds: 1
+- Last updated by: qa
+- Stack: #183 (bottom) → #186 (PR #191) → #184 (PR #192) → #190 (PR #193); merge bottom-up.
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - security plan: opus (rule) → PASS
+- engineer implement: opus (architect `Implementer model: opus`) → DONE
+- qa validation round 1: opus → PASS
 ## Gate 1 decisions (user, 2026-12-08)
 - All acceptance criteria approved.
 - Per-book opt-in for the hanukca layout; existing books unchanged. Reuse
@@ -33,8 +35,51 @@
   choice = system. Saved choice persists across reloads, applies app-wide,
   no theme flash; state announced, keyboard operable.
 - Banner line 2 on a page with no heading is left out (no carry-forward).
+## Gate 2 decisions (user, 2026-12-09)
+- Plan approved. ADR 0036 accepted with every recommendation: A1 v3
+  content field opt-in; B1 one enum `layout` (`"standard" | "spread"`) at
+  book/page/block, refused on instruction blocks; C1 value name `"spread"`;
+  D1 v3 stays open, no reader release until the top of the stack (#190)
+  merges; E1 theme stored as plain `light`/`dark` under `reader:v1:theme`,
+  absent = system; F1 same-origin classic `/theme-init.js` in `<head>`, no
+  CSP change; G1 dark tokens duplicated under `[data-theme='dark']` with an
+  equality test.
+- Required security controls C1-C10 (security.md); advisories L1-L3
+  addressed where cheap.
+- #183 sends no position updates (parallel #185 PR #188 `keepFinished`).
+## QA verdict (round 1, 2026-12-09)
+- PASS. Local checks (CI is billing-blocked): lint, typecheck, unit
+  (reader 2260 passed, all workspaces green), build, e2e 44/44,
+  `pnpm audit --audit-level=high` clean. All 14 acceptance criteria met;
+  every listed deviation accepted. Non-blocking: PR body still says ADR
+  0036 "Proposed" with unticked chunks; all 19 commits carry no
+  Co-Authored-By trailers (session policy). Review comment on PR #189.
 ## Open questions
-- Gate 2: ADR 0036 choices A-G (see architecture.md section 2).
-- Gate 2: no reader release between the #183 and #184 merges (v3 stays open, ADR 0036 D1).
-## Deviations from plan
 - none
+## Deviations from plan
+- Chunk 2 also changes the README "Schema-version policy" range line
+  (`1 to 2` -> `1 to 3`) so `readme.node.test.ts` stays green per chunk;
+  the full v3 docs are in chunk 10. Tests that used version 3 as "too new"
+  (`parse`, `app`, `compare`, `content-check`) now use version 4.
+- `hasV2Features(doc)` in `content/schema.ts` replaces the two
+  `schemaVersion === 2` gates (`repeat.ts`, `use-flags.ts`): a `>= 2`
+  type guard, so TypeScript narrows to the v2/v3 document (C3).
+- `InstructionBlockV3` is `InstructionBlockV2` (no `layout?: never`):
+  `never` broke the canonical-JSON typing; the layout helpers read
+  `layout` through a constant-value lookup instead (C4).
+- `effective.ts` also exports `usesSpread(doc)` (does any level use
+  spread), which decides whether the last-line pass runs.
+- `ThemeToggle` announces the new setting through the reading screen's one
+  shared polite live region (as the repeat counter does, #24 design 9)
+  instead of its own `role="status"`: a second polite region broke the
+  existing "one status region" tests and would double the polite regions.
+  Still announced only after a press, never on load.
+- `public/theme-init.js` uses `catch { ... }` (optional catch binding, with
+  a comment) instead of `catch (e) {}`: ESLint's `no-unused-vars` and
+  `no-empty`. Otherwise byte-for-byte the planned logic; 355 bytes.
+- The `tokens.css` header comment was updated in chunk 7 (with the dark
+  selectors it describes) instead of chunk 10.
+- Banner props and `themeSlot` landed in chunks 6 and 8 respectively (the
+  slot with the control that fills it).
+- Extra commit `test(reader): pass the stored theme as an object in the
+  no-flash check` fixes a typecheck error in chunk 9's e2e spec.

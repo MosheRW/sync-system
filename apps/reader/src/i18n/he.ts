@@ -438,4 +438,10 @@ export const he: Messages = {
   repeatResetTitle: 'לאפס את המונה?',
   repeatResetBody: 'כל חברי הקבוצה יראו אותו חוזר ל-0.',
   repeatResetConfirm: 'איפוס',
+  // #183 theme control (design 5.2)
+  themeSystem: 'לפי המערכת',
+  themeLight: 'בהיר',
+  themeDark: 'כהה',
+  themeToggleName: 'ערכת נושא: {current}. מעבר ל{next}',
+  themeAnnounce: 'ערכת נושא: {theme}',
 };

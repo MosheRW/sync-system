@@ -18,6 +18,7 @@ const FIXTURES = [
   'psalm-23-kjv.txt',
   'psalm-23-mixed.txt',
   'psalm-136-repeat.txt',
+  'emphasis-mixed.txt',
 ];
 
 function converted(text: string): string {
@@ -299,5 +300,61 @@ describe('repeat counts pass the #124 parser (AC12)', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.errors).toEqual([{ line, message: readerDetail(text) }]);
+  });
+});
+
+describe('inline emphasis through the aid (#186, ADR 0037 E1)', () => {
+  const V2_FIXTURES = FIXTURES.filter((name) => name !== 'emphasis-mixed.txt');
+
+  it('writes a v3 book the reader takes unchanged, strings as written', () => {
+    const input = fixture('emphasis-mixed.txt');
+    const result = convertVerseText(input);
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    const doc = JSON.parse(result.json) as {
+      schemaVersion: number;
+      pages: { blocks: { text?: string; parts?: string[] }[] }[];
+    };
+    expect(doc.schemaVersion).toBe(3);
+    const parsed = parseContentText(result.json);
+    expect(parsed.ok).toBe(true);
+    const texts = doc.pages.flatMap((page) => page.blocks.flatMap((b) => b.parts ?? [b.text]));
+    expect(texts).toContain('**הרוח** נושבת *בין* העצים');
+    expect(texts).toContain('הגשם יורד \\*בשקט\\* על האבנים');
+    expect(texts).toContain('\\*כוכבית* בתחילת השורה');
+    expect(texts).toContain('Rain falls on 2 * 3 stones[^n1].');
+    // The only warning is the instruction with emphasis markers (plain, C1).
+    expect(result.warnings).toEqual([
+      {
+        line: 9,
+        message: 'instruction is plain text: "*" is shown as written, not as emphasis.',
+      },
+    ]);
+  });
+
+  it.each(V2_FIXTURES)('%s still converts to schema 2 with no new warning', (name) => {
+    const result = convertVerseText(fixture(name));
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    expect((JSON.parse(result.json) as { schemaVersion: number }).schemaVersion).toBe(2);
+    expect(result.warnings.map((w) => w.message).join('\n')).not.toContain('schema');
+  });
+
+  it('gives the same bytes with "schema: 2" as without it', () => {
+    const text = fixture('verses-he.txt');
+    expect(converted(text.replace('\n', '\nschema: 2\n'))).toBe(converted(text));
+  });
+
+  it('refuses a broken marker with its line, before the reader runs', () => {
+    const result = convertVerseText('contentId: a/b\nschema: 3\n\nok\nThe **wind\n');
+    expect(result).toEqual({
+      ok: false,
+      errors: [
+        {
+          line: 5,
+          message:
+            '"**" at character 5 is never closed. Close it with "**", or write \\*\\* for literal asterisks.',
+        },
+      ],
+      warnings: [],
+    });
   });
 });
