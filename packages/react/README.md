@@ -297,6 +297,7 @@ return groups
 | `useRoster()`        | The roster while leading, else `[]`.                                                                     |
 | `useViceLeader()`    | `{ viceId, isVice, setVice, clearVice }`: `viceId` for the leader, `isVice` for a member.                |
 | `useGroupLock()`     | `{ locked, lock, unlock }`.                                                                              |
+| `useFinished()`      | `{ supported, enabled, pressed, count, setFinished, setEnabled }`: the finished button (below).          |
 | `useMemberRemoval()` | `{ blockList, remove, addToBlockList }` (`addToBlockList` uses the active group).                        |
 | `useKeepAlive()`     | `{ prompt, answer }`: the keep-alive prompt (`deadlineAt`) and its answer.                               |
 | `useHandoffMode()`   | The handoff mode (`'auto'` or `'frozen'`) of the group this client leads, else `null`.                   |
