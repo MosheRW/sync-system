@@ -85,3 +85,45 @@ describe('spread layout tokens (#183 design 10)', () => {
     );
   });
 });
+
+describe('theme tokens (ADR 0036 G1)', () => {
+  const mediaDark = () =>
+    declarations(
+      blockAfter(
+        blockAfter(tokens, '@media (prefers-color-scheme: dark)'),
+        ":root:not([data-theme='light'])",
+      ),
+    );
+  const explicitDark = () => declarations(blockAfter(tokens, ":root[data-theme='dark'] {"));
+
+  it('keeps both dark blocks identical (same tokens, same values, same order)', () => {
+    expect(mediaDark().length).toBeGreaterThan(10);
+    expect(explicitDark()).toEqual(mediaDark());
+  });
+
+  it('overrides every light colour token in dark', () => {
+    const light = [...rootTokens().keys()].filter(
+      (name) =>
+        (name.startsWith('--color-') && !name.startsWith('--color-qr-')) ||
+        name === '--shadow-raised',
+    );
+    expect(
+      mediaDark()
+        .map(([name]) => name)
+        .sort(),
+    ).toEqual(light.sort());
+  });
+
+  it('lets an explicit light choice win over a dark system', () => {
+    expect(tokens).toContain(
+      "@media (prefers-color-scheme: dark) {\n  :root:not([data-theme='light']) {",
+    );
+    expect(tokens.match(/@media \(prefers-color-scheme: dark\)/g)).toHaveLength(1);
+  });
+
+  it('sets color-scheme to follow the effective theme', () => {
+    expect(blockAfter(tokens, ':root {')).toMatch(/color-scheme: light dark;/);
+    expect(blockAfter(tokens, ":root[data-theme='dark'] {")).toMatch(/color-scheme: dark;/);
+    expect(blockAfter(tokens, ":root[data-theme='light'] {").trim()).toBe('color-scheme: light;');
+  });
+});

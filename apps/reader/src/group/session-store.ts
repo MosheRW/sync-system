@@ -37,7 +37,8 @@ export function safeSessionStorage(
 
 /**
  * A guarded `localStorage`, or `null`. Used only for the flag choices
- * (ADR 0027, `flags/flag-store.ts`); everything else stays per tab.
+ * (ADR 0027, `flags/flag-store.ts`) and the theme setting (ADR 0036,
+ * `theme/theme-store.ts`); everything else stays per tab.
  */
 export function safeLocalStorage(
   lookup: () => StorageLike | null = browserLocalStorage,

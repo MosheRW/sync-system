@@ -1,7 +1,11 @@
 /*
  * Design tokens (design.md section 10, ADR 0002). Components use var(--token)
  * only, never raw colour or spacing values. Changing a token is a design
- * decision. Theme follows prefers-color-scheme (no toggle in v1).
+ * decision. Theme (ADR 0036): with no saved choice it follows
+ * prefers-color-scheme; the theme control sets data-theme="light" or "dark"
+ * on <html> (applied before first paint by /theme-init.js). The dark values
+ * are written twice, once for the media query and once for the explicit
+ * choice; a test keeps the two blocks identical.
  */
 :root {
   color-scheme: light dark;
@@ -121,7 +125,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']) {
     --color-bg: #121416;
     --color-surface: #1c1f22;
     --color-surface-2: #262a2e;
@@ -141,6 +145,33 @@
     --color-backdrop: rgb(0 0 0 / 60%);
     --shadow-raised: 0 4px 16px rgb(0 0 0 / 50%);
   }
+}
+
+/* An explicit choice (ADR 0036 G1): the same dark values as the block above. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-bg: #121416;
+  --color-surface: #1c1f22;
+  --color-surface-2: #262a2e;
+  --color-text: #e8eaed;
+  --color-text-muted: #a3a9b1;
+  --color-border: #33383d;
+  --color-accent: #8ab4f8;
+  --color-accent-hover: #a8c7fa;
+  --color-on-accent: #121416;
+  --color-danger: #f28b82;
+  --color-focus: #8ab4f8;
+  --color-positive: #81c995;
+  --color-warning: #fdd663;
+  --color-accent-subtle: #1b2a41;
+  --color-danger-subtle: #3a1f1d;
+  --color-on-danger: #121416;
+  --color-backdrop: rgb(0 0 0 / 60%);
+  --shadow-raised: 0 4px 16px rgb(0 0 0 / 50%);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
 }
 
 @media (prefers-reduced-motion: reduce) {
