@@ -340,9 +340,11 @@ describe('linear time on adversarial input (E4, L1)', () => {
     ['* a**', (n) => '* a**'.repeat(n / 5)],
   ];
 
+  /** The fastest of several runs, after a warm-up: the least noisy estimate. */
   function fastest(text: string): number {
+    parseInline(text);
     let best = Infinity;
-    for (let run = 0; run < 5; run++) {
+    for (let run = 0; run < 7; run++) {
       const start = performance.now();
       parseInline(text);
       best = Math.min(best, performance.now() - start);
@@ -351,15 +353,15 @@ describe('linear time on adversarial input (E4, L1)', () => {
   }
 
   it.each(inputs)(
-    '%s: 20 000 characters stay fast and double size stays ~double time',
+    '%s: 20 000 characters stay fast and 4x the size stays ~4x the time',
     (_, make) => {
-      const small = make(20_000);
-      const large = make(40_000);
-      const tSmall = fastest(small);
-      const tLarge = fastest(large);
-      // Loose absolute bound; the ratio is what catches quadratic work.
+      const tSmall = fastest(make(20_000));
+      const tLarge = fastest(make(80_000));
+      // Loose absolute bound; the ratio is what catches quadratic work:
+      // linear gives about 4, quadratic about 16 (L1). The floor keeps a
+      // sub-millisecond base from turning timer noise into a failure.
       expect(tSmall).toBeLessThan(200);
-      expect(tLarge / Math.max(tSmall, 0.5)).toBeLessThan(3);
+      expect(tLarge / Math.max(tSmall, 1)).toBeLessThan(10);
     },
   );
 });
