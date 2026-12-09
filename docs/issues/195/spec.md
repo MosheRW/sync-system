@@ -2,7 +2,7 @@
 
 Issue: https://github.com/MosheRW/sync-system/issues/195
 
-Stacked on #194 (`feat/194-author-notes-syntax`, no PR yet) -> #193 (#190) -> #192 (#184) -> #191 (#186) -> #189 (#183); merge bottom-up. The reader code for #190 is not implemented yet; ADR 0040 (`docs/decisions/0040-counted-sections-in-schema-v3.md`, Proposed) and `docs/issues/190/spec.md` are the contract. Reference `docs/issues/194/spec.md` for the `schema` header (its Q3) and the `^` note marker and `\^` escape; this issue does not re-specify them.
+Stacked on #194 (`feat/194-author-notes-syntax`, draft PR #196) -> #193 (#190) -> #192 (#184) -> #191 (#186) -> #189 (#183); merge bottom-up. The reader code for #190 is not implemented yet; ADR 0040 (`docs/decisions/0040-counted-sections-in-schema-v3.md`, Proposed) and `docs/issues/190/spec.md` are the contract. Reference `docs/issues/194/spec.md` for the `schema` header (its Q3) and the `^` note marker and `\^` escape; this issue does not re-specify them.
 
 ## Problem / motivation
 
@@ -61,6 +61,22 @@ Docs
 - Auto-numbering or suggesting section names.
 
 ## Open questions
+
+Resolved at Gate 1 (user, 2026-12-09):
+
+- Q1 (resolved): **option A**, fence lines. `::: x7 @flag | Label` opens a
+  section, a bare `:::` closes it; reuses the aid's `x<N>`, `@flag` and ` | `
+  tokens; a text line that starts with `:::` is written `\:::`.
+- Q2 (resolved): a section opened inside a section is the aid's own
+  line-numbered error (ADR 0040 B1 forbids nesting).
+- Q3 (resolved): per #194's plan, the `schema` header is not added here
+  (#186's aid chunk 5 adds it; the aid reads `document.schemaVersion`).
+- Q4 (resolved): a `^` note line inside a section is allowed; the note
+  belongs to the page.
+- Q5 (resolved): an empty label after ` | ` is an error.
+- Output with no sections stays byte-identical (AC4).
+
+Original options, for the record:
 
 Q1 (main): input syntax for opening and closing a section. All candidates are line based and use tokens the aid already has (`x<N>` for the count, `@flag` for the condition, ` | ` to separate free text). Current line-start markers: `#`, `>`, `[label]`, `@flag`, `!option`, `x<N>`, `---`, `\`, plus `^` from #194. Examples are neutral.
 
