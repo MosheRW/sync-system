@@ -6,11 +6,12 @@
 - Plan approved by user: no
 - Security-sensitive: yes (v3 `notes` content + peer-input position v3 decoder; see architecture.md 11)
 - Review rounds: 0
-- Last updated by: architect
+- Last updated by: security
 - Stack: #183 (PR #189, bottom) → #186 (PR #191) → #184 (this) → #190; merge bottom-up. Stacked on #186 (draft PR base `feat/186-reader-inline-emphasis`).
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect architecture: opus (default) → DONE (run resumed after a usage-limit stop; nothing had been committed before)
+- security plan: opus (rule) → PASS
 ## Gate 1 decisions (user, 2026-12-08)
 - All acceptance criteria approved; spec recommendations accepted.
 - Note text allows bold/italic (#186 syntax) but no `[^id]` markers inside
