@@ -309,7 +309,7 @@ describe('README documents inline emphasis (#186, ADR 0037)', () => {
   it('documents the inline test vector and its fingerprint', () => {
     expect(readme).toContain(vectorV3Inline.trim());
     expect(readme).toContain(
-      'Fingerprint: `b74e81cbcbc38709f851df398ca825871e8b3f7e7fa1831c326d6ae4777aac44`',
+      'Fingerprint: `3158949e7a93d81150c7ac44ce7bb2965f14371bf869576c31e7c27552903193`',
     );
   });
 

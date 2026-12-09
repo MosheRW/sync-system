@@ -14,5 +14,5 @@ schema: 3
 ---
 !no-first-word
 The path turns *left* at the **old** bridge.
-Rain falls on 2 * 3 stones[^n1].
+Rain falls on 2 * 3 stones\[^n1].
 **Wind** and *leaves* | a ***quiet*** road

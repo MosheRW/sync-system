@@ -25,7 +25,7 @@
       "blocks": [
         { "type": "heading", "text": "A walk *by* the river" },
         { "type": "verse", "text": "The **path** turns *left* at the old bridge." },
-        { "type": "verse", "text": "Rain falls ***softly*** on the stones[^n1]." },
+        { "type": "verse", "text": "Rain falls ***softly*** on the stones\\[^n1]." },
         {
           "text": "A sign by the gate says <img src=x onerror=\"window.__xss=1\"> and **<script>window.__xss=2</script>**, and nothing happens."
         }

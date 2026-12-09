@@ -257,13 +257,14 @@ const vectorV3InlineText = readFileSync(
 );
 
 /**
- * The v3 vector with inline emphasis (#186, ADR 0037): markers, escapes, a
- * note marker and asterisks in plain fields. Invented text. Cross-checked
+ * The v3 vector with inline emphasis (#186, ADR 0037): markers, escapes, an
+ * escaped note marker (#184 refuses a marker with no note) and asterisks in
+ * plain fields. Invented text. Cross-checked
  * with Python `json.dumps(sort_keys=True, separators=(',', ':'),
  * ensure_ascii=False)` + SHA-256 (ASCII keys only).
  */
 const VECTOR_V3_INLINE_FINGERPRINT =
-  'b74e81cbcbc38709f851df398ca825871e8b3f7e7fa1831c326d6ae4777aac44';
+  '3158949e7a93d81150c7ac44ce7bb2965f14371bf869576c31e7c27552903193';
 
 describe('computeFingerprint for inline emphasis (#186, ADR 0037)', () => {
   it('matches the documented inline vector, hashing the raw strings', async () => {
@@ -280,6 +281,44 @@ describe('computeFingerprint for inline emphasis (#186, ADR 0037)', () => {
       );
     expect(await computeFingerprint(doc('**a**'))).not.toBe(await computeFingerprint(doc('a')));
     expect(await computeFingerprint(doc('\\*a\\*'))).not.toBe(await computeFingerprint(doc('*a*')));
+  });
+
+  it('keeps the earlier vectors unchanged', async () => {
+    expect(await computeFingerprint(parsed(vectorText))).toBe(VECTOR_FINGERPRINT);
+    expect(await computeFingerprint(parsed(vectorV2Text))).toBe(VECTOR_V2_FINGERPRINT);
+    expect(await computeFingerprint(parsed(vectorV3Text))).toBe(VECTOR_V3_FINGERPRINT);
+  });
+});
+
+const vectorV3NotesText = readFileSync(
+  join(import.meta.dirname, 'fixtures', 'fingerprint-vector-v3-notes.json'),
+  'utf8',
+);
+
+/**
+ * The v3 vector with page notes (#184, ADR 0038): markers, a note
+ * referenced twice, an unreferenced note, emphasis and a line break in note
+ * text, Hebrew. Invented text. Cross-checked with Python
+ * `json.dumps(sort_keys=True, separators=(',', ':'), ensure_ascii=False)` +
+ * SHA-256 (ASCII keys only). The algorithm is unchanged.
+ */
+const VECTOR_V3_NOTES_FINGERPRINT =
+  '44b11f4095d62ed2ac0d24e1f7973f2ac4343955bb634682d3d41d9dd7e534fb';
+
+describe('computeFingerprint for page notes (#184, ADR 0038)', () => {
+  it('matches the notes vector, hashing the file as is', async () => {
+    const validated = parsed(vectorV3NotesText);
+    expect(validated).toEqual(JSON.parse(vectorV3NotesText));
+    expect(await computeFingerprint(validated)).toBe(VECTOR_V3_NOTES_FINGERPRINT);
+  });
+
+  it('changes with a note title', async () => {
+    const value = JSON.parse(vectorV3NotesText) as {
+      pages: { notes: { title: string }[] }[];
+    };
+    value.pages[0]!.notes[0]!.title = 'Drizzle';
+    const changed = await computeFingerprint(parsed(JSON.stringify(value)));
+    expect(changed).not.toBe(VECTOR_V3_NOTES_FINGERPRINT);
   });
 
   it('keeps the earlier vectors unchanged', async () => {

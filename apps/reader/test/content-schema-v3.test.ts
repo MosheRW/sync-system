@@ -8,6 +8,9 @@ import {
   ALLOWED_FIELDS_V3,
   V3_RULE_HOOKS,
   checkInlineEmphasis,
+  checkNoteIds,
+  checkNoteReferences,
+  checkNoteTexts,
   contentSchemaV3,
 } from '../src/content/schema-v3.js';
 import { z } from '../src/content/zod.js';
@@ -123,12 +126,22 @@ describe('content schema v3: accepted files (ADR 0036)', () => {
     expect(ALLOWED_FIELDS_V3.get('instruction')!.has('layout')).toBe(false);
   });
 
-  it('keeps the v2 limits (no new caps)', () => {
-    expect(CONTENT_LIMITS_V3).toEqual(CONTENT_LIMITS_V2);
+  it('keeps the v2 limits and adds only the note caps (#184, ADR 0038 A1)', () => {
+    expect(CONTENT_LIMITS_V3).toEqual({
+      ...CONTENT_LIMITS_V2,
+      notesPerPage: 20,
+      noteTitleLength: 80,
+      noteTextLength: 2000,
+    });
   });
 
-  it('has the inline emphasis rule as its only v3-only rule (#186; #184 adds its own)', () => {
-    expect(V3_RULE_HOOKS).toEqual([checkInlineEmphasis]);
+  it('runs the note rules around the inline emphasis rule (#186, #184)', () => {
+    expect(V3_RULE_HOOKS).toEqual([
+      checkNoteIds,
+      checkNoteTexts,
+      checkInlineEmphasis,
+      checkNoteReferences,
+    ]);
   });
 
   it('is built with JIT off (C7)', () => {

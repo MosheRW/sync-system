@@ -321,7 +321,7 @@ describe('inline emphasis through the aid (#186, ADR 0037 E1)', () => {
     expect(texts).toContain('**הרוח** נושבת *בין* העצים');
     expect(texts).toContain('הגשם יורד \\*בשקט\\* על האבנים');
     expect(texts).toContain('\\*כוכבית* בתחילת השורה');
-    expect(texts).toContain('Rain falls on 2 * 3 stones[^n1].');
+    expect(texts).toContain('Rain falls on 2 * 3 stones\\[^n1].');
     // The only warning is the instruction with emphasis markers (plain, C1).
     expect(result.warnings).toEqual([
       {
@@ -341,6 +341,14 @@ describe('inline emphasis through the aid (#186, ADR 0037 E1)', () => {
   it('gives the same bytes with "schema: 2" as without it', () => {
     const text = fixture('verses-he.txt');
     expect(converted(text.replace('\n', '\nschema: 2\n'))).toBe(converted(text));
+  });
+
+  it('refuses a note marker: the aid has no notes syntax yet (#184, ADR 0038)', () => {
+    const result = convertVerseText('contentId: a/b\nschema: 3\n\nRain[^rain] falls.\n');
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors[0]!.message).toContain(`note "rain" is not in this page's notes`);
+    }
   });
 
   it('refuses a broken marker with its line, before the reader runs', () => {

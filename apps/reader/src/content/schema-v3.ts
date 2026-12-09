@@ -1,7 +1,10 @@
-import { codePointPosition, inlineIssueMessage, parseInline } from './inline.js';
+import { type InlineNode, codePointPosition, inlineIssueMessage, parseInline } from './inline.js';
 import { CONTENT_LIMITS_V3 } from './limits.js';
+import { pageNoteIds } from './notes.js';
+import { WELL_FORMED, isWellFormedText } from './schema.js';
 import {
   type AllowedFields,
+  FLAG_ID_PATTERN,
   COMMON_BLOCK_FIELDS_V2,
   type ContentDocumentV2,
   type InstructionBlockV2,
@@ -13,6 +16,7 @@ import {
   blockFieldsV2,
   checkV2Rules,
   documentFieldsV2,
+  hasBidiControl,
   pageFieldsV2,
 } from './schema-v2.js';
 import { z } from './zod.js';
@@ -47,10 +51,63 @@ export const blockFieldsV3 = {
 
 const blockSchemaV3 = z.strictObject(blockFieldsV3);
 
+/**
+ * A note ID (ADR 0038 A1): the flag-ID shape. The length is checked before
+ * the anchored pattern (security N4); only short values reach the regex.
+ */
+const noteId = z
+  .string()
+  .min(1)
+  .max(CONTENT_LIMITS_V3.flagIdLength)
+  .superRefine((value, ctx) => {
+    if (value.length < 1 || value.length > CONTENT_LIMITS_V3.flagIdLength) return;
+    if (!FLAG_ID_PATTERN.test(value)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'may use only a-z, 0-9 and "-", and must start and end with a letter or digit',
+        params: { contentCode: 'invalid-value' },
+      });
+    }
+  });
+
+const LINE_BREAK = /[\n\r\u0085\u2028\u2029]/u;
+const BLANK = /^\s*$/u;
+
+/**
+ * A note title (ADR 0038 A1): a one-line button label that also appears in
+ * the banner and the announcement, so the short-label rules of ADR 0028
+ * (well formed, no bidi control, security N4) and no line break or blank.
+ */
+const noteTitle = z
+  .string()
+  .min(1)
+  .max(CONTENT_LIMITS_V3.noteTitleLength)
+  .refine(isWellFormedText, WELL_FORMED)
+  .refine((value) => !hasBidiControl(value), { message: 'contains a bidi control character' })
+  .refine((value) => !LINE_BREAK.test(value), {
+    message: 'must be one line',
+    params: { contentCode: 'invalid-value' },
+  })
+  .refine((value) => !BLANK.test(value), {
+    message: 'is blank',
+    params: { contentCode: 'invalid-value' },
+  });
+
+/** A note text: rich text (ADR 0037 grammar), checked by `checkNoteTexts`. */
+const noteText = z
+  .string()
+  .min(1)
+  .max(CONTENT_LIMITS_V3.noteTextLength)
+  .refine(isWellFormedText, WELL_FORMED);
+
+const noteSchema = z.strictObject({ id: noteId, title: noteTitle, text: noteText });
+
 /** The v3 page fields other than `blocks`. */
 export const pageFieldsV3 = {
   ...pageFieldsV2,
   layout: layout.optional(),
+  // Page notes (#184, ADR 0038 A1): 1-20, the count checked before the entries.
+  notes: z.array(noteSchema).min(1).max(CONTENT_LIMITS_V3.notesPerPage).optional(),
 };
 
 const pageSchemaV3 = z.strictObject({
@@ -138,8 +195,100 @@ export const checkInlineEmphasis: V3RuleHook = (doc) => {
   return null;
 };
 
-/** The v3-only rules, in order. #184 adds its note rules here. */
-export const V3_RULE_HOOKS: readonly V3RuleHook[] = [checkInlineEmphasis];
+function hasNote(nodes: readonly InlineNode[]): boolean {
+  return pageNoteIds(nodes).length > 0;
+}
+
+/**
+ * Note IDs are unique on their page (ADR 0038 A1). IDs have passed the
+ * length and pattern checks, so the quoted ID is short (security L3); they
+ * are kept in a `Set` (N4).
+ */
+export const checkNoteIds: V3RuleHook = (doc, quote) => {
+  for (let p = 0; p < doc.pages.length; p++) {
+    const notes = doc.pages[p]!.notes ?? [];
+    const seen = new Set<string>();
+    for (let n = 0; n < notes.length; n++) {
+      const id = notes[n]!.id;
+      if (seen.has(id)) {
+        return {
+          path: ['pages', p, 'notes', n, 'id'],
+          code: 'invalid-value',
+          detail: `duplicate note ${quote(id)}`,
+        };
+      }
+      seen.add(id);
+    }
+  }
+  return null;
+};
+
+/**
+ * Note text (ADR 0038 A1, B1): not blank, the inline grammar of ADR 0037,
+ * and no `[^id]` marker (no links between notes). Constant details (E7).
+ */
+export const checkNoteTexts: V3RuleHook = (doc) => {
+  for (let p = 0; p < doc.pages.length; p++) {
+    const notes = doc.pages[p]!.notes ?? [];
+    for (let n = 0; n < notes.length; n++) {
+      const text = notes[n]!.text;
+      const path = ['pages', p, 'notes', n, 'text'];
+      if (BLANK.test(text)) return { path, code: 'empty', detail: 'text is empty' };
+      const parsed = parseInline(text);
+      const issue = parsed.issues[0];
+      if (issue !== undefined) {
+        const position = codePointPosition(text, issue.offset);
+        return {
+          path,
+          code: 'invalid-text',
+          detail: `text: ${inlineIssueMessage(issue.code, position)}`,
+        };
+      }
+      if (hasNote(parsed.nodes)) {
+        return { path, code: 'invalid-text', detail: 'text: a note cannot link to another note' };
+      }
+    }
+  }
+  return null;
+};
+
+/**
+ * Every `[^id]` in a page's rich text names a note of that page (ADR 0038
+ * B1). Resolved through a per-page `Map`-like `Set` of IDs (N4); the
+ * marker's ID has the note-ID shape (the parser checks it), so the quote is
+ * short. Unreferenced notes are allowed.
+ */
+export const checkNoteReferences: V3RuleHook = (doc, quote) => {
+  for (let p = 0; p < doc.pages.length; p++) {
+    const page = doc.pages[p]!;
+    const known = new Set<string>((page.notes ?? []).map((note) => note.id));
+    const blocks = page.blocks;
+    for (let b = 0; b < blocks.length; b++) {
+      for (const field of richTextFields(blocks[b]!)) {
+        for (const id of pageNoteIds(parseInline(field.text).nodes)) {
+          if (known.has(id)) continue;
+          return {
+            path: ['pages', p, 'blocks', b, ...field.path],
+            code: 'invalid-text',
+            detail: `${field.name}: note ${quote(id)} is not in this page's notes`,
+          };
+        }
+      }
+    }
+  }
+  return null;
+};
+
+/**
+ * The v3-only rules, in order (#184 architecture 5.1): note IDs, note text,
+ * the inline grammar of the blocks (#186), then the page markers.
+ */
+export const V3_RULE_HOOKS: readonly V3RuleHook[] = [
+  checkNoteIds,
+  checkNoteTexts,
+  checkInlineEmphasis,
+  checkNoteReferences,
+];
 
 /**
  * Step 2 for v3: every v2 rule (per-type fields with the v3 map, flag IDs,
@@ -167,7 +316,15 @@ export type VerseBlockV3 = VerseBlockV2 & LayoutOption;
 export type InstructionBlockV3 = InstructionBlockV2;
 export type BlockV3 = TextBlockV3 | VerseBlockV3 | InstructionBlockV3;
 
-export type PageV3 = Omit<PageV2, 'blocks'> & LayoutOption & { blocks: BlockV3[] };
+/** A page note (#184, ADR 0038 A1). */
+export type NoteV3 = { id: string; title: string; text: string };
+
+export type PageV3 = Omit<PageV2, 'blocks'> &
+  LayoutOption & {
+    blocks: BlockV3[];
+    /** 1-20, IDs unique on the page (ADR 0038 A1). */
+    notes?: NoteV3[];
+  };
 
 export type ContentDocumentV3 = Omit<ContentDocumentV2, 'schemaVersion' | 'pages'> &
   LayoutOption & {

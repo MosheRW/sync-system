@@ -841,7 +841,7 @@ Example (invented text; `samples/emphasis-mixed.json` is a longer one):
         { "type": "heading", "text": "Rain *" },
         { "type": "verse", "text": "The **wind** blows *between* the trees." },
         { "type": "verse", "parts": ["***The sky***", "is \\*not\\* clear"] },
-        { "text": "We sat under a tree[^n1] and ate **bread**." }
+        { "text": "We sat under a tree and ate **bread**." }
       ]
     }
   ]
@@ -994,7 +994,7 @@ written, markers and backslashes included. Test vector
       "blocks": [
         { "type": "heading", "text": "**בוקר**" },
         { "type": "verse", "label": "*1", "text": "**הרוח** נושבת *בין* העצים" },
-        { "type": "verse", "parts": ["***השמים*** בהירים", "והדרך \\* ארוכה[^n1]"] }
+        { "type": "verse", "parts": ["***השמים*** בהירים", "והדרך \\* ארוכה\\[^n1]"] }
       ]
     },
     {
@@ -1009,7 +1009,7 @@ written, markers and backslashes included. Test vector
 }
 ```
 
-Fingerprint: `b74e81cbcbc38709f851df398ca825871e8b3f7e7fa1831c326d6ae4777aac44`
+Fingerprint: `3158949e7a93d81150c7ac44ce7bb2965f14371bf869576c31e7c27552903193`
 
 ### Group metadata and comparison
 

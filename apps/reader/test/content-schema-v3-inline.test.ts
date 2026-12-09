@@ -40,6 +40,8 @@ describe('schema v3 inline emphasis: accepted books', () => {
       { text: 'A walk *by* the river.' },
       { type: 'paragraph', text: 'Rain on **stones**[^n1].' },
     ]);
+    // A marker names a note of its page (#184, ADR 0038 B1).
+    value.pages[0]!['notes'] = [{ id: 'n1', title: 'Stones', text: 'Round and grey.' }];
     const result = parse(value);
     expect(result.ok).toBe(true);
     // The document is the file's own data: nothing parsed into it (C3).

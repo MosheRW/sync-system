@@ -1,6 +1,12 @@
 import type { ContentIdIssue } from './content-id.js';
 import type { ContentError, InvalidContentCode } from './errors.js';
-import { CONTENT_LIMITS, CONTENT_LIMITS_V2, SUPPORTED_SCHEMA, type SchemaRange } from './limits.js';
+import {
+  CONTENT_LIMITS,
+  CONTENT_LIMITS_V2,
+  CONTENT_LIMITS_V3,
+  SUPPORTED_SCHEMA,
+  type SchemaRange,
+} from './limits.js';
 import { truncate } from './quote.js';
 import { type ContentDocument, contentSchemaV1 } from './schema.js';
 import {
@@ -129,7 +135,10 @@ function invalid(code: InvalidContentCode, detail: string): ParseResult {
   return { ok: false, error: { kind: 'invalid-content', path: '', code, detail } };
 }
 
-/** `['pages', 2, 'blocks', 1, 'dir']` -> "Page 3, block 2"; `['flags', 0]` -> "flag 1". */
+/**
+ * `['pages', 2, 'blocks', 1, 'dir']` -> "Page 3, block 2"; `['flags', 0]` ->
+ * "flag 1"; `['pages', 2, 'notes', 1, 'title']` -> "Page 3, note 2".
+ */
 export function pathLabel(path: readonly PropertyKey[]): string {
   const parts: string[] = [];
   for (let i = 0; i < path.length; i++) {
@@ -143,6 +152,9 @@ export function pathLabel(path: readonly PropertyKey[]): string {
       i++;
     } else if (key === 'flags' && typeof next === 'number') {
       parts.push(`flag ${next + 1}`);
+      i++;
+    } else if (key === 'notes' && typeof next === 'number') {
+      parts.push(`note ${next + 1}`);
       i++;
     }
   }
@@ -204,6 +216,7 @@ const FIELD_NAMES = new Map<string, string>([
   ['justify', 'justify'],
   ['repeat', 'repeat'],
   ['layout', 'layout'],
+  ['notes', 'notes'],
 ]);
 
 /** The code a custom issue asks for (`params.contentCode`): an explicit switch (L3). */
@@ -229,9 +242,13 @@ function describeIssue(issue: z.core.$ZodIssue): ContentError {
       ? `part ${last + 1}`
       : field === 'flags' && typeof last === 'number'
         ? 'flag'
-        : field
-          ? (FIELD_NAMES.get(field) ?? `"${truncate(field)}"`)
-          : 'value';
+        : field === 'notes' && typeof last === 'number'
+          ? 'note'
+          : field === 'id' && issue.path.includes('notes')
+            ? 'note ID'
+            : field
+              ? (FIELD_NAMES.get(field) ?? `"${truncate(field)}"`)
+              : 'value';
   const make = (
     code: InvalidContentCode,
     detail: string,
@@ -260,6 +277,7 @@ function describeIssue(issue: z.core.$ZodIssue): ContentError {
       if (field === 'blocks') return make('empty', 'has no blocks');
       if (field === 'pages') return make('empty', 'has no pages');
       if (field === 'flags') return make('empty', 'has no flags');
+      if (field === 'notes') return make('empty', 'has no notes');
       if (field === 'parts' && issue.origin === 'array') {
         return make('wrong-type', 'parts must be a list of two texts');
       }
@@ -274,6 +292,9 @@ function describeIssue(issue: z.core.$ZodIssue): ContentError {
       if (field === 'pages') return make('too-many', `has more than ${CONTENT_LIMITS.pages} pages`);
       if (field === 'flags') {
         return make('too-many', `has more than ${CONTENT_LIMITS_V2.flags} flags`);
+      }
+      if (field === 'notes') {
+        return make('too-many', `has more than ${CONTENT_LIMITS_V3.notesPerPage} notes`);
       }
       if (field === 'parts' && issue.origin === 'array') {
         return make('wrong-type', 'parts must be a list of two texts');

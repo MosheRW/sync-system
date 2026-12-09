@@ -56,7 +56,7 @@ describe('v2 sample fingerprints (#124 AC2)', () => {
  * the raw strings, markers included. Cross-checked with Python as above.
  */
 const PINNED_V3_INLINE: Record<string, string> = {
-  'emphasis-mixed.json': '0dce35a451cd9198e71203ecc3975dc5e7a10ef519b9ea3f3fcfe9d454e5c011',
+  'emphasis-mixed.json': '7132bee36ddf027603cfa16bc5ddde3cd75578fe6da0fcad315d6618512f919e',
 };
 
 describe('v3 inline emphasis sample fingerprint (#186)', () => {
