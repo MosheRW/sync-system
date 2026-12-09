@@ -1,17 +1,18 @@
 # State: #183 feat(reader): display verses with the hadlakat-nerot spacing and layout
 - Path: full
-- Phase: implementation
+- Phase: validation
 - Branch: feat/183-reader-hanukca-display
 - PR: #189
 - Plan approved by user: yes
 - Security-sensitive: yes
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
 - Stack: #183 (bottom) → #186 (PR #191) → #184 (PR #192) → #190 (PR #193); merge bottom-up.
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - security plan: opus (rule) → PASS
 - engineer implement: opus (architect `Implementer model: opus`) → DONE
+- qa validation round 1: opus → PASS
 ## Gate 1 decisions (user, 2026-12-08)
 - All acceptance criteria approved.
 - Per-book opt-in for the hanukca layout; existing books unchanged. Reuse
@@ -46,6 +47,13 @@
 - Required security controls C1-C10 (security.md); advisories L1-L3
   addressed where cheap.
 - #183 sends no position updates (parallel #185 PR #188 `keepFinished`).
+## QA verdict (round 1, 2026-12-09)
+- PASS. Local checks (CI is billing-blocked): lint, typecheck, unit
+  (reader 2260 passed, all workspaces green), build, e2e 44/44,
+  `pnpm audit --audit-level=high` clean. All 14 acceptance criteria met;
+  every listed deviation accepted. Non-blocking: PR body still says ADR
+  0036 "Proposed" with unticked chunks; all 19 commits carry no
+  Co-Authored-By trailers (session policy). Review comment on PR #189.
 ## Open questions
 - none
 ## Deviations from plan
