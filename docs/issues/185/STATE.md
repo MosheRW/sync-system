@@ -5,9 +5,10 @@
 - PR: #188
 - Plan approved by user: yes (Gate 2, 2026-12-08)
 - Security-sensitive: yes
-- Review rounds: 1 (plus Gate 3 advisory fixes, tests only)
-- Last updated by: engineer
+- Review rounds: 2
+- Last updated by: qa
 - QA verdict (round 1, 046b6cc): PASS (host checks + RELEASING.md step 2 MODE=check in Docker with Redis all pass; 34/34 criteria met)
+- QA verdict (round 2, f0c58db): PASS (diff since round 1 is tests + STATE.md only; host lint, typecheck, server + reader tests pass; round-1 Docker MODE=check at 046b6cc still covers it; 34/34 criteria met)
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - designer: sonnet (NEXT_MODEL from pm; small UI) → DONE
@@ -16,7 +17,9 @@
 - security plan: opus (rule) → PASS
 - engineer implement: opus (rule: security-sensitive; architect Implementer model) → DONE
 - qa: opus (NEXT_MODEL; security-sensitive, 5 packages) → PASS
+- security code: opus (rule) → PASS
 - engineer fix: opus (rule: fix round) → DONE (Gate 3 advisory fixes: security low #1 in 5156b72, QA note #1 in 48495f6; tests only, no bug found)
+- qa round 2: opus (rule: round 2) → PASS
 ## Open questions
 - none
 ## Gate 2 decisions (2026-12-08)
