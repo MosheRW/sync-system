@@ -3,7 +3,13 @@ import type { ContentError, InvalidContentCode } from './errors.js';
 import { CONTENT_LIMITS, CONTENT_LIMITS_V2, SUPPORTED_SCHEMA, type SchemaRange } from './limits.js';
 import { truncate } from './quote.js';
 import { type ContentDocument, contentSchemaV1 } from './schema.js';
-import { type ContentDocumentV2, checkV2Rules, contentSchemaV2 } from './schema-v2.js';
+import {
+  type ContentDocumentV2,
+  type V2RuleIssue,
+  checkV2Rules,
+  contentSchemaV2,
+} from './schema-v2.js';
+import { type ContentDocumentV3, checkV3Rules, contentSchemaV3 } from './schema-v3.js';
 import type { z } from './zod.js';
 
 export type ParseResult =
@@ -81,24 +87,36 @@ export function parseContentValue(
     if (!result.success) return refused(result.error.issues[0]);
     // Per-type rules and cross-references, on the typed document only (L1).
     const issue = checkV2Rules(result.data, quote);
-    if (issue) {
-      return {
-        ok: false,
-        error: {
-          kind: 'invalid-content',
-          path: pathLabel(issue.path),
-          code: issue.code,
-          detail: issue.detail,
-        },
-      };
-    }
+    if (issue) return ruleBroken(issue);
     // `checkV2Rules` has checked every per-type rule the type below states.
     const document = result.data as ContentDocumentV2;
+    return { ok: true, document };
+  }
+  if (version === 3) {
+    const result = contentSchemaV3.safeParse(value, { reportInput: true });
+    if (!result.success) return refused(result.error.issues[0]);
+    // Every v2 rule with the v3 fields map, then the v3 rules (ADR 0036).
+    const issue = checkV3Rules(result.data, quote);
+    if (issue) return ruleBroken(issue);
+    // `checkV3Rules` has checked every per-type rule the type below states.
+    const document = result.data as ContentDocumentV3;
     return { ok: true, document };
   }
   return {
     ok: false,
     error: { kind: 'schema-version-unsupported', version, min: supported.min, max: supported.max },
+  };
+}
+
+function ruleBroken(issue: V2RuleIssue): ParseResult {
+  return {
+    ok: false,
+    error: {
+      kind: 'invalid-content',
+      path: pathLabel(issue.path),
+      code: issue.code,
+      detail: issue.detail,
+    },
   };
 }
 
@@ -185,6 +203,7 @@ const FIELD_NAMES = new Map<string, string>([
   ['quoteMarks', 'quote marks'],
   ['justify', 'justify'],
   ['repeat', 'repeat'],
+  ['layout', 'layout'],
 ]);
 
 /** The code a custom issue asks for (`params.contentCode`): an explicit switch (L3). */

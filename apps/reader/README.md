@@ -525,7 +525,7 @@ each starting and ending with a letter or digit, no `..` anywhere; namespace
 
 ### Schema-version policy
 
-The app declares the schema versions it can render: currently **1 to 2**. The
+The app declares the schema versions it can render: currently **1 to 3**. The
 version is checked before anything else in the file:
 
 | `schemaVersion`                         | Result                                  |
