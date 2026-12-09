@@ -25,6 +25,7 @@ import { BannerSlot } from '../components/group/BannerSlot.js';
 import { ConfirmDialog } from '../components/group/ConfirmDialog.js';
 import { Button, NoticeBar } from '../components/group/controls.js';
 import { CREATE_FORM_ID, CreateGroupForm } from '../components/group/CreateGroupForm.js';
+import { FinishedRowView } from '../components/group/FinishedControl.js';
 import { GroupButton } from '../components/group/GroupButton.js';
 import {
   DOOR_FORM_ID,
@@ -80,6 +81,7 @@ import { usePastedLinkNotice } from './pasted-link.js';
 import { countRoster } from './roster-view.js';
 import type { Messages } from '../i18n/en.js';
 import { encodePosition } from './position.js';
+import { useFinishedRow } from './use-finished.js';
 import { useFollow } from './use-follow.js';
 import { useJoin } from './use-join.js';
 import { useResume } from './use-resume.js';
@@ -186,6 +188,8 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
   // The assertive channel: keep-alive appearance and run-out only (#25 U13).
   const [assertiveAnnouncement, announceAssertive] = useAnnouncer();
   const ownIndex = useRef(props.initialIndex ?? 0);
+  // The page on screen, as state: the finished button shows only on the group's page (#185).
+  const [viewIndex, setViewIndex] = useState(ownIndex.current);
   const position = usePosition();
   const [restored] = useState(restoredPage);
   const turnedSinceLoad = useRef(false);
@@ -387,6 +391,16 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
     : null;
   const groupIndexRef = useRef(groupIndex);
   groupIndexRef.current = groupIndex;
+  // The finished button (#185): the member's button or the leader's count, in the nav bar.
+  const finishedRow = useFinishedRow({
+    isLeader,
+    onGroupPage: isMember && followed.groupIndex !== null && followed.groupIndex === viewIndex,
+    previewing,
+    groupIndex,
+    announce,
+    t,
+    focusArticle,
+  });
   const kind = indicatorFor(phase, clientIndicator, followed.state.mode, previewing);
   const graceEndsAt =
     group?.status === 'active' && group.leader.status !== 'online'
@@ -458,6 +472,7 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
   const pageChanged = useCallback(
     (index: number, source: MoveSource) => {
       ownIndex.current = index;
+      setViewIndex(index);
       onPageChange?.(index, source);
       if (source === 'user') {
         turnedSinceLoad.current = true;
@@ -1139,6 +1154,19 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
         inGroup={inGroup}
         repeat={repeat.view}
         onPageChange={pageChanged}
+        navExtra={
+          <FinishedRowView
+            showButton={finishedRow.showButton}
+            showCount={finishedRow.showCount}
+            pressed={finishedRow.pressed}
+            sending={finishedRow.sending}
+            offline={finishedRow.offline}
+            tooFast={finishedRow.tooFast}
+            count={finishedRow.count}
+            onPress={finishedRow.press}
+            onFocusChange={finishedRow.onButtonFocus}
+          />
+        }
         announce={announcement}
         announceAssertive={assertiveAnnouncement}
         jumpRequest={jumpRequest}
