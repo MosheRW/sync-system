@@ -10,6 +10,8 @@ export interface ReaderHeaderProps {
   docLang: string | undefined;
   index: number;
   total: number;
+  /** The theme control (#183 design 5.2), on every book, before the Sections button. */
+  themeSlot?: ReactNode;
   /** The Sections button (#123 design 5.1), before the Group button; only for books with flags. */
   sectionsSlot?: ReactNode;
   /** The Group button (#24); empty without sync. */
@@ -43,6 +45,7 @@ export function ReaderHeader({
   docLang,
   index,
   total,
+  themeSlot,
   sectionsSlot,
   endSlot,
   below,
@@ -87,6 +90,7 @@ export function ReaderHeader({
             ) : null}
           </div>
           <div className={styles.headerEnd}>
+            {themeSlot ?? null}
             {sectionsSlot ?? null}
             <div className={styles.slot}>{endSlot}</div>
           </div>
@@ -109,6 +113,7 @@ export function ReaderHeader({
           ) : null}
         </p>
         {counter}
+        {themeSlot ?? null}
         {sectionsSlot ?? null}
         <div className={styles.slot}>{endSlot}</div>
       </div>

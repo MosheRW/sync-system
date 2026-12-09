@@ -25,6 +25,7 @@ import { type BannerSection, ReaderHeader } from './ReaderHeader.js';
 import styles from './ReadingScreen.module.css';
 import { verseName } from './RepeatCounter.js';
 import { SectionsButton } from './SectionsButton.js';
+import { ThemeToggle } from './ThemeToggle.js';
 import { WhatToShowSheet } from './WhatToShowSheet.js';
 
 export interface ReadingScreenProps {
@@ -380,6 +381,7 @@ export function ReadingScreen({
         }
         endSlot={headerEndSlot}
         below={belowHeader}
+        themeSlot={<ThemeToggle onAnnounce={setAnnouncement} />}
         variant={spreadDoc ? 'banner' : 'standard'}
         section={section}
       />

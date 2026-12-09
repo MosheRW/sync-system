@@ -158,7 +158,11 @@ describe('banner header (#183 design 5.1)', () => {
     expect(inner.firstElementChild!.classList.contains('counter')).toBe(true);
     expect(inner.children[1]!.classList.contains('bannerText')).toBe(true);
     expect(inner.children[2]!.classList.contains('headerEnd')).toBe(true);
-    expect(header().querySelector('[aria-live], [role="status"], [role="alert"]')).toBeNull();
+    const live = '[aria-live], [role="status"], [role="alert"]';
+    const banner = header().querySelector('.bannerText')!;
+    expect(banner.closest(live)).toBeNull();
+    expect(banner.querySelector(live)).toBeNull();
+    expect(header().querySelector(live)).toBeNull();
   });
 
   it('only the document layout makes a banner: a spread page in a standard book does not', () => {

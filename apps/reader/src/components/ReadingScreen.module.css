@@ -62,6 +62,33 @@
   display: none;
 }
 
+/* The theme control (#183 design 5.2): an icon-only 44px button. */
+.themeButton {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--size-target);
+  block-size: var(--size-target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--easing);
+}
+
+.themeButton:hover,
+.themeButton:active {
+  background: var(--color-surface-2);
+}
+
+.themeIcon {
+  inline-size: var(--size-icon);
+  block-size: var(--size-icon);
+}
+
 /* The spread layout's banner header (#183 design 5.1): the sides take their
    content, the centred banner shrinks first. Mirrors in RTL by itself. */
 .headerBanner {
