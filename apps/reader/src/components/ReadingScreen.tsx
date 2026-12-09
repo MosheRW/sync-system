@@ -1,10 +1,11 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { LoadedContent } from '../content/loader.js';
 import { buildRepeatTable } from '../content/repeat.js';
-import { documentDir, documentLayout } from '../direction/effective.js';
+import { documentDir, documentLayout, usesSpread } from '../direction/effective.js';
 import { type FlagStore, createFlagStore } from '../flags/flag-store.js';
 import { type Flags, useFlags } from '../flags/use-flags.js';
 import { useI18n } from '../i18n/index.js';
+import { useLastLineFit } from '../layout/use-last-line-fit.js';
 import { type MoveSource, usePageNavigation } from '../navigation/use-page-navigation.js';
 import { useScrollAnchor } from '../navigation/use-scroll-anchor.js';
 import { useRepeatCounts } from '../repeat/use-repeat-counts.js';
@@ -188,6 +189,13 @@ export function ReadingScreen({
       },
     };
   }, [repeat, table, soloCounts, soloCount, soloReset, t, format]);
+  // The short-last-line rule (#183 row a): only books with a spread level.
+  const spreadAnywhere = useMemo(() => usesSpread(doc), [doc]);
+  useLastLineFit(
+    articleRef,
+    spreadAnywhere,
+    `${nav.index}-${nav.endNudge?.count ?? 0}-${[...flags.on].join(',')}`,
+  );
   const allHidden = visibleBlocks(page, flags.on).length === 0;
   const allHiddenRef = useRef(allHidden);
   allHiddenRef.current = allHidden;
