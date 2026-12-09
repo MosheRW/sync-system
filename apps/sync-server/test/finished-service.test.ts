@@ -97,3 +97,68 @@ describe('finished count coalescing (#185)', () => {
     expect(sent).toEqual([{ type: 'finished.count', groupId: ID, finished: 1, total: 1 }]);
   });
 });
+
+describe('waiting sessions cannot press (#185, security C2)', () => {
+  function guarded() {
+    const calls: string[] = [];
+    const stored = record({ participantIds: ['leader', 'a'] });
+    const service = new FinishedService({
+      // Even a session the registry knows is refused before anything else.
+      owned: () => ({ groupId: ID, participantId: 'a' }) as never,
+      runLocked: (_ns, _gid, task) => {
+        calls.push('lock');
+        return task();
+      },
+      get: () => {
+        calls.push('get');
+        return Promise.resolve(stored);
+      },
+      patch: (r, patch) => {
+        calls.push('patch');
+        return Promise.resolve({ ...r, ...patch });
+      },
+      toLeader: () => calls.push('toLeader'),
+      deliverLater: () => calls.push('deliverLater'),
+      at: () => {
+        calls.push('at');
+        return () => undefined;
+      },
+      countFailed: (err) => {
+        throw err;
+      },
+      now: () => 0,
+    });
+    return { calls, service };
+  }
+
+  const session = (extra: object) =>
+    ({
+      connectionId: 'c1',
+      app: { namespace: 'app-a' },
+      membership: undefined,
+      ...extra,
+    }) as never;
+
+  it.each([
+    [
+      'parked (waiting for the leader)',
+      { parked: { groupKey: 'k', groupId: ID, participantId: 'a' } },
+    ],
+    [
+      'pending (waiting for approval)',
+      { pendingJoin: { groupKey: 'k', groupId: ID, requestId: 'r' } },
+    ],
+  ])('a %s session gets NOT_IN_GROUP, no lock, no write, no count', async (_name, extra) => {
+    const { calls, service } = guarded();
+    const reply = await service.set(session(extra), {
+      type: 'finished.set',
+      reqId: 'f',
+      finished: true,
+      round: 0,
+    });
+    expect(reply).toMatchObject({ type: 'error', code: 'NOT_IN_GROUP' });
+    expect(calls).toEqual([]);
+    // Not charged to either limiter.
+    expect(service.limiterSize).toBe(0);
+  });
+});

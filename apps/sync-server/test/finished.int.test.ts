@@ -13,7 +13,7 @@ import {
 import { createGroupWithMembers, resumeWith } from './helpers/groups.js';
 import { ManualScheduler } from './helpers/manual-scheduler.js';
 import type { TestClient } from './helpers/test-client.js';
-import { type TestServer, startTestServer } from './helpers/test-server.js';
+import { KEY_A, type TestServer, startTestServer } from './helpers/test-server.js';
 
 let ts: TestServer | undefined;
 /** The clock of the server started by `start()`. */
@@ -135,6 +135,51 @@ describe('who may press (#185, C2)', () => {
     group.members[0]!.send({ type: 'group.leave' });
     await group.members[0]!.next('group.left');
     expect(await press(group.members[0]!, true)).toMatchObject({ code: 'NOT_IN_GROUP' });
+  });
+
+  it('a member waiting for approval gets NOT_IN_GROUP; nothing changes (C2)', async () => {
+    const store = new InMemoryGroupStore();
+    clock = new ManualScheduler();
+    ts = await startTestServer({
+      scheduler: clock,
+      store,
+      apps: [{ namespace: 'app-a', apiKey: KEY_A, joinMethods: ['A', 'B', 'C', 'D'] }],
+    });
+    const group = await createGroupWithMembers(ts, 0, { joinMethods: ['B'] });
+    const joiner = await ts.connectReady();
+    joiner.send({ type: 'group.joinByCode', joinCode: group.join.joinCode });
+    const pending = await joiner.next('join.pending');
+    await group.leader.next('join.requested');
+    await latestCount(group.leader);
+    const counts = group.leader.finishedCounts.length;
+    const before = await store.get('app-a', group.groupId);
+    expect(await press(joiner, true)).toMatchObject({ type: 'error', code: 'NOT_IN_GROUP' });
+    expect(await store.get('app-a', group.groupId)).toEqual(before);
+    await latestCount(group.leader);
+    expect(group.leader.finishedCounts).toHaveLength(counts);
+    // Once approved, the same connection can press: the refusal was the wait.
+    group.leader.send({ type: 'join.approve', requestId: pending.requestId });
+    await joiner.next('group.joined');
+    expect(await press(joiner, true)).toMatchObject({ type: 'finished.ack', finished: true });
+  });
+
+  it('a member waiting for its leader gets NOT_IN_GROUP; nothing changes (C2)', async () => {
+    const tokenSecrets = { current: randomBytes(32), source: 'env' as const };
+    ts = await startTestServer({ tokenSecrets });
+    const group = await createGroupWithMembers(ts, 1);
+    await ts.close();
+    const store = new InMemoryGroupStore();
+    ts = await startTestServer({ tokenSecrets, store });
+    const { client: parked, reply } = await resumeWith(ts, group.memberTokens[0]);
+    expect(reply).toMatchObject({ type: 'group.waiting', groupId: group.groupId });
+    expect(await press(parked, true)).toMatchObject({ type: 'error', code: 'NOT_IN_GROUP' });
+    // No record was created or written by the press.
+    expect(await store.get('app-a', group.groupId)).toBeUndefined();
+    const { client: leader } = await resumeWith(ts, group.leaderToken, { metadata: { m: 1 } });
+    await parked.next('group.joined');
+    expect((await store.get('app-a', group.groupId))!.finished.pids).toEqual([]);
+    await leader.expectNoMessage(60);
+    expect(leader.finishedCounts.every((c) => c.finished === 0)).toBe(true);
   });
 
   it('ignores a participant ID in the message: only the own flag changes', async () => {
