@@ -2,7 +2,7 @@
 - Path: full
 - Phase: architecture
 - Branch: feat/195-author-counted-sections
-- PR: pending (draft, base feat/194-author-notes-syntax)
+- PR: #197 (draft, base feat/194-author-notes-syntax)
 - Plan approved by user: no
 - Security-sensitive: no (local offline CLI; output still strictly validated by the reader)
 - Review rounds: 0
