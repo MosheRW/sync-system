@@ -1,6 +1,7 @@
+import type { ReactNode } from 'react';
 import type { ContentDocument, Direction, Page } from '../content/schema.js';
 import type { DisplayOptions, VerseBlockV2 } from '../content/schema-v2.js';
-import { effectiveOption } from '../direction/effective.js';
+import { blockLayout, effectiveJustify, effectiveOption } from '../direction/effective.js';
 import { useI18n } from '../i18n/index.js';
 import type { RepeatView } from '../repeat/view.js';
 import readingStyles from './ReadingScreen.module.css';
@@ -69,27 +70,53 @@ export function VerseBlock({
   pageIndex,
   repeat,
 }: VerseBlockProps) {
-  // A verse only exists in a v2 document; a v1 one has no display options.
+  // A verse only exists in a v2 or v3 document; a v1 one has no display options.
   const doc = document as DisplayOptions;
   const quoted = effectiveOption(doc, page, block, 'quoteMarks');
-  const justify = effectiveOption(doc, page, block, 'justify');
+  // The spread layout (#183, ADR 0036): full justify by default, the halves
+  // of a two-part verse spread across the line (row f).
+  const spread = blockLayout(document, page, block) === 'spread';
+  const justify = effectiveJustify(doc, page, block, spread ? 'spread' : 'standard');
   const hasLabel = block.label !== undefined;
   // Only without a label (AC7).
   const firstWord = !hasLabel && effectiveOption(doc, page, block, 'firstWordEmphasis');
+  const spreadParts = spread && block.parts !== undefined;
 
-  const className = [readingStyles.block, styles.verse, justify ? styles.justify : '']
+  // Class names come from constants only, never from file text (security C4).
+  const className = [
+    readingStyles.block,
+    styles.verse,
+    spread ? readingStyles.spreadText : '',
+    justify && !spread ? styles.justify : '',
+    // A text verse is one justify target; a parts verse's halves are (below).
+    justify && spread && !spreadParts ? readingStyles.spreadJustify : '',
+  ]
     .filter(Boolean)
     .join(' ');
+  const textTarget = justify && spread && !spreadParts ? { 'data-justify-target': '' } : {};
 
-  const verse = (
+  const label = hasLabel ? (
+    <>
+      <bdi className={styles.label} dir={dir}>
+        {block.label!.replace(/\s*[\r\n]+\s*/g, ' ')}
+      </bdi>{' '}
+    </>
+  ) : null;
+
+  const verse = spreadParts ? (
     <p className={className} dir={dir} lang={lang} data-block-index={index}>
-      {hasLabel ? (
-        <>
-          <bdi className={styles.label} dir={dir}>
-            {block.label!.replace(/\s*[\r\n]+\s*/g, ' ')}
-          </bdi>{' '}
-        </>
-      ) : null}
+      <SpreadParts
+        parts={block.parts!}
+        dir={dir}
+        label={label}
+        quoted={quoted}
+        firstWord={firstWord}
+        justify={justify}
+      />
+    </p>
+  ) : (
+    <p className={className} dir={dir} lang={lang} data-block-index={index} {...textTarget}>
+      {label}
       {/* The verse text (A, separator, B): quote marks go around it, not the label. */}
       <span className={quoted ? styles.quoted : undefined}>
         {block.parts !== undefined ? (
@@ -127,6 +154,47 @@ export function VerseBlock({
         blockIndex={index!}
       />
     </div>
+  );
+}
+
+/**
+ * A two-part verse in the spread layout (#183 design 4.6): two flex items,
+ * [label + A + separator] and [B]. The open quote hugs A, the close quote
+ * hugs B; the separator stays glued to the end of A. Each half is its own
+ * justify target for the last-line pass.
+ */
+function SpreadParts({
+  parts,
+  dir,
+  label,
+  quoted,
+  firstWord,
+  justify,
+}: {
+  parts: readonly [string, string];
+  dir: Direction;
+  label: ReactNode;
+  quoted: boolean;
+  firstWord: boolean;
+  justify: boolean;
+}) {
+  const half = justify ? readingStyles.spreadJustify : undefined;
+  const target = justify ? { 'data-justify-target': '' } : {};
+  return (
+    <span className={styles.partsRow}>
+      <span className={half} {...target}>
+        {label}
+        <bdi dir={dir} className={quoted ? styles.quoteOpen : undefined}>
+          <Text text={normalise(parts[0])} firstWord={firstWord} />
+        </bdi>
+        <span className={styles.separator}>{VERSE_SEPARATOR}</span>
+      </span>
+      <span className={half} {...target}>
+        <bdi dir={dir} className={quoted ? styles.quoteClose : undefined}>
+          {normalise(parts[1])}
+        </bdi>
+      </span>
+    </span>
   );
 }
 

@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { LoadedContent } from '../content/loader.js';
 import { buildRepeatTable } from '../content/repeat.js';
-import { documentDir } from '../direction/effective.js';
+import { documentDir, documentLayout } from '../direction/effective.js';
 import { type FlagStore, createFlagStore } from '../flags/flag-store.js';
 import { type Flags, useFlags } from '../flags/use-flags.js';
 import { useI18n } from '../i18n/index.js';
@@ -97,6 +97,8 @@ export function ReadingScreen({
   const { t, format } = useI18n();
   const { document: doc } = content;
   const docDir = documentDir(doc);
+  // The document's layout sets the column and the header (#183 rows e, g).
+  const spreadDoc = documentLayout(doc) === 'spread';
   const total = doc.pages.length;
   const articleRef = useRef<HTMLElement>(null);
   // Swipes count anywhere between the header and the nav bar, not only
@@ -287,7 +289,7 @@ export function ReadingScreen({
           ref={articleRef}
           id={ARTICLE_ID}
           tabIndex={-1}
-          className={styles.article}
+          className={spreadDoc ? `${styles.article} ${styles.articleSpread}` : styles.article}
           dir={docDir}
           lang={doc.lang}
           aria-label={doc.title?.replace(/\s*[\r\n]+\s*/g, ' ') ?? t.readingFallbackName}

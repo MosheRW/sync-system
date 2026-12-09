@@ -140,15 +140,50 @@
 
 /* Block spacing by margins, after .block so it wins (#123 design 4.5); verse
    runs tighten it in Verses.module.css. Hidden blocks are not in the DOM, so
-   only visible neighbours count. */
+   only visible neighbours count. The custom property is set only on spread
+   pages (#183 row d), so a standard page computes exactly as before. */
 .page > * + * {
-  margin-block-start: var(--space-4);
+  margin-block-start: var(--page-block-gap, var(--space-4));
 }
 
 .heading {
   font-size: var(--text-xl);
   line-height: var(--text-xl-lh);
   font-weight: var(--weight-strong);
+}
+
+/* The spread layout (#183, ADR 0036). Only books, pages and blocks that opt
+   in get these classes; values come from the --spread-* tokens. */
+
+/* Row d: a page whose effective layout is spread. */
+.pageSpread {
+  --page-block-gap: var(--spread-block-gap);
+  --verse-run-gap: calc(var(--spread-block-gap) / 3);
+}
+
+/* Rows b, c: verse and paragraph text of a spread block. Sizes stay in rem
+   (through the tokens), so text size settings and zoom still scale them. */
+.spreadText {
+  font-size: calc(var(--text-body) * var(--spread-scale));
+  word-spacing: var(--spread-word-spacing);
+}
+
+/* Row c: a spread heading (never justified, no extra word spacing). */
+.spreadHeading {
+  font-size: calc(var(--text-xl) * var(--spread-scale));
+}
+
+/* Row a: full justify. The last line stays at the start side until the
+   last-line pass finds it long enough (data-last-line="fill"). */
+.spreadJustify {
+  text-align: justify;
+  text-align-last: start;
+  text-justify: inter-word;
+  hyphens: manual;
+}
+
+.spreadJustify[data-last-line='fill'] {
+  text-align-last: justify;
 }
 
 .pageFrame {
@@ -292,4 +327,11 @@
     max-inline-size: calc(var(--measure-text) + 2 * var(--space-8));
     padding-inline: var(--space-8);
   }
+}
+
+/* Row e: the reading column of a spread book, at every width. After the
+   640px block so it wins there too. */
+.articleSpread {
+  max-inline-size: calc(var(--measure-spread) + 2 * var(--spread-pad));
+  padding-inline: var(--spread-pad);
 }

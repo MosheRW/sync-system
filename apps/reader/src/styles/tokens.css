@@ -93,10 +93,25 @@
   --z-overlay: 3;
   --z-modal: 10;
 
+  /* The spread reading layout (#183 design 10, ADR 0036): only books that opt
+     in with `layout: "spread"` use these. */
+  --measure-spread: 35.4375rem;
+  --spread-pad: 4vw;
+  --spread-word-spacing: 0.5vmin;
+  --spread-scale: 1;
+  --spread-block-gap: clamp(var(--space-2), 3vh, var(--space-12));
+
   --duration-fast: 120ms;
   --duration-page: 200ms;
   --duration-sheet: 200ms;
   --easing: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Spread text at 150% from 430px up, 100% below (#183 row c). */
+@media (min-width: 430px) {
+  :root {
+    --spread-scale: 1.5;
+  }
 }
 
 @media (min-width: 640px) {
