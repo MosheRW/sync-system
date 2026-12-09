@@ -1,12 +1,13 @@
 # State: #185 feat: finished button
 - Path: full
-- Phase: implementation
+- Phase: validation
 - Branch: feat/185-finished-button
 - PR: #188
 - Plan approved by user: yes (Gate 2, 2026-12-08)
 - Security-sensitive: yes
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
+- QA verdict (round 1, 046b6cc): PASS (host checks + RELEASING.md step 2 MODE=check in Docker with Redis all pass; 34/34 criteria met)
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - designer: sonnet (NEXT_MODEL from pm; small UI) → DONE
@@ -14,6 +15,7 @@
 - architect: opus (NEXT_MODEL + rule: protocol/security) → DONE
 - security plan: opus (rule) → PASS
 - engineer implement: opus (rule: security-sensitive; architect Implementer model) → DONE
+- qa: opus (NEXT_MODEL; security-sensitive, 5 packages) → PASS
 ## Open questions
 - none
 ## Gate 2 decisions (2026-12-08)
