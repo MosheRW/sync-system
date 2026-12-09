@@ -1,5 +1,5 @@
 import { type FinishedState, SyncClientError } from '@mosherw/sync-system-react';
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connected } from './helpers/fake-sync-client.js';
 import { keepFinishedFor } from '../src/group/position.js';
@@ -171,6 +171,21 @@ describe('leader count (#185 design 5, 6)', () => {
       vi.advanceTimersByTime(1500);
     });
     expect(screen.getAllByText('Everyone has finished this page.')).toHaveLength(1);
+  });
+
+  it('is hidden while previewing, in the nav bar and the Group panel', async () => {
+    largeScreen();
+    await leader({ ...ON, count: { finished: 3, total: 5 } });
+    const counts = () => document.querySelectorAll('[data-finished-count]');
+    expect(counts()).toHaveLength(2);
+    const panel = screen.getByRole('complementary', { name: 'Your group' });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Preview pages' }));
+    expect(counts()).toHaveLength(0);
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    expect(counts()).toHaveLength(0);
+    fireEvent.click(within(panel).getByRole('button', { name: 'Return to group' }));
+    expect(counts()).toHaveLength(2);
+    expect(count()!.querySelector('[aria-hidden="true"]')!.textContent).toBe('3/5 finished');
   });
 
   it('a flicker shorter than 1 s is not announced', async () => {
