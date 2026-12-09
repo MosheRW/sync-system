@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import type { Block, ContentDocument, Page } from '../content/schema.js';
 import type { RepeatView } from '../repeat/view.js';
-import { blockDir } from '../direction/effective.js';
+import { blockDir, blockLayout, effectiveJustify, pageLayout } from '../direction/effective.js';
+import type { DisplayOptions } from '../content/schema-v2.js';
 import { InstructionBlock } from './InstructionBlock.js';
 import styles from './ReadingScreen.module.css';
 import { VerseBlock } from './VerseBlock.js';
@@ -50,20 +51,37 @@ export function ContentBlock({ doc, page, block, index, pageIndex, repeat }: Con
     return <InstructionBlock block={block} dir={dir} lang={lang} index={index} />;
   }
   const text = normaliseLineBreaks(block.text);
+  // The spread layout (#183, ADR 0036): constant class names only (C4).
+  const spread = blockLayout(doc, page, block) === 'spread';
   if (block.type === 'heading') {
+    // Headings are never justified; only their size follows the layout.
+    const className = [styles.block, styles.heading, spread ? styles.spreadHeading : '']
+      .filter(Boolean)
+      .join(' ');
     return (
-      <h2
-        className={`${styles.block} ${styles.heading}`}
-        dir={dir}
-        lang={lang}
-        data-block-index={index}
-      >
+      <h2 className={className} dir={dir} lang={lang} data-block-index={index}>
         {text}
       </h2>
     );
   }
+  // A spread paragraph is justified unless the page or document says
+  // `justify: false` (paragraphs have no `justify` of their own).
+  const justify = spread && effectiveJustify(doc as DisplayOptions, page, undefined, 'spread');
+  const className = [
+    styles.block,
+    spread ? styles.spreadText : '',
+    justify ? styles.spreadJustify : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
   return (
-    <p className={styles.block} dir={dir} lang={lang} data-block-index={index}>
+    <p
+      className={className}
+      dir={dir}
+      lang={lang}
+      data-block-index={index}
+      {...(justify ? { 'data-justify-target': '' } : {})}
+    >
       {text}
     </p>
   );
@@ -107,8 +125,11 @@ export function PageView({
   repeat?: RepeatView | undefined;
 }) {
   const shown = visibleBlocks(page, on);
+  // Row d (#183): the block gap of a spread page.
+  const className =
+    pageLayout(doc, page) === 'spread' ? `${styles.page} ${styles.pageSpread}` : styles.page;
   return (
-    <div className={styles.page} lang={page.lang}>
+    <div className={className} lang={page.lang}>
       {shown.length === 0
         ? allHidden
         : shown.map(({ block, index }) => (

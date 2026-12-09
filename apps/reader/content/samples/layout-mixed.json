@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 3,
+  "contentId": "samples/layout-mixed",
+  "title": "טיול בגשם",
+  "lang": "he",
+  "dir": "rtl",
+  "layout": "spread",
+  "pages": [
+    {
+      "quoteMarks": true,
+      "blocks": [
+        { "type": "heading", "text": "בוקר בשביל" },
+        { "type": "instruction", "text": "קוראים בנחת:" },
+        {
+          "type": "verse",
+          "label": "א",
+          "text": "הבוקר עלה לאט מעל הגבעות, והאור נח על העצים הגבוהים שליד הדרך הישנה. ציפורים קטנות עברו בין הענפים, והרוח הביאה ריח של אדמה רטובה אחרי הגשם הראשון של הסתיו הקר, ושקט גדול ירד על כל המקום."
+        },
+        {
+          "type": "verse",
+          "label": "ב",
+          "text": "השביל ירד אל הנחל, עבר ליד גדר אבנים נמוכה, ונעלם בין השיחים הירוקים שצמחו לאורך המים השקטים. כן."
+        },
+        { "type": "verse", "parts": ["העננים נעים לאט", "והשמש מציצה ביניהם"] },
+        {
+          "type": "verse",
+          "parts": [
+            "הגשם ירד כל הלילה על הגגות האדומים של הכפר הקטן",
+            "ובבוקר נשארו שלוליות רחבות ברחובות הצרים"
+          ]
+        },
+        { "type": "verse", "text": "הדרך ארוכה.", "justify": false },
+        {
+          "text": "בצהריים ישבנו מתחת לעץ אלון רחב, אכלנו לחם ותפוחים, והסתכלנו על העננים שנעו מעל העמק הירוק."
+        }
+      ]
+    },
+    {
+      "dir": "ltr",
+      "lang": "en",
+      "blocks": [
+        { "type": "heading", "text": "A walk by the river" },
+        {
+          "text": "The path follows the river for a long while, past an old stone wall and a row of tall poplars that lean a little in the wind."
+        },
+        {
+          "text": "At the bridge the water is shallow and clear, and small fish rest in the shade of the reeds near the bank."
+        },
+        {
+          "type": "verse",
+          "label": "1",
+          "parts": ["Rain on the road", "and wind in the trees"]
+        }
+      ]
+    },
+    {
+      "dir": "rtl",
+      "lang": "ar",
+      "blocks": [
+        { "type": "heading", "text": "الطريق" },
+        {
+          "text": "الطريق طويل والأشجار عالية على جانبيه، والريح تحمل رائحة المطر من التلال البعيدة إلى الوادي الأخضر."
+        }
+      ]
+    },
+    {
+      "blocks": [
+        { "text": "בערב חזרנו הביתה בשביל אחר, עייפים ושמחים, והשמיים התבהרו לאט מעל הגבעות." },
+        { "text": "הלילה היה שקט." }
+      ]
+    },
+    {
+      "layout": "standard",
+      "blocks": [
+        { "type": "heading", "text": "עמוד רגיל" },
+        { "text": "בעמוד הזה הרווחים בין הפסקאות רגילים." },
+        { "text": "והטקסט כאן נשאר בגודל הרגיל, בלי יישור לשני הצדדים." }
+      ]
+    }
+  ]
+}

@@ -72,7 +72,7 @@
 .verseRow + .verse,
 .verseRow + .verseRow,
 .instruction + .verseRow {
-  margin-block-start: var(--space-2);
+  margin-block-start: var(--verse-run-gap, var(--space-2));
 }
 
 /* A verse with a repeat counter (#124 design 4.1): the counter sits at the
@@ -90,4 +90,32 @@
 .verseRow > .verse {
   flex: 1 1 16rem;
   min-inline-size: 0;
+}
+
+/* Row f (#183 design 4.6): a spread two-part verse lays its halves out as
+   flex items, A (with its label and the separator) at the start edge and B
+   at the end edge; B wraps under A when both do not fit. */
+.partsRow {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: var(--spread-word-spacing);
+}
+
+.partsRow > * {
+  min-inline-size: 0;
+}
+
+/* The quote marks hug the text: the open quote on A, the close quote on B,
+   so they never become flex items of their own (generated, never copied). */
+.quoteOpen::before {
+  content: open-quote;
+  color: var(--color-text-muted);
+  font-weight: normal;
+}
+
+.quoteClose::after {
+  content: close-quote;
+  color: var(--color-text-muted);
+  font-weight: normal;
 }

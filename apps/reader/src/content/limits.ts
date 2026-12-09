@@ -40,13 +40,19 @@ export const CONTENT_LIMITS_V2 = {
   countedVerses: 256,
 } as const;
 
+/**
+ * Schema v3 limits (ADR 0036): v3 adds only the enum `layout`, so the v2
+ * caps apply unchanged. No new caps.
+ */
+export const CONTENT_LIMITS_V3 = CONTENT_LIMITS_V2;
+
 /** Schema versions this app can render (AC3, AC17). */
 export interface SchemaRange {
   readonly min: number;
   readonly max: number;
 }
 
-export const SUPPORTED_SCHEMA: SchemaRange = Object.freeze({ min: 1, max: 2 });
+export const SUPPORTED_SCHEMA: SchemaRange = Object.freeze({ min: 1, max: 3 });
 
 /** Longest value quoted from a file or a URL in error details (design.md 8). */
 export const QUOTE_MAX_LENGTH = 40;

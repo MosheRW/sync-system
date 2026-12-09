@@ -437,6 +437,17 @@ it), and zod runs in `jitless` mode (`src/content/zod.ts`, `buildJitless` in
 `@mosherw/sync-system-protocol`) so it never probes `Function`. Keep it that way.
 Browsers without Trusted Types support ignore both directives.
 
+One classic (non-module) script runs before the app: `/theme-init.js`
+(`public/theme-init.js`, #183,
+[ADR 0036](../../docs/decisions/0036-content-schema-v3-layout-and-theme-setting.md)
+F1). It is a static same-origin file loaded by
+`<script src="/theme-init.js"></script>` first in `<head>`, so `script-src
+'self'` allows it with no CSP change, no inline script, hash or nonce. It
+reads the saved theme and sets `data-theme` on `<html>` before the first
+paint, so a dark choice never flashes light. It uses no sink (no HTML, no
+`eval`, no network) and writes nothing; `test/build-output.node.test.ts`
+pins the exact tag, its place, its bytes and its size.
+
 To add a policy anyway (say a new dependency needs one): name it in the
 CSP (`trusted-types <name>`; never `*`, `default` or `'allow-duplicates'`),
 describe it here, and get a security plan review first. The bundle
@@ -525,7 +536,7 @@ each starting and ending with a letter or digit, no `..` anywhere; namespace
 
 ### Schema-version policy
 
-The app declares the schema versions it can render: currently **1 to 2**. The
+The app declares the schema versions it can render: currently **1 to 3**. The
 version is checked before anything else in the file:
 
 | `schemaVersion`                         | Result                                  |
@@ -677,6 +688,80 @@ too many). Files without `repeat` keep their fingerprints. The verse `label` and
 (U+061C, U+200E, U+200F, U+202A-U+202E, U+2066-U+2069), so two labels can't
 look alike or show in a misleading order; body text keeps them.
 
+## Content schema version 3
+
+Version 3 ([ADR 0036](../../docs/decisions/0036-content-schema-v3-layout-and-theme-setting.md),
+#183) is version 2 plus one optional field, `layout`, that turns on the
+**spread** reading layout for a book, a page or a block. Every version 2
+field, rule and limit applies unchanged, and there are no new limits. A
+version 1 or 2 file that uses `layout` is refused (unknown field); a version 2
+file keeps its meaning and its fingerprint.
+
+```ts
+type Layout = 'standard' | 'spread';
+interface ContentDocumentV3 extends Omit<ContentDocumentV2, 'schemaVersion' | 'pages'> {
+  schemaVersion: 3;
+  layout?: Layout; // the header and the column, and the default for pages and blocks
+  pages: PageV3[];
+}
+interface PageV3 extends Omit<PageV2, 'blocks'> {
+  layout?: Layout; // the gap between this page's blocks, and the default for its blocks
+  blocks: BlockV3[];
+}
+// `layout?: Layout` is allowed on paragraph, heading and verse blocks; on an
+// instruction it is refused as an unknown field.
+```
+
+`layout` follows the placement rule of the display options: the block's own
+value, else its page's, else the document's, else `"standard"`. A
+`"standard"` at a lower level switches an inherited `"spread"` off. What each
+level controls:
+
+| Level                    | Controls                                                                                                                                                                                                          |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Document `layout`        | The header becomes a centred banner (book title over the page's first visible heading; no heading, no second line) and the reading column is 567px (35.4375rem) wide with 4vw padding at every width.             |
+| Effective page `layout`  | The gap between the page's blocks is `clamp(0.5rem, 3vh, 3rem)`; a verse run (verse after verse or after an instruction) gets a third of it.                                                                      |
+| Effective block `layout` | Verse and paragraph text is fully justified, last line included, with 0.5vmin extra word spacing; verse, paragraph and heading text is 150% from 430px wide up (100% below); a two-part verse spreads its halves. |
+
+In a spread block, full justify is **on by default**; an explicit
+`"justify": false` on the verse, its page or the document turns it off
+(closest wins). A last line shorter than half the line stays at the start
+side instead of being stretched. Headings and instruction lines are never
+justified, and instructions and repeat counters keep their size. A two-part
+verse puts its first half (with its label and the dash) at the start edge
+and its second half at the end edge, and wraps the second half under the
+first when both don't fit. The light/dark theme control is not part of the
+layout: every book has it (see
+[Reloads, phone locks and storage](#reloads-phone-locks-and-storage)).
+
+Example (invented text; `samples/layout-mixed.json` is a longer one):
+
+```json
+{
+  "schemaVersion": 3,
+  "contentId": "acme/walk",
+  "title": "A walk",
+  "lang": "en",
+  "layout": "spread",
+  "pages": [
+    {
+      "blocks": [
+        { "type": "heading", "text": "Morning" },
+        { "type": "verse", "parts": ["The sky is clear", "and the road is long"] },
+        { "type": "verse", "text": "Rain on the stones.", "justify": false }
+      ]
+    },
+    { "layout": "standard", "blocks": [{ "text": "This page keeps the standard layout." }] }
+  ]
+}
+```
+
+Version 3 is still open: #186 and #184 add their fields to it in the same
+release. No reader release is cut until the whole stack (up to #190) has
+merged; after that release version 3 is frozen and any further change means
+version 4. Readers up to version 2 refuse a version 3 file with "This text
+needs a newer app". The authoring aid still writes version 2.
+
 ## Fingerprint
 
 The app computes the fingerprint of every text it loads; a file never declares
@@ -763,6 +848,48 @@ the fingerprint covers the whole file, whatever the reader shows. Test vector
 ```
 
 Fingerprint: `0c6a8c82af2b61e57f36061c1e250e4d0084abcd6b08279ccdeeb3ce9ec9b126`
+
+Version 3 uses the same algorithm; `layout` counts like every other field,
+so adding, removing or changing it changes the fingerprint. Test vector
+(`test/fixtures/fingerprint-vector-v3.json`, invented text):
+
+```json
+{
+  "schemaVersion": 3,
+  "contentId": "acme/fingerprint-vector-v3",
+  "title": "טיול בגשם",
+  "dir": "rtl",
+  "lang": "he",
+  "layout": "spread",
+  "flags": [{ "id": "evening", "label": "ערב" }],
+  "pages": [
+    {
+      "quoteMarks": true,
+      "blocks": [
+        { "type": "heading", "text": "בוקר" },
+        { "type": "instruction", "text": "קוראים לאט:", "when": "evening" },
+        { "type": "verse", "label": "א", "text": "הרוח נושבת בין העצים" },
+        { "type": "verse", "parts": ["השמים בהירים", "והדרך ארוכה"], "justify": false }
+      ]
+    },
+    {
+      "dir": "ltr",
+      "lang": "en",
+      "layout": "standard",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "text": "The path turns left at the old bridge.",
+          "layout": "spread"
+        },
+        { "type": "verse", "label": "1", "text": "Rain falls softly on the stones.", "repeat": 3 }
+      ]
+    }
+  ]
+}
+```
+
+Fingerprint: `e8ce6d38d7a31f7a576eb1115f0c619cb3e5125dd92081c498c25bf2c989a424`
 
 ### Group metadata and comparison
 
@@ -1269,6 +1396,21 @@ the site's data) removes the key. A stored value that is not valid is deleted.
 When storage is blocked or full, flags still work until the page is closed,
 and the sheet says they can't be saved. Flags are never sent to the sync
 server, never put in a URL and never change the page index.
+
+The theme setting (#183,
+[ADR 0036](../../docs/decisions/0036-content-schema-v3-layout-and-theme-setting.md))
+is the only other thing in `localStorage`: one key, `reader:v1:theme`,
+holding exactly `light` or `dark`. Nothing else is stored for the theme.
+The theme control in every reading header cycles **system**, **light** and
+**dark**; choosing **system** removes the key, so a reader who never picks a
+theme stores nothing and follows the device setting. The setting is
+device-wide (every book, the library and status screens), applies before the
+first paint (`/theme-init.js`, see [Trusted Types](#trusted-types)) and
+follows other open tabs. Any other stored value is deleted. When storage is
+blocked or full, the control still works until the page is closed, silently.
+The theme is never sent to the sync server, never put in a URL and never
+changes the page. To clear it, set the control to **system** or clear the
+site's data.
 
 ### End-to-end checks
 

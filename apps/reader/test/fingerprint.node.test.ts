@@ -202,3 +202,51 @@ describe('computeFingerprint with verse repeat (#124 AC2, C12)', () => {
     expect(await computeFingerprint(parsed(text))).toBe(await withRepeat(2));
   });
 });
+
+const vectorV3Text = readFileSync(
+  join(import.meta.dirname, 'fixtures', 'fingerprint-vector-v3.json'),
+  'utf8',
+);
+
+/**
+ * The documented v3 test vector (#183, ADR 0036; also in
+ * apps/reader/README.md). Invented text. Cross-checked with Python
+ * `json.dumps(sort_keys=True, separators=(',', ':'), ensure_ascii=False)` +
+ * SHA-256 (ASCII keys only).
+ */
+const VECTOR_V3_FINGERPRINT = 'e8ce6d38d7a31f7a576eb1115f0c619cb3e5125dd92081c498c25bf2c989a424';
+
+function variantV3(change: (doc: DocV2) => void): Promise<string> {
+  const doc = JSON.parse(vectorV3Text) as DocV2;
+  change(doc);
+  return computeFingerprint(parsed(JSON.stringify(doc)));
+}
+
+describe('computeFingerprint for schema v3 (#183, ADR 0036)', () => {
+  it('matches the documented v3 vector', async () => {
+    expect(await computeFingerprint(parsed(vectorV3Text))).toBe(VECTOR_V3_FINGERPRINT);
+  });
+
+  it('keeps the v1 and v2 vectors unchanged', async () => {
+    expect(await computeFingerprint(parsed(vectorText))).toBe(VECTOR_FINGERPRINT);
+    expect(await computeFingerprint(parsed(vectorV2Text))).toBe(VECTOR_V2_FINGERPRINT);
+  });
+
+  it('hashes the raw file value and the validated value the same (C3)', async () => {
+    const raw = JSON.parse(vectorV3Text) as CanonicalJsonValue;
+    const validated = parsed(vectorV3Text);
+    expect(validated).toEqual(raw);
+    expect(await computeFingerprint(validated)).toBe(await computeFingerprint(raw));
+  });
+
+  it.each<[string, (doc: DocV2) => void]>([
+    ['document layout', (d) => (d['layout'] = 'standard')],
+    ['document layout removed', (d) => delete d['layout']],
+    ['page layout', (d) => (d.pages[1]!['layout'] = 'spread')],
+    ['page layout added', (d) => (d.pages[0]!['layout'] = 'spread')],
+    ['block layout', (d) => (d.pages[1]!.blocks[0]!['layout'] = 'standard')],
+    ['block layout added', (d) => (d.pages[0]!.blocks[2]!['layout'] = 'spread')],
+  ])('changes when the %s changes', async (_what, change) => {
+    expect(await variantV3(change)).not.toBe(VECTOR_V3_FINGERPRINT);
+  });
+});

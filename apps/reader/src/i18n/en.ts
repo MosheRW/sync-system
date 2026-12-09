@@ -442,6 +442,12 @@ export const en = {
   repeatResetTitle: 'Reset the counter?',
   repeatResetBody: 'Everyone in the group will see it go back to 0.',
   repeatResetConfirm: 'Reset',
+  // #183 theme control (design 5.2)
+  themeSystem: 'system',
+  themeLight: 'light',
+  themeDark: 'dark',
+  themeToggleName: 'Theme: {current}. Switch to {next}',
+  themeAnnounce: 'Theme: {theme}',
 };
 
 export type Messages = { readonly [K in keyof typeof en]: string };
