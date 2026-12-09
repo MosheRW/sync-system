@@ -11,6 +11,7 @@ import { BOOK_PATH, expect, readerUrl, startGroup, test } from './helpers/fixtur
 const TRUSTED_TYPES = ["require-trusted-types-for 'script'", "trusted-types 'none'"];
 
 const BOOKS: readonly { id: string; pages: number }[] = [
+  { id: 'samples/emphasis-mixed', pages: 3 },
   { id: 'samples/mixed-en-he', pages: 2 },
   { id: 'samples/mixed-he-en', pages: 2 },
   { id: 'samples/layout-mixed', pages: 5 },

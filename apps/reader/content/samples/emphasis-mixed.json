@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 3,
+  "contentId": "samples/emphasis-mixed",
+  "title": "הדגשות בדרך",
+  "lang": "he",
+  "dir": "rtl",
+  "pages": [
+    {
+      "firstWordEmphasis": true,
+      "quoteMarks": true,
+      "blocks": [
+        { "type": "heading", "text": "בוקר בשביל" },
+        { "type": "verse", "text": "**הרוח** נושבת *בין העצים* הגבוהים" },
+        { "type": "verse", "text": "הגשם יורד ***בשקט גמור*** על האבנים" },
+        { "type": "verse", "parts": ["*העננים* נעים לאט", "והשמש **מציצה** ביניהם"] },
+        { "type": "verse", "text": "כוכבית אחת נשארת: \\*כך\\*", "firstWordEmphasis": false },
+        { "text": "בצהריים ישבנו מתחת לעץ *רחב*, ואכלנו **לחם ותפוחים**." }
+      ]
+    },
+    {
+      "dir": "ltr",
+      "lang": "en",
+      "firstWordEmphasis": true,
+      "quoteMarks": true,
+      "blocks": [
+        { "type": "heading", "text": "A walk *by* the river" },
+        { "type": "verse", "text": "The **path** turns *left* at the old bridge." },
+        { "type": "verse", "text": "Rain falls ***softly*** on the stones[^n1]." },
+        {
+          "text": "A sign by the gate says <img src=x onerror=\"window.__xss=1\"> and **<script>window.__xss=2</script>**, and nothing happens."
+        }
+      ]
+    },
+    {
+      "dir": "rtl",
+      "lang": "ar",
+      "blocks": [
+        { "type": "verse", "text": "تهب **الرياح** بين *الأشجار العالية*" },
+        { "text": "جلسنا تحت *شجرة* كبيرة وأكلنا **الخبز**." }
+      ]
+    }
+  ]
+}
