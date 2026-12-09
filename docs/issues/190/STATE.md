@@ -6,11 +6,12 @@
 - Plan approved by user: no
 - Security-sensitive: yes (new nested `section` structure in untrusted v3 content; position decoder length now covers sections; see architecture.md 11)
 - Review rounds: 0
-- Last updated by: architect
+- Last updated by: security
 - Stack: #183 (bottom) → #186 → #184 → #190; merge bottom-up. Stacked on #184.
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect architecture: opus (default) → DONE (ADR 0040 Proposed; recommends engineer on opus)
+- security plan: opus (rule) → PASS (0 critical, 0 high, 1 medium M1, 3 low L1-L3; required controls S1-S14 in security.md)
 ## Gate 1 decisions (user, 2026-12-09)
 - Counted section = a wrapper block (`section` with `repeat` and its own `blocks`); cannot cross pages; ADR decides details.
 - A verse with its own `repeat` inside a counted section is forbidden (validator error).
