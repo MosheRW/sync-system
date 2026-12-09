@@ -8,7 +8,15 @@ import type { Messages } from '../i18n/en.js';
  * server's `message` text is never shown (R19).
  */
 export type LeaderAction =
-  'setVice' | 'clearVice' | 'remove' | 'lock' | 'unlock' | 'bring' | 'keepAlive' | 'takeBack';
+  | 'setVice'
+  | 'clearVice'
+  | 'remove'
+  | 'lock'
+  | 'unlock'
+  | 'bring'
+  | 'keepAlive'
+  | 'takeBack'
+  | 'finishedSwitch';
 
 export interface LeaderError {
   readonly key: keyof Messages;

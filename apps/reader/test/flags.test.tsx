@@ -275,7 +275,9 @@ describe('flags stay on this device (#123 AC19, security C11)', () => {
     const [metadata] = client.args('createGroup') as [Record<string, unknown>];
     expect(Object.keys(metadata).sort()).toEqual(['contentId', 'fingerprint', 'schemaVersion']);
     expect(metadata['schemaVersion']).toBe(2);
-    expect(client.calls.get('updatePosition')).toEqual([[{ v: 1, pageIndex: 1 }]]);
+    expect(client.calls.get('updatePosition')).toEqual([
+      [{ v: 1, pageIndex: 1 }, { keepFinished: false }],
+    ]);
     const everything = JSON.stringify([...client.calls.entries()]);
     expect(everything).not.toContain('morning');
     expect(everything).not.toContain('Morning');

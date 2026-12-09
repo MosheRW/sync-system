@@ -1,5 +1,12 @@
+import { useFinished } from '@mosherw/sync-system-react';
+import { useId, useState } from 'react';
+import { leaderActionError } from '../../group/leader-errors.js';
+import { useActionError } from '../../group/use-retry-wait.js';
 import { useI18n } from '../../i18n/index.js';
+import flagStyles from '../Flags.module.css';
+import { ActionErrorLine } from './controls.js';
 import styles from './finished.module.css';
+import groupStyles from './group.module.css';
 import { Num, Template } from './Template.js';
 
 function Check() {
@@ -134,5 +141,72 @@ export function FinishedRowView(props: FinishedRowViewProps) {
         </p>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The leader's "Finished button for members" switch (#185 design 5): the
+ * `FlagSwitch` row look, a hint, a pending state with the thumb at the
+ * target, the leader-action error line, and an announcement on success.
+ * Shown only when the server supports the button.
+ */
+export function FinishedSwitch({
+  announce,
+  onActivity,
+}: {
+  announce: (text: string) => void;
+  /** A leader action succeeded (#25 8.3). */
+  onActivity?: () => void;
+}) {
+  const { t, dir } = useI18n();
+  const finished = useFinished();
+  const error = useActionError();
+  const hintId = useId();
+  const [target, setTarget] = useState<boolean | null>(null);
+  if (!finished.supported) return null;
+  const { setEnabled } = finished;
+  const pending = setEnabled.pending;
+  const shown = pending && target !== null ? target : finished.enabled;
+  const off = pending || error.waitLeft > 0;
+  const run = () => {
+    if (off) return;
+    const next = !finished.enabled;
+    setTarget(next);
+    error.clear();
+    void setEnabled.run(next).then((result) => {
+      setTarget(null);
+      if (result.ok) {
+        onActivity?.();
+        announce(next ? t.announceFinishedOn : t.announceFinishedOff);
+        return;
+      }
+      error.set(leaderActionError('finishedSwitch', result.error));
+    });
+  };
+  return (
+    <>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={shown}
+        aria-disabled={off ? 'true' : undefined}
+        aria-describedby={hintId}
+        className={flagStyles.switchRow}
+        dir={dir}
+        onClick={run}
+      >
+        <span className={flagStyles.switchLabel}>{t.finishedSwitchLabel}</span>
+        <span className={flagStyles.stateWord} aria-hidden="true">
+          {shown ? t.finishedOn : t.finishedOff}
+        </span>
+        <span className={flagStyles.track} aria-hidden="true">
+          <span className={flagStyles.thumb} />
+        </span>
+      </button>
+      <p id={hintId} className={groupStyles.muted}>
+        {t.finishedSwitchHint}
+      </p>
+      <ActionErrorLine state={error} />
+    </>
   );
 }

@@ -2,7 +2,8 @@ import { type FinishedState, SyncClientError } from '@mosherw/sync-system-react'
 import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connected } from './helpers/fake-sync-client.js';
-import { CODES, localMetadata, renderGroupApp } from './helpers/group.js';
+import { keepFinishedFor } from '../src/group/position.js';
+import { CODES, largeScreen, localMetadata, renderGroupApp } from './helpers/group.js';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -184,5 +185,63 @@ describe('leader count (#185 design 5, 6)', () => {
       vi.advanceTimersByTime(2000);
     });
     expect(live()).not.toBe('Everyone has finished this page.');
+  });
+});
+
+describe('keepFinishedFor (#185)', () => {
+  it('keeps only on the group page', () => {
+    expect(keepFinishedFor(2, 2)).toEqual({ keepFinished: true });
+    expect(keepFinishedFor(3, 2)).toEqual({ keepFinished: false });
+    expect(keepFinishedFor(0, null)).toEqual({ keepFinished: false });
+  });
+});
+
+describe('leader switch (#185 design 5)', () => {
+  const sw = () => screen.queryByRole('switch', { name: 'Finished button for members' });
+
+  async function leaderWithPanel(finished: FinishedState | null) {
+    largeScreen();
+    return leader(finished);
+  }
+
+  it('is absent without server support', async () => {
+    await leaderWithPanel(null);
+    expect(sw()).toBeNull();
+  });
+
+  it('shows the state, the hint, and turns the button off with an announcement', async () => {
+    const client = await leaderWithPanel({ ...ON, count: { finished: 1, total: 3 } });
+    const toggle = sw()!;
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(document.getElementById(toggle.getAttribute('aria-describedby')!)!.textContent).toBe(
+      'Members can tell you quietly when they have finished a page. You only see a count.',
+    );
+    // The second count, under the switch.
+    expect(document.querySelectorAll('[data-finished-count]')).toHaveLength(2);
+    fireEvent.click(toggle);
+    expect(client.args('setFinishedEnabled')).toEqual([false]);
+    // Pending: the thumb is at the target; clicks are ignored.
+    expect(sw()!.getAttribute('aria-checked')).toBe('false');
+    expect(sw()!.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(sw()!);
+    expect(client.count('setFinishedEnabled')).toBe(1);
+    act(() => client.patchGroup({ finished: { enabled: false, pressed: false, count: null } }));
+    client.lastPending('setFinishedEnabled').resolve(undefined);
+    await flush();
+    expect(sw()!.getAttribute('aria-checked')).toBe('false');
+    expect(live()).toBe('Finished button is off for members.');
+    expect(document.querySelectorAll('[data-finished-count]')).toHaveLength(0);
+  });
+
+  it('shows the leader-action error and goes back to the server state', async () => {
+    const client = await leaderWithPanel(ON);
+    fireEvent.click(sw()!);
+    await act(async () => {
+      client.lastPending('setFinishedEnabled').reject(new SyncClientError('NOT_CONNECTED'));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(sw()!.getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('alert').textContent).not.toBe('');
   });
 });

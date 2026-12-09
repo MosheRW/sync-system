@@ -7,7 +7,7 @@ import { type RemoteAnnouncer, createRemoteAnnouncer } from '../repeat/announce-
 import { type Counts, reset as resetCount, sameCounts, tap, zeros } from '../repeat/counts.js';
 import { useRepeatCounts } from '../repeat/use-repeat-counts.js';
 import { type RepeatView, countInfo } from '../repeat/view.js';
-import { decodeGroupPosition, encodePosition } from './position.js';
+import { decodeGroupPosition, encodePosition, keepFinishedFor } from './position.js';
 
 export interface GroupRepeatOptions {
   table: RepeatTable;
@@ -136,9 +136,11 @@ export function useGroupRepeat(options: GroupRepeatOptions): GroupRepeat {
   /** One position update with these counts on the group's page (C5, C6). */
   const send = useCallback((counts: Counts) => {
     const { position: current, ownIndex, leaderActivity } = optionsRef.current;
-    const page = decodedRef.current?.pageIndex ?? ownIndex();
-    // The hook returns an ActionResult and never throws (security M1).
-    current.updatePosition(encodePosition(page, counts));
+    const groupPage = decodedRef.current?.pageIndex ?? null;
+    const page = groupPage ?? ownIndex();
+    // The hook returns an ActionResult and never throws (security M1). A
+    // count on the group's page keeps the finished flags (#185).
+    current.updatePosition(encodePosition(page, counts), keepFinishedFor(page, groupPage));
     leaderActivity();
   }, []);
 

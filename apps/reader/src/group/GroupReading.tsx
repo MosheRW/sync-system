@@ -25,7 +25,11 @@ import { BannerSlot } from '../components/group/BannerSlot.js';
 import { ConfirmDialog } from '../components/group/ConfirmDialog.js';
 import { Button, NoticeBar } from '../components/group/controls.js';
 import { CREATE_FORM_ID, CreateGroupForm } from '../components/group/CreateGroupForm.js';
-import { FinishedRowView } from '../components/group/FinishedControl.js';
+import {
+  FinishedCount,
+  FinishedRowView,
+  FinishedSwitch,
+} from '../components/group/FinishedControl.js';
 import { GroupButton } from '../components/group/GroupButton.js';
 import {
   DOOR_FORM_ID,
@@ -80,7 +84,7 @@ import { useGroupRepeat } from './use-group-repeat.js';
 import { usePastedLinkNotice } from './pasted-link.js';
 import { countRoster } from './roster-view.js';
 import type { Messages } from '../i18n/en.js';
-import { encodePosition } from './position.js';
+import { encodePosition, keepFinishedFor } from './position.js';
 import { useFinishedRow } from './use-finished.js';
 import { useFollow } from './use-follow.js';
 import { useJoin } from './use-join.js';
@@ -488,7 +492,11 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
       // The leader's page is the group's (AC25); only real moves are sent
       // (#25 7.3); the client throttles (trailing send).
       if (position.canUpdate && groupIndexRef.current !== index) {
-        position.updatePosition(encodePosition(index, leaderCounts()));
+        // A page move: the finished flags reset (#185).
+        position.updatePosition(
+          encodePosition(index, leaderCounts()),
+          keepFinishedFor(index, groupIndexRef.current),
+        );
         leaderActivity();
       }
     },
@@ -710,6 +718,14 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
             onReturn={returnFromPreview}
           />
           <LockControl announce={announce} onActivity={leaderActivity} />
+          <FinishedSwitch announce={announce} onActivity={leaderActivity} />
+          {finishedRow.count !== null ? (
+            <FinishedCount
+              finished={finishedRow.count.finished}
+              total={finishedRow.count.total}
+              inSheet
+            />
+          ) : null}
         </>
       }
       {...(people !== undefined ? { people } : {})}
