@@ -7,6 +7,21 @@ reader release ([ADR 0023](../../docs/decisions/0023-reader-version-tag-and-imag
 
 ## Unreleased
 
+- Spread reading layout (#183, content schema version 3,
+  [ADR 0036](../../docs/decisions/0036-content-schema-v3-layout-and-theme-setting.md)):
+  a book, page or block opts in with `"layout": "spread"`: full justify
+  including the last line (a last line shorter than half the line stays at
+  the start side), 0.5vmin extra word spacing, 150% text from 430px up, a
+  viewport-relative gap between blocks, a 567px column with 4vw padding, two-
+  part verses spread across the line, and a centred banner with the book
+  title and the page's first heading. Books without `layout` look exactly as
+  before. The supported schema range is now 1 to 3; version 3 stays open
+  for #186/#184 until the next reader release.
+- Theme control (#183): every reading header has a button that cycles
+  system, light and dark. The choice is kept on the device under
+  `reader:v1:theme` (only `light` or `dark`; system stores nothing), applies
+  to every screen before the first paint through the same-origin script
+  `/theme-init.js` (no CSP change), and is never sent.
 - Your own books and fonts (#177,
   [ADR 0035](../../docs/decisions/0035-reader-host-mounted-books-and-fonts.md)):
   the production server reads `books/<namespace>/<slug>.json` and
