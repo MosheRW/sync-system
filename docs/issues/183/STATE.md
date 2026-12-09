@@ -6,10 +6,11 @@
 - Plan approved by user: no
 - Security-sensitive: yes
 - Review rounds: 0
-- Last updated by: architect
+- Last updated by: security
 - Stack: #183 (bottom) → #186 → #184; merge bottom-up.
 ## Model log
 - pm grooming: sonnet (default) → DONE
+- security plan: opus (rule) → PASS
 ## Gate 1 decisions (user, 2026-12-08)
 - All acceptance criteria approved.
 - Per-book opt-in for the hanukca layout; existing books unchanged. Reuse
