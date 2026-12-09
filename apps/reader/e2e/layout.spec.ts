@@ -414,7 +414,10 @@ test('a stored theme is applied before the app runs: no flash (g)', async ({ pag
   ] as const) {
     const page = await pages.open({ viewport: { width: 768, height: 800 } });
     await page.goto(new URL('/library', readerUrl()).href);
-    await page.evaluate(([key, value]) => localStorage.setItem(key, value), [THEME_KEY, stored]);
+    await page.evaluate(({ key, value }) => localStorage.setItem(key, value), {
+      key: THEME_KEY,
+      value: stored,
+    });
 
     // Hold the app's module script for a second: whatever is painted
     // meanwhile comes from the stylesheet and /theme-init.js only.
