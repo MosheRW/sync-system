@@ -250,3 +250,41 @@ describe('computeFingerprint for schema v3 (#183, ADR 0036)', () => {
     expect(await variantV3(change)).not.toBe(VECTOR_V3_FINGERPRINT);
   });
 });
+
+const vectorV3InlineText = readFileSync(
+  join(import.meta.dirname, 'fixtures', 'fingerprint-vector-v3-inline.json'),
+  'utf8',
+);
+
+/**
+ * The v3 vector with inline emphasis (#186, ADR 0037): markers, escapes, a
+ * note marker and asterisks in plain fields. Invented text. Cross-checked
+ * with Python `json.dumps(sort_keys=True, separators=(',', ':'),
+ * ensure_ascii=False)` + SHA-256 (ASCII keys only).
+ */
+const VECTOR_V3_INLINE_FINGERPRINT =
+  'b74e81cbcbc38709f851df398ca825871e8b3f7e7fa1831c326d6ae4777aac44';
+
+describe('computeFingerprint for inline emphasis (#186, ADR 0037)', () => {
+  it('matches the documented inline vector, hashing the raw strings', async () => {
+    const validated = parsed(vectorV3InlineText);
+    expect(validated).toEqual(JSON.parse(vectorV3InlineText));
+    expect(await computeFingerprint(validated)).toBe(VECTOR_V3_INLINE_FINGERPRINT);
+    expect(await computeFingerprint(parsed(vectorV3InlineText))).toBe(VECTOR_V3_INLINE_FINGERPRINT);
+  });
+
+  it('gives "**a**" and "a" different fingerprints', async () => {
+    const doc = (text: string) =>
+      parsed(
+        JSON.stringify({ schemaVersion: 3, contentId: 'a/b', pages: [{ blocks: [{ text }] }] }),
+      );
+    expect(await computeFingerprint(doc('**a**'))).not.toBe(await computeFingerprint(doc('a')));
+    expect(await computeFingerprint(doc('\\*a\\*'))).not.toBe(await computeFingerprint(doc('*a*')));
+  });
+
+  it('keeps the earlier vectors unchanged', async () => {
+    expect(await computeFingerprint(parsed(vectorText))).toBe(VECTOR_FINGERPRINT);
+    expect(await computeFingerprint(parsed(vectorV2Text))).toBe(VECTOR_V2_FINGERPRINT);
+    expect(await computeFingerprint(parsed(vectorV3Text))).toBe(VECTOR_V3_FINGERPRINT);
+  });
+});

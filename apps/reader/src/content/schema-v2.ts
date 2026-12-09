@@ -228,7 +228,15 @@ export type ContentDocumentV2 = DisplayOptions & {
 /** A rule broken in step 2: a path in the file and an existing error code (AC3). */
 export interface V2RuleIssue {
   path: (string | number)[];
-  code: 'unknown-field' | 'missing-field' | 'invalid-value' | 'empty' | 'too-long' | 'too-many';
+  /** `invalid-text` is only reported by a v3 rule (inline emphasis, ADR 0037). */
+  code:
+    | 'unknown-field'
+    | 'missing-field'
+    | 'invalid-value'
+    | 'invalid-text'
+    | 'empty'
+    | 'too-long'
+    | 'too-many';
   /** Author-facing text; file values are already quoted and truncated. */
   detail: string;
 }

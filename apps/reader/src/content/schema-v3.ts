@@ -1,3 +1,4 @@
+import { codePointPosition, inlineIssueMessage, parseInline } from './inline.js';
 import { CONTENT_LIMITS_V3 } from './limits.js';
 import {
   type AllowedFields,
@@ -88,8 +89,57 @@ export const ALLOWED_FIELDS_V3: AllowedFields = new Map<string, ReadonlySet<stri
 /** A v3-only rule: runs on a document that passed the structure and the v2 rules. */
 export type V3RuleHook = (doc: ParsedV3, quote: (value: string) => string) => V2RuleIssue | null;
 
-/** The v3-only rules, in order. None yet: #186 and #184 add theirs here. */
-export const V3_RULE_HOOKS: readonly V3RuleHook[] = [];
+/**
+ * The rich-text strings of a block (ADR 0037 C1): verse `text` and both
+ * `parts` halves, paragraph `text`. Headings and instructions are plain.
+ * Each comes with its path below the block and its author-facing name.
+ */
+function richTextFields(
+  block: ParsedV3['pages'][number]['blocks'][number],
+): { path: (string | number)[]; name: string; text: string }[] {
+  const type = block.type ?? 'paragraph';
+  if (type === 'verse') {
+    if (block.parts !== undefined) {
+      return [
+        { path: ['parts', 0], name: 'part 1', text: block.parts[0] },
+        { path: ['parts', 1], name: 'part 2', text: block.parts[1] },
+      ];
+    }
+    return block.text === undefined ? [] : [{ path: ['text'], name: 'text', text: block.text }];
+  }
+  if (type === 'paragraph' && block.text !== undefined) {
+    return [{ path: ['text'], name: 'text', text: block.text }];
+  }
+  return [];
+}
+
+/**
+ * Inline emphasis (ADR 0037 B1): every rich-text string must parse without
+ * an issue; the first issue refuses the book with its field and position.
+ * The detail is constant text and a number, never file text (E7). Linear in
+ * the size of the document (E4).
+ */
+export const checkInlineEmphasis: V3RuleHook = (doc) => {
+  for (let p = 0; p < doc.pages.length; p++) {
+    const blocks = doc.pages[p]!.blocks;
+    for (let b = 0; b < blocks.length; b++) {
+      for (const field of richTextFields(blocks[b]!)) {
+        const issue = parseInline(field.text).issues[0];
+        if (issue === undefined) continue;
+        const position = codePointPosition(field.text, issue.offset);
+        return {
+          path: ['pages', p, 'blocks', b, ...field.path],
+          code: 'invalid-text',
+          detail: `${field.name}: ${inlineIssueMessage(issue.code, position)}`,
+        };
+      }
+    }
+  }
+  return null;
+};
+
+/** The v3-only rules, in order. #184 adds its note rules here. */
+export const V3_RULE_HOOKS: readonly V3RuleHook[] = [checkInlineEmphasis];
 
 /**
  * Step 2 for v3: every v2 rule (per-type fields with the v3 map, flag IDs,

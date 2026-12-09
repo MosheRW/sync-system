@@ -4,7 +4,12 @@ import { CONTENT_LIMITS_V2, CONTENT_LIMITS_V3, SUPPORTED_SCHEMA } from '../src/c
 import { parseContentText } from '../src/content/parse.js';
 import { buildRepeatTable } from '../src/content/repeat.js';
 import { type ContentDocument, hasV2Features } from '../src/content/schema.js';
-import { ALLOWED_FIELDS_V3, V3_RULE_HOOKS, contentSchemaV3 } from '../src/content/schema-v3.js';
+import {
+  ALLOWED_FIELDS_V3,
+  V3_RULE_HOOKS,
+  checkInlineEmphasis,
+  contentSchemaV3,
+} from '../src/content/schema-v3.js';
 import { z } from '../src/content/zod.js';
 import { declaredFlags } from '../src/flags/use-flags.js';
 
@@ -122,8 +127,8 @@ describe('content schema v3: accepted files (ADR 0036)', () => {
     expect(CONTENT_LIMITS_V3).toEqual(CONTENT_LIMITS_V2);
   });
 
-  it('has no v3-only rule yet (extension point for #186, #184)', () => {
-    expect(V3_RULE_HOOKS).toEqual([]);
+  it('has the inline emphasis rule as its only v3-only rule (#186; #184 adds its own)', () => {
+    expect(V3_RULE_HOOKS).toEqual([checkInlineEmphasis]);
   });
 
   it('is built with JIT off (C7)', () => {
