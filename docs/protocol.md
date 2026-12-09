@@ -102,10 +102,54 @@ Notes:
 - `group.resume` rejoins with a participant token. A leader recreating a
   group after a restart (without Redis, or after Redis lost its data) sends
   its `metadata` and may send its `position`, `blockList`, the signed
-  `joinCodes` blob and its recovery state (`handoff`, `viceId`, `locked`).
+  `joinCodes` blob and its recovery state (`handoff`, `viceId`, `locked`,
+  `finishedEnabled`).
   The display name is sent again on every resume.
 - `leader.takeBack` is accepted only from the leader displaced by the last
   handoff (it got `takeback.offered`); anyone else gets `NOT_ALLOWED`.
+
+### Finished flags (#185, ADR 0039)
+
+Members tell the leader they have finished the current page. The server
+keeps one flag per member on the group record and sends the leader only
+two numbers.
+
+- **Round.** Every group has a `round` (an integer). `group.joined.finished`
+  gives `{ enabled, round }`; `position.updated.finishedRound` and
+  `finished.changed.round` give the new one. A `finished.set` must carry the
+  current round **exactly**; any other round (older or newer) changes
+  nothing and gets `finished.ack` with the server's values.
+- **Reset rule.** Every `position.update` clears all flags and raises the
+  round, unless it carries `keepFinished: true`. Send `keepFinished: true`
+  for changes on the same page (counters, notes) and never for a page move.
+  Returning to a page starts it at 0. A member who disconnects, leaves or is
+  removed loses the flag; a resume or a late join starts unpressed.
+- **Switch.** `finished.enable` / `finished.disable` (leader only, default
+  on) turn the button on or off for the group. Turning it off clears the
+  flags. Every member and the leader get `finished.changed`; the setting
+  is part of the leader recovery state (`finishedEnabled`) and survives
+  handoff and resume.
+- **Silent ignore.** A press while the button is off, in another round or
+  with no change is answered with `finished.ack` (the server's values) and
+  writes nothing.
+- **Count.** The leader gets `finished.count` `{ finished, total }`: the
+  number of attached members (the leader excluded) and how many of them
+  pressed. Never IDs or names. A burst of changes is coalesced: at most one
+  count per 250 ms per group per server instance, always the latest value.
+  A leader gets the count again when it gains the lead (create, resume,
+  handoff, take-back), while the button is on.
+- **Limits.** `finished.set` gets `RATE_LIMITED` with only
+  `details.retryAfterMs` over 10 presses per 10 s per connection or 20
+  presses per second per group (per server instance), checked before any
+  group data is read. The switch gets `RATE_LIMITED` over 10 changes per
+  minute per group. The leader's `finished.set` gets `NOT_ALLOWED`; a
+  member's `finished.enable` / `finished.disable` gets `NOT_LEADER`; a
+  connection without an attached membership gets `NOT_IN_GROUP`.
+- **Small groups.** The count is shown whatever the group size (Gate 2).
+  In a group of one or two members, or when the leader watches the count
+  change right after one person taps, the count can tell the leader who
+  pressed. Apps that need anonymity in very small groups should hide the
+  count below a size they choose.
 
 ## Server messages
 
@@ -189,48 +233,48 @@ Branch on `code`. Every token failure gets the same `TOKEN_INVALID`, every
 unknown code the same `CODE_NOT_FOUND` and every bad ticket the same
 `QR_INVALID`, so errors reveal nothing about other groups or apps.
 
-| Code                      | Meaning                                                                                                             |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `INVALID_MESSAGE`         | Bad JSON, a binary frame, a schema failure or nesting deeper than allowed.                                          |
-| `HANDSHAKE_REQUIRED`      | A message other than `hello` before `hello.ok`.                                                                     |
-| `HANDSHAKE_TIMEOUT`       | No `hello` within 5 s (then close `4002`).                                                                          |
-| `ALREADY_AUTHENTICATED`   | A second `hello`.                                                                                                   |
-| `INVALID_API_KEY`         | Missing or unknown API key.                                                                                         |
-| `PROTOCOL_TOO_OLD`        | The client's protocol version is below the server's minimum; `details.minProtocolVersion`.                          |
-| `INVALID_APP_VERSION`     | `appVersion` is not valid semver.                                                                                   |
-| `APP_VERSION_TOO_OLD`     | `appVersion` is below the app's `minAppVersion`; `details.minAppVersion`.                                           |
-| `APP_CONNECTION_LIMIT`    | The app has its maximum number of connections (then close `4003`).                                                  |
-| `GROUP_NOT_FOUND`         | Unknown, malformed or another app's group ID.                                                                       |
-| `GROUP_FULL`              | Joining would exceed `maxGroupSize`; `details.maxGroupSize`.                                                        |
-| `ALREADY_IN_GROUP`        | Create or join while already in a group.                                                                            |
-| `NOT_IN_GROUP`            | A group request while not in a group.                                                                               |
-| `NOT_LEADER`              | A leader request from someone who is not the leader.                                                                |
-| `RATE_LIMITED`            | Over a rate (position updates, joins, creates, token checks, ...); `details.retryAfterMs` where a wait helps.       |
-| `MESSAGE_TOO_LARGE`       | A field is over the app's `maxMessageBytes`; `details.field`, `details.limitBytes`.                                 |
-| `TOO_MANY_MESSAGES`       | The connection flooded messages; it is closed with `4008`, even the leader's.                                       |
-| `INTERNAL_ERROR`          | An unexpected server error for this one request.                                                                    |
-| `LEADER_CANNOT_LEAVE`     | The leader sent `group.leave`; it must end the group instead.                                                       |
-| `TOKEN_INVALID`           | The token is not valid here (bad signature or shape, another app's, unknown format, expired `exp`).                 |
-| `TOKEN_EXPIRED`           | The token is past its group's max session or recovery window.                                                       |
-| `GROUP_ENDED`             | The token's group ended.                                                                                            |
-| `PARTICIPANT_BLOCKED`     | The participant is on the group's block list.                                                                       |
-| `JOIN_METHOD_NOT_ALLOWED` | A join method the app does not allow, or a QR ticket for a group without method D.                                  |
-| `CODES_EXHAUSTED`         | No free join code was found; nothing was created.                                                                   |
-| `CODE_NOT_FOUND`          | The code matches no live group of this app (or a group that does not use that code type).                           |
-| `DOOR_CODE_REQUIRED`      | A method A group code without a door code (not counted as a failure).                                               |
-| `DOOR_CODE_WRONG`         | A wrong door code (counted; every 5th rotates the door code).                                                       |
-| `JOIN_PAUSED`             | Door-code joining of this group is paused after repeated failures; `details.retryAfterMs`.                          |
-| `JOIN_DENIED`             | The leader denied the method B request.                                                                             |
-| `APPROVAL_TIMEOUT`        | The leader did not decide within `approvalTimeoutSeconds`.                                                          |
-| `APPROVAL_QUEUE_FULL`     | The group already has its maximum of pending requests; `details.maxPending`.                                        |
-| `JOIN_REQUEST_NOT_FOUND`  | Approve, deny or cancel of an unknown or settled request.                                                           |
-| `QR_INVALID`              | The QR ticket is not valid here (malformed, too long, bad signature, another app, a revoked or unknown group).      |
-| `QR_EXPIRED`              | A valid ticket whose time has passed.                                                                               |
-| `NOT_ALLOWED`             | The action may not target this participant (the leader itself, an offline vice, a take-back by anyone else).        |
-| `PARTICIPANT_NOT_FOUND`   | The participant ID is not on this group's roster.                                                                   |
-| `GROUP_LOCKED`            | The group admits nobody new right now (locked by the leader, or nobody connected).                                  |
-| `BLOCK_LIST_FULL`         | The block list would exceed 256 IDs; nothing changed; `details.maxBlockList`.                                       |
-| `APP_GROUP_LIMIT`         | `group.create` refused: the app has its maximum of live groups; `details.maxLiveGroups` (the cap, never the count). |
+| Code                      | Meaning                                                                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `INVALID_MESSAGE`         | Bad JSON, a binary frame, a schema failure or nesting deeper than allowed.                                                      |
+| `HANDSHAKE_REQUIRED`      | A message other than `hello` before `hello.ok`.                                                                                 |
+| `HANDSHAKE_TIMEOUT`       | No `hello` within 5 s (then close `4002`).                                                                                      |
+| `ALREADY_AUTHENTICATED`   | A second `hello`.                                                                                                               |
+| `INVALID_API_KEY`         | Missing or unknown API key.                                                                                                     |
+| `PROTOCOL_TOO_OLD`        | The client's protocol version is below the server's minimum; `details.minProtocolVersion`.                                      |
+| `INVALID_APP_VERSION`     | `appVersion` is not valid semver.                                                                                               |
+| `APP_VERSION_TOO_OLD`     | `appVersion` is below the app's `minAppVersion`; `details.minAppVersion`.                                                       |
+| `APP_CONNECTION_LIMIT`    | The app has its maximum number of connections (then close `4003`).                                                              |
+| `GROUP_NOT_FOUND`         | Unknown, malformed or another app's group ID.                                                                                   |
+| `GROUP_FULL`              | Joining would exceed `maxGroupSize`; `details.maxGroupSize`.                                                                    |
+| `ALREADY_IN_GROUP`        | Create or join while already in a group.                                                                                        |
+| `NOT_IN_GROUP`            | A group request while not in a group.                                                                                           |
+| `NOT_LEADER`              | A leader request from someone who is not the leader.                                                                            |
+| `RATE_LIMITED`            | Over a rate (position updates, joins, creates, token checks, finished presses, ...); `details.retryAfterMs` where a wait helps. |
+| `MESSAGE_TOO_LARGE`       | A field is over the app's `maxMessageBytes`; `details.field`, `details.limitBytes`.                                             |
+| `TOO_MANY_MESSAGES`       | The connection flooded messages; it is closed with `4008`, even the leader's.                                                   |
+| `INTERNAL_ERROR`          | An unexpected server error for this one request.                                                                                |
+| `LEADER_CANNOT_LEAVE`     | The leader sent `group.leave`; it must end the group instead.                                                                   |
+| `TOKEN_INVALID`           | The token is not valid here (bad signature or shape, another app's, unknown format, expired `exp`).                             |
+| `TOKEN_EXPIRED`           | The token is past its group's max session or recovery window.                                                                   |
+| `GROUP_ENDED`             | The token's group ended.                                                                                                        |
+| `PARTICIPANT_BLOCKED`     | The participant is on the group's block list.                                                                                   |
+| `JOIN_METHOD_NOT_ALLOWED` | A join method the app does not allow, or a QR ticket for a group without method D.                                              |
+| `CODES_EXHAUSTED`         | No free join code was found; nothing was created.                                                                               |
+| `CODE_NOT_FOUND`          | The code matches no live group of this app (or a group that does not use that code type).                                       |
+| `DOOR_CODE_REQUIRED`      | A method A group code without a door code (not counted as a failure).                                                           |
+| `DOOR_CODE_WRONG`         | A wrong door code (counted; every 5th rotates the door code).                                                                   |
+| `JOIN_PAUSED`             | Door-code joining of this group is paused after repeated failures; `details.retryAfterMs`.                                      |
+| `JOIN_DENIED`             | The leader denied the method B request.                                                                                         |
+| `APPROVAL_TIMEOUT`        | The leader did not decide within `approvalTimeoutSeconds`.                                                                      |
+| `APPROVAL_QUEUE_FULL`     | The group already has its maximum of pending requests; `details.maxPending`.                                                    |
+| `JOIN_REQUEST_NOT_FOUND`  | Approve, deny or cancel of an unknown or settled request.                                                                       |
+| `QR_INVALID`              | The QR ticket is not valid here (malformed, too long, bad signature, another app, a revoked or unknown group).                  |
+| `QR_EXPIRED`              | A valid ticket whose time has passed.                                                                                           |
+| `NOT_ALLOWED`             | The action may not target this participant (the leader itself, an offline vice, a take-back by anyone else).                    |
+| `PARTICIPANT_NOT_FOUND`   | The participant ID is not on this group's roster.                                                                               |
+| `GROUP_LOCKED`            | The group admits nobody new right now (locked by the leader, or nobody connected).                                              |
+| `BLOCK_LIST_FULL`         | The block list would exceed 256 IDs; nothing changed; `details.maxBlockList`.                                                   |
+| `APP_GROUP_LIMIT`         | `group.create` refused: the app has its maximum of live groups; `details.maxLiveGroups` (the cap, never the count).             |
 
 ## Close codes
 

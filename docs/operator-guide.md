@@ -492,6 +492,17 @@ kept only as a hash until its max-session deadline. Nothing in Redis holds a
 token, the token secret, a QR ticket, a codes blob or an API key. Redis TTLs
 run on Redis's clock and deadlines on the server's; keep both right (NTP).
 
+The finished button (#185) adds two things to Redis, nothing else: the
+group's on/off switch (`finishedEnabled`) in the group document, and the
+finished flags of the **current page** (the round and the participant IDs
+of the members who pressed) in the group's small position key. Both have
+the group's TTL and go with the group; every page move clears the flags,
+and a member who disconnects or leaves is removed from them. The data is
+ephemeral: keep this Redis without persistence (no RDB snapshots, no AOF)
+if you don't want who-finished-which-page on disk, and keep it private
+like the rest of the group data. Without Redis the flags live only in the
+server's memory. Logs never contain the flags, the IDs or the counts.
+
 While Redis is unreachable (or answers nothing for `REDIS_COMMAND_TIMEOUT_MS`):
 
 - The sessions of an affected group are closed with `1001` (going away /
@@ -601,6 +612,10 @@ Limits with several instances:
 | The per-app create budget and the live groups per app                | Global                                                          |
 | Leader update rate                                                   | On the leader's own instance                                    |
 | Wrong door codes per group (rotation after 5) and the method A pause | Global (stored with the group)                                  |
+| `finished.set` per connection (10 per 10 s)                          | Per instance (a connection lives on one instance)               |
+| `finished.set` per group (20 a second)                               | Per instance (each instance allows 20 a second for the group)   |
+| Finished switch (10 changes per group a minute)                      | On the leader's own instance                                    |
+| Finished count to the leader (at most every 250 ms)                  | Per instance (each instance coalesces its own changes)          |
 
 **The per-app join budget is shared by every instance.** The 600 join
 attempts per app per minute, and with them the code-guessing budget for
@@ -1212,6 +1227,14 @@ Durations go on the wire as remaining milliseconds (`graceMs`, `countdownMs`,
 - Limits per group and minute: 10 removals, 10 lock changes, 10 vice
   changes, 3 take-backs, 12 `leader.activity` + `keepalive.ack` (the first
   ack of a prompt is free). Refused requests spend nothing.
+- **Finished button** (#185, ADR 0039): members press "finished" for the
+  current page and the leader sees only `finished` of `total`. On by
+  default; the leader turns it on or off for the group (10 changes per
+  group a minute). Presses: 10 per 10 s per connection and 20 a second per
+  group (per instance); over either, `RATE_LIMITED` with only
+  `retryAfterMs`. The leader's count is sent at most every 250 ms per group
+  and instance. In a group of one or two members the count can tell the
+  leader who pressed; the server shows it at any size.
 
 ## Recovery and tokens
 
