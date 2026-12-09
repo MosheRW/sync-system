@@ -1,7 +1,14 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { LoadedContent } from '../content/loader.js';
+import type { Block, ContentDocument, Page } from '../content/schema.js';
 import { buildRepeatTable } from '../content/repeat.js';
-import { documentDir, documentLayout, usesSpread } from '../direction/effective.js';
+import {
+  blockDir,
+  documentDir,
+  documentLayout,
+  effectiveLang,
+  usesSpread,
+} from '../direction/effective.js';
 import { type FlagStore, createFlagStore } from '../flags/flag-store.js';
 import { type Flags, useFlags } from '../flags/use-flags.js';
 import { useI18n } from '../i18n/index.js';
@@ -14,7 +21,7 @@ import { AllHiddenNotice, pageFlags } from './AllHiddenNotice.js';
 import { PageView, visibleBlocks } from './ContentBlock.js';
 import { LiveAnnouncer } from './LiveAnnouncer.js';
 import { PageNav } from './PageNav.js';
-import { ReaderHeader } from './ReaderHeader.js';
+import { type BannerSection, ReaderHeader } from './ReaderHeader.js';
 import styles from './ReadingScreen.module.css';
 import { verseName } from './RepeatCounter.js';
 import { SectionsButton } from './SectionsButton.js';
@@ -63,6 +70,22 @@ export interface ReadingScreenProps {
    * counts, in memory only (solo, D3). Own taps are announced here either way.
    */
   repeat?: RepeatView;
+}
+
+/**
+ * Banner line 2 (#183 design 5.1): the text of the first visible heading
+ * block of the page, line breaks collapsed, in its own direction and
+ * language; `null` when the page shows none (no carry-forward).
+ */
+function bannerSection(
+  doc: ContentDocument,
+  page: Page,
+  shown: readonly { block: Block }[],
+): BannerSection | null {
+  const heading = shown.find(({ block }) => (block.type ?? 'paragraph') === 'heading')?.block;
+  if (heading === undefined) return null;
+  const text = (heading.text ?? '').replace(/\s*[\r\n]+\s*/g, ' ');
+  return { text, dir: blockDir(doc, page, heading), lang: effectiveLang(doc, page, heading) };
 }
 
 /** No storage: choices last until the page closes. */
@@ -196,7 +219,10 @@ export function ReadingScreen({
     spreadAnywhere,
     `${nav.index}-${nav.endNudge?.count ?? 0}-${[...flags.on].join(',')}`,
   );
-  const allHidden = visibleBlocks(page, flags.on).length === 0;
+  const shown = visibleBlocks(page, flags.on);
+  const allHidden = shown.length === 0;
+  // Banner line 2 (#183 design 5.1): the page's first visible heading.
+  const section = spreadDoc ? bannerSection(doc, page, shown) : null;
   const allHiddenRef = useRef(allHidden);
   allHiddenRef.current = allHidden;
   const screenRef = useRef<HTMLDivElement>(null);
@@ -354,6 +380,8 @@ export function ReadingScreen({
         }
         endSlot={headerEndSlot}
         below={belowHeader}
+        variant={spreadDoc ? 'banner' : 'standard'}
+        section={section}
       />
       {aside !== undefined && aside !== null ? (
         <div className={styles.withPanel}>

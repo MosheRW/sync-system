@@ -62,6 +62,60 @@
   display: none;
 }
 
+/* The spread layout's banner header (#183 design 5.1): the sides take their
+   content, the centred banner shrinks first. Mirrors in RTL by itself. */
+.headerBanner {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr);
+  padding-block: var(--space-1);
+}
+
+.headerBanner > .counter {
+  justify-self: start;
+}
+
+.bannerText {
+  min-inline-size: 0;
+  text-align: center;
+}
+
+.headerEnd {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+
+.bannerTitle,
+.bannerSection {
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.bannerTitle {
+  font-size: var(--text-lg);
+  line-height: var(--text-lg-lh);
+  font-weight: var(--weight-strong);
+}
+
+.bannerSection {
+  font-size: var(--text-md);
+  line-height: var(--text-md-lh);
+  color: var(--color-text-muted);
+}
+
+/* Each line ellipsises in its own direction (the bdi clips, as for .title). */
+.bannerTitle > bdi,
+.bannerSection > bdi {
+  display: inline-block;
+  max-inline-size: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  vertical-align: top;
+}
+
 .main {
   position: relative;
   flex: 1;
