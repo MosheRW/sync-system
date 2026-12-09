@@ -51,11 +51,11 @@
 - The parser scaling test (L1) compares 80 000 to 20 000 characters (limit
   10x; linear is about 4x, quadratic 16x) after it flaked at 40k/20k < 3x
   while lint ran in parallel.
-## Checks (local, 2026-12-09; GitHub Actions is billing-blocked)
-- `pnpm audit --audit-level=high` 0, `pnpm lint` 0, `pnpm typecheck` 0,
-  `pnpm build` 0, `pnpm test` 0 (reader 2481 passed, 4 skipped),
-  `pnpm --filter @mosherw/sync-system-reader test:e2e` 0 (48 passed).
 - Style tests for `Inline.module.css`, the token and the first-word override
   live in `test/tokens.node.test.ts`; the sample's fingerprint is pinned in
   `test/samples-fingerprint.node.test.ts`; the README also documents the new
   inline fingerprint vector.
+## Checks (local, 2026-12-09; GitHub Actions is billing-blocked)
+- `pnpm audit --audit-level=high` 0, `pnpm lint` 0, `pnpm typecheck` 0,
+  `pnpm build` 0, `pnpm test` 0 (reader 2481 passed, 4 skipped),
+  `pnpm --filter @mosherw/sync-system-reader test:e2e` 0 (48 passed).
