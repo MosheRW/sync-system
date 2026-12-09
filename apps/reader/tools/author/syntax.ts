@@ -1,5 +1,4 @@
 import {
-  type InlineNode,
   codePointPosition,
   hasEmphasis,
   inlineIssueMessage,
@@ -11,11 +10,12 @@ import { truncate } from '../../src/content/quote.js';
 import type { DisplayOption } from '../../src/content/schema-v2.js';
 
 // The verse text format (#125 architecture section 4): lines -> a schema v2
-// document object (v3 with the `schema: 3` header, #186 ADR 0037 E1), a source map onto the reader's error paths, and the
-// syntax diagnostics. Pure: no I/O, no length or range checks (the reader's
-// `parseContentText` owns those, AC2). Linear scanning with `startsWith` and
-// `indexOf`; every lookup keyed by file text is a `Map` and every object is
-// built with fixed keys (security C6, C7).
+// document object (v3 with the `schema: 3` header, #186 ADR 0037 E1), a
+// source map onto the reader's error paths, and the syntax diagnostics.
+// Pure: no I/O, no length or range checks (the reader's `parseContentText`
+// owns those, AC2). Linear scanning with `startsWith` and `indexOf`; every
+// lookup keyed by file text is a `Map` and every object is built with fixed
+// keys (security C6, C7).
 
 /** A problem or a warning. `line` is 1-based; `null` when no line applies. */
 export interface Diagnostic {
@@ -107,8 +107,7 @@ export function plainFieldWarning(field: 'heading' | 'instruction' | 'label'): s
 }
 
 function parsesToEmphasis(text: string): boolean {
-  const nodes: InlineNode[] = parseInline(text).nodes;
-  return hasEmphasis(nodes);
+  return hasEmphasis(parseInline(text).nodes);
 }
 
 /**
