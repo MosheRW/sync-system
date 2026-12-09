@@ -13,6 +13,7 @@
 - designer update: sonnet (default) → DONE
 - architect: opus (NEXT_MODEL + rule: protocol/security) → DONE
 - security plan: opus (rule) → PASS
+- engineer implement: opus (rule: security-sensitive; architect Implementer model) → DONE
 ## Open questions
 - none
 ## Gate 2 decisions (2026-12-08)
@@ -21,4 +22,12 @@
 - Security F2: count always shown when total > 0 (no hiding below 2); small-group limit documented (C13)
 - "Silently ignore" while off = plain `finished.ack` with `finished: false`
 ## Deviations from plan
-- none
+- Chunk 2: the new rows in `docs/protocol.md` tables went in with the protocol chunk (the protocol-doc test enforces them); the notes followed in chunk 13.
+- Chunk 4: `GroupActions` test doubles updated; new error texts in `ws/error-messages.ts` (one per request kind and code: finished.set, finished.enable, finished.disable).
+- Chunk 6: the leader-controls limiter count in its test went from 5 to 6 (the switch limiter).
+- Chunk 7: the server test client keeps `finished.count` frames in their own queue, so existing leader frame-order tests are unchanged. The Redis "flags gone with the group" test lives in the new `finished.redis.test.ts`, not `redis-privacy`. The trailing count always sends the re-read value (no dedup against this instance's last value, which would be wrong with several instances).
+- Chunk 5: the pid is pruned on attach in `enterRoster`, and the store `patch` keeps flags limited to members as an invariant.
+- Chunk 8: after a demotion the client may not know the round; `setFinished` retries once with the server's round from the ack in that case only.
+- Chunk 9: the React README row for `useFinished` went in with the hook (the README drift test requires every export); the paragraph followed in chunk 13.
+- Chunk 10: `GroupReading` keeps the page on screen as state (`viewIndex`) for the "on the group's page" rule; `LeaderAction` gains `finishedSwitch` for the switch's error line.
+- Chunk 11: page moves now pass `{ keepFinished: false }` explicitly (through `keepFinishedFor`); two exact-call tests (`following`, `flags`) were updated.
