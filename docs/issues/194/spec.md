@@ -59,6 +59,22 @@ Docs
 
 ## Open questions
 
+Resolved at Gate 1 (user, 2026-12-09):
+
+- Q1 (resolved): **option A**. One line per note, `^<id> <title> | <text>`,
+  anywhere on its page, collected in file order; the first ` | ` splits
+  title from text. `\^` escapes a literal leading `^`, needed under
+  `schema: 3` only.
+- Q2 (resolved): an unreferenced note is a **warning** with its line number;
+  the output is still written.
+- Q3 (resolved, architect decides): #194 does **not** add the `schema`
+  header; #186's authoring-aid chunk adds it and is merged below this branch
+  (see `architecture.md` sections 2 and 3).
+- Q4 (resolved): v3 output without notes is unchanged by #194; output with
+  no v3 features stays byte-identical to today.
+
+Original options, kept for reference:
+
 Q1 (main): input syntax for the note list. All candidates keep notes per page, inside the page body, and use a new line-start marker `^`, which the aid does not use today (a verse that must start with a literal `^` is written `\^`, only under `schema: 3`). The aid stays line based.
 
 - Option A, one line per note (recommended):
