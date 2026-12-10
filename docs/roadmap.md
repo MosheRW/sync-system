@@ -107,7 +107,8 @@ Still open (2026-12-08):
 
 - The reader image with #176 and #177 has not been built or released yet. The last reader image is 1.0.0 (`reader-v1.0.0`).
 - The 1.1.0 release of the server and the three packages is not done yet (see #129).
-- #183 `feat(reader): display verses with the hadlakat-nerot spacing and layout`, #184 `feat(reader): collapsible notes section linked to the page text, leader-synced`, #185 `feat(reader): finished button so the group can signal the leader` and #186 `feat(reader): bold and italic inline emphasis in book content`: open, not started (no spec yet).
+- #185 `feat(reader): finished button so the group can signal the leader`: done (PR #188 merged 2026-12-10 as e1600da, ADR 0039). `docs/issues/185/`.
+- #183 `feat(reader): display verses with the hadlakat-nerot spacing and layout`, #186 `feat(reader): bold and italic inline emphasis in book content`, #184 `feat(reader): collapsible notes section linked to the page text, leader-synced` and #190: open, stacked PRs (#183, then #186, then #184, then #190); merge bottom-up. No reader release until #190 is merged.
 
 ## Key accepted decisions
 
