@@ -75,6 +75,7 @@ import { useBannerSlot } from './use-banner-slot.js';
 import { useLeadershipFlow } from './use-leadership-flow.js';
 import type { LeaderError } from './leader-errors.js';
 import { usePreviewMode } from './use-preview-mode.js';
+import { useGroupNotes } from './use-group-notes.js';
 import { useGroupRepeat } from './use-group-repeat.js';
 import { usePastedLinkNotice } from './pasted-link.js';
 import { countRoster } from './roster-view.js';
@@ -187,6 +188,8 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
   // The assertive channel: keep-alive appearance and run-out only (#25 U13).
   const [assertiveAnnouncement, announceAssertive] = useAnnouncer();
   const ownIndex = useRef(props.initialIndex ?? 0);
+  // The page on screen as state, for the notes (#184): resets on every move.
+  const [screenPage, setScreenPage] = useState(props.initialIndex ?? 0);
   const position = usePosition();
   const [restored] = useState(restoredPage);
   const turnedSinceLoad = useRef(false);
@@ -399,6 +402,21 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
     compose: composePosition,
   });
   repeatCounts.current = repeat.counts;
+  // Page notes (#184 architecture 4.5): solo, leader or member state.
+  const groupNotes = useGroupNotes({
+    doc,
+    noteCounts,
+    table: repeatTable,
+    group,
+    position,
+    previewing,
+    screenPage,
+    leaderPosition,
+    leaderActivity,
+    announce,
+    i18n,
+  });
+  leaderNotes.current = groupNotes.openFor;
   const [previewError, setPreviewError] = useState<LeaderError | null>(null);
   const previewActive = previewMode.active;
   useEffect(() => {
@@ -481,6 +499,7 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
   const pageChanged = useCallback(
     (index: number, source: MoveSource) => {
       ownIndex.current = index;
+      setScreenPage(index);
       onPageChange?.(index, source);
       if (source === 'user') {
         turnedSinceLoad.current = true;
@@ -1158,6 +1177,7 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
         {...props}
         inGroup={inGroup}
         repeat={repeat.view}
+        notes={groupNotes.view}
         onPageChange={pageChanged}
         announce={announcement}
         announceAssertive={assertiveAnnouncement}
