@@ -15,7 +15,7 @@ Issue: https://github.com/MosheRW/sync-system/issues/200
 
 ## Acceptance criteria
 General
-- [ ] Scripts are bash only, start with `set -euo pipefail`, never use `-x`, and run in Git Bash on Windows (`export MSYS_NO_PATHCONV=1`, `cygpath -m` for host paths passed to docker).
+- [ ] One entry script `scripts/release/release.sh` with subcommands `phase-a`, `phase-b`, `reader`, sharing checks and resume state. Pure bash for the operator flow; the existing TypeScript checks still run inside the build container. Scripts are bash only, start with `set -euo pipefail`, never use `-x`, and run in Git Bash on Windows (`export MSYS_NO_PATHCONV=1`, `cygpath -m` for host paths passed to docker).
 - [ ] Every step that changes state (git tag/push, docker build/push, npm publish, token use, release creation, deleting a folder) shows what it will do and asks y/N; default is No.
 - [ ] Every script has a dry-run mode that performs no publish, push, tag push, registry login or release creation, and needs no credential; it exits 0 on a clean run and prints each skipped step.
 - [ ] Working folders are outside the repo (`$HOME/sync-release-$V` or `mktemp -d`); before deleting, the script refuses symlinks and unexpected paths.
@@ -29,24 +29,24 @@ Credentials
 
 Phase A (release PR)
 - [ ] Guides: changeset check, version bump, changelog, dry run; stops on a dirty tree or wrong branch.
-- [ ] May report the release PR state (CI status, unresolved reviews) read-only via `gh`; never runs `gh pr merge`, `gh pr review --approve`, or closes anything.
+- [ ] Only reports the release PR state (CI status, reviews) read-only via `gh`; it does not wait for or require Copilot's review and has no dependency on the review/Auto-fix workstream; never runs `gh pr merge`, `gh pr review --approve`, or closes anything.
 
 Phase B and reader
 - [ ] Refuses to start until the release PR merge commit is on `origin/main` and the working tree is at that commit (the check RELEASING.md step 1 does); prints which check failed.
-- [ ] Phase B covers steps 0-8 of `RELEASING.md` in order; the reader script covers R1-R6, using tag `reader-vX.Y.Z` and the reader's own version files.
+- [ ] Reader and server are separate runs (separate versions and tags, ADR 0023). `phase-b` covers steps 0-8 of `RELEASING.md` in order; `reader` covers R1-R6, using tag `reader-vX.Y.Z` and the reader's own version files.
 - [ ] The npm token is requested only immediately before publish and the script walks through revoking it and verifying the registry afterwards.
-- [ ] Each completed step is recorded in a state file outside the repo so a rerun in another terminal offers to resume at the next step (see open question 4); resume never re-runs a published step without asking.
+- [ ] Each completed step is recorded in a plain `key=value` state file in `$HOME/sync-release-$V/` (the reader uses its own folder), never holding secrets, so a rerun in another terminal offers to resume at the next step; it replaces the manual re-export steps of "Resume in another terminal"; resume never re-runs a published step without asking.
 
 Docs and tests
-- [ ] New scripts live in the agreed location with tests in `scripts/release/*.test.ts` style; existing tests keep passing; the repo's lint, typecheck and test checks pass.
-- [ ] `RELEASING.md` references the scripts and its copy-paste blocks stay accurate (kept as the manual fallback, or replaced; see open question 6); the `release` skill is updated if its rules change.
+- [ ] New scripts live in `scripts/release/` with tests in `scripts/release/*.test.ts` style. Static checks always run in CI; the dry-run execution test is skipped when Docker is not available. Existing tests keep passing; the repo's lint, typecheck and test checks pass.
+- [ ] The scripts are the single source: `RELEASING.md` describes them plus a short manual-recovery section, with no duplicated copy-paste blocks; the `release` skill is updated if its rules change.
 - [ ] No agent invokes the credential steps in CI or in the pipeline; QA validates through dry run only.
 
 ## Relation to the "PR review and merge automation" workstream
 Separate workstream (planned branch `chore/copilot-review-autofix`, not yet merged or in a PR): Copilot review on each PR, Copilot comments fed to triage, Auto-fix PR monitoring; the human merges and nothing auto-merges.
 - **Before merge:** the Phase A release PR goes through that review and automation like any PR (Copilot review, triage, Auto-fix for CI failures and conflicts). The Phase A script may read the PR state (CI green, reviews resolved) but never merges or approves.
 - **After merge:** Phase B and the reader scripts start only after the human merge and verify the merge commit is on `origin/main` (RELEASING.md step 1).
-- This feature has no code dependency on that workstream; whether Phase A should wait on Copilot is an open question.
+- This feature has no code dependency on that workstream; Phase A only reports PR state and does not wait on Copilot (decision 5).
 
 ## Out of scope
 - CI / GitHub Actions automation of any release step.
@@ -57,12 +57,15 @@ Separate workstream (planned branch `chore/copilot-review-autofix`, not yet merg
 - PowerShell or cmd versions.
 - Implementing the review/Auto-fix workstream.
 
+## Decisions (Gate 1)
+1. One entry script `release.sh` with subcommands (`phase-a`, `phase-b`, `reader`), sharing checks and resume state.
+2. Location: `scripts/release/`.
+3. Tests: yes, in `scripts/release/*.test.ts` style. Static checks always run in CI; the dry-run execution test is skipped when Docker is not available.
+4. Resume: plain `key=value` state file in `$HOME/sync-release-$V/` (the reader uses its own folder), never holding secrets; replaces the manual re-export steps of "Resume in another terminal".
+5. Phase A only reports the release PR's state (CI, reviews); it does not wait for or require Copilot's review. No dependency on the review/Auto-fix workstream.
+6. The scripts become the single source; RELEASING.md describes them, plus a short manual-recovery section (no duplicated copy-paste blocks).
+7. Pure bash for the operator flow; the existing TypeScript checks still run inside the build container.
+8. Reader and server are separate runs (separate versions and tags, ADR 0023).
+
 ## Open questions
-1. One script with subcommands (`release.sh phase-a|phase-b|reader`) or one script per phase?
-2. Location: `scripts/release/` (already holds TS checks and tests) or `scripts/deploy/`?
-3. Must the bash scripts have tests in `scripts/release/*.test.ts` style (static checks plus dry-run execution), and is a dry-run test in CI acceptable given Docker may be missing there?
-4. Resume across terminals: state file location and format (e.g. `$HOME/sync-release-$V/state`), and how it matches the existing "Resume in another terminal" section of RELEASING.md?
-5. Should Phase A wait for or require Copilot's review and resolved threads before the script says "ready to merge", or only report state? Depends on the review/Auto-fix workstream landing first.
-6. Keep the RELEASING.md bash blocks as manual fallback, or make the scripts the single source and have the docs only describe them?
-7. Should the scripts be written in TypeScript with a bash wrapper, or pure bash (the constraint says bash only for operator blocks)?
-8. Reader and server in one Phase B run, or strictly separate runs?
+None.
