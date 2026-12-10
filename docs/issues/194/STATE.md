@@ -6,13 +6,14 @@
 - Plan approved by user: yes (Gate 2, 2026-12-09)
 - Security-sensitive: no (local offline CLI; output still strictly validated by the reader)
 - Review rounds: 1
-- Last updated by: qa
+- Last updated by: engineer
 - Stacked on #193 (feat/190-reader-section-repeat), merge bottom-up (#193 -> #192 -> #191 -> #189)
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: opus (NEXT_MODEL from pm) → DONE
 - engineer implement: opus (rule: architect Implementer model) → DONE
 - qa review: sonnet (NEXT_MODEL from engineer) → PASS
+- engineer fix: opus (rule: fix round) → DONE (README test updated after merging #190 7c123fa and #184 into the branch)
 ## Gate 1 decisions (user, 2026-12-09)
 - Q1: option A, `^<id> <title> | <text>`, one line per note, anywhere on its page, file order; `\^` escapes a leading `^` under schema 3 only.
 - Q2: unreferenced note = warning with line number, output still written.
