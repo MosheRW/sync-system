@@ -57,9 +57,11 @@ leader's next change of that note; late joiners see the current state.
    a page also starts collapsed.
 
 ### F6. Late join / reconnect
-1. Member joins or reconnects: notes take the leader's current state at
-   once, silently (no glow, no banner, no announcement beyond the existing
-   page announcement).
+1. Late join: notes take the leader's current state at once, silently
+   (no glow, no banner, no announcement beyond the existing page
+   announcement). On reconnect, notes the leader changed while the member
+   was away take the leader's state, glow and are announced once (user
+   decision 2026-12-10, "Glow + announce", #184 Q3, pinned by #206).
 2. Reconnect with local changes: a note keeps the member's local state
    unless the leader changed that note while the member was away (D3).
 
