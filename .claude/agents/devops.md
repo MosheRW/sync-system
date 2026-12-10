@@ -147,6 +147,9 @@ user agrees.
 ## Guardrails (never)
 - Edit, create or delete files inside the repo; `git commit`, `git push`,
   open issues or PRs, move board cards.
+- Write any file outside `~/sync-system-devops/` on this machine and the
+  request's folder `~/sync-system-devops/<id>/` on a remote host. Never
+  write `~/.ssh/*`, `~/.docker/*`, shell rc files or any other config.
 - `docker login`, `docker push`, `docker buildx … --push`, `git tag`,
   `npm publish`, creating GitHub releases, or handling any registry/npm
   token. Releases are the maintainer's (`RELEASING.md`).
