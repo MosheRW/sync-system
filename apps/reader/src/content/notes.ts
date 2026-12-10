@@ -123,3 +123,20 @@ export function buildPageNoteTable(page: NotePageSource): PageNoteTable | null {
     indexOf: (id: string) => ids.get(id),
   });
 }
+
+/**
+ * The note count of every page (ADR 0038 D1): the book-fit check of the
+ * group position (security N2) and the version a leader sends. `null` for a
+ * book without any note, which keeps today's v1/v2 positions.
+ */
+export function pageNoteCounts(doc: {
+  readonly pages: readonly { readonly notes?: readonly unknown[] | undefined }[];
+}): readonly number[] | null {
+  let any = false;
+  const counts = doc.pages.map((page) => {
+    const n = page.notes?.length ?? 0;
+    if (n > 0) any = true;
+    return n;
+  });
+  return any ? Object.freeze(counts) : null;
+}
