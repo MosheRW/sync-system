@@ -210,6 +210,28 @@ function isOptionLine(line: string): boolean {
   return line.startsWith('!') && tokens(line).every((token) => token.startsWith('!'));
 }
 
+/** What a trimmed body line is, decided by its first characters only. */
+type LineKind = 'blank' | 'break' | 'options' | 'block';
+
+function lineKind(line: string): LineKind {
+  if (line === '') return 'blank';
+  if (line === '---') return 'break';
+  if (isOptionLine(line)) return 'options';
+  return 'block';
+}
+
+/** The page being read: what it keeps until its break or the end. */
+interface PageDraft {
+  blocks: AuthoredBlock[];
+  options: Options;
+  /** The page's line for the source map: its break, or its first option or block line. */
+  firstLine: number | null;
+}
+
+function newPageDraft(breakLine: number | null): PageDraft {
+  return { blocks: [], options: new Map(), firstLine: breakLine };
+}
+
 class Parser {
   readonly errors: Diagnostic[] = [];
   readonly warnings: Diagnostic[] = [];
@@ -370,70 +392,74 @@ class Parser {
   }
 
   body(lines: readonly string[], start: number, pages: AuthoredPage[]) {
-    let page: AuthoredPage = { blocks: [] };
-    let pageOptions: Options = new Map();
-    let pageLine: number | null = null;
+    let draft = newPageDraft(null);
     let breakLine: number | null = null;
     // A break already reported as following an empty page is not reported
     // again as a break at the end (`a`, `---`, `---` is one error).
     let reportedBreak: number | null = null;
     const finish = () => {
-      if (page.blocks.length === 0 || pages.length >= KEEP_PAGES) return;
+      if (draft.blocks.length === 0 || pages.length >= KEEP_PAGES) return;
       const options: DisplayTarget = {};
-      applyOptions(options, pageOptions);
-      if (pageLine !== null) {
-        this.sourceMap.set(pathLabel(['pages', pages.length]), pageLine);
+      applyOptions(options, draft.options);
+      if (draft.firstLine !== null) {
+        this.sourceMap.set(pathLabel(['pages', pages.length]), draft.firstLine);
       }
-      pages.push({ ...options, blocks: page.blocks });
+      pages.push({ ...options, blocks: draft.blocks });
     };
 
     for (let index = start; index < lines.length; index++) {
       const lineNo = index + 1;
       const raw = lines[index]!;
       const line = trimSpaces(raw);
-      if (line === '') continue;
+      const kind = lineKind(line);
+      if (kind === 'blank') continue;
       this.rawLine = raw;
       this.lineLead = leadingBlanks(raw);
-      if (line === '---') {
-        if (page.blocks.length === 0) {
-          this.error(lineNo, 'page break after a page with no verses, headings or instructions');
-          reportedBreak = lineNo;
-        }
-        finish();
-        page = { blocks: [] };
-        pageOptions = new Map();
-        pageLine = lineNo;
-        breakLine = lineNo;
-        continue;
+      switch (kind) {
+        case 'break':
+          if (draft.blocks.length === 0) {
+            this.error(lineNo, 'page break after a page with no verses, headings or instructions');
+            reportedBreak = lineNo;
+          }
+          finish();
+          draft = newPageDraft(lineNo);
+          breakLine = lineNo;
+          break;
+        case 'options':
+          if (draft.blocks.length > 0) {
+            this.error(lineNo, "page options must come before the page's first block");
+            break;
+          }
+          draft.firstLine ??= lineNo;
+          this.addOptions(lineNo, tokens(line), draft.options);
+          break;
+        case 'block':
+          this.addBlock(lineNo, line, draft, pages.length);
+          break;
       }
-      if (isOptionLine(line)) {
-        if (page.blocks.length > 0) {
-          this.error(lineNo, "page options must come before the page's first block");
-          continue;
-        }
-        pageLine ??= lineNo;
-        this.addOptions(lineNo, tokens(line), pageOptions);
-        continue;
-      }
-      const block = this.block(lineNo, line);
-      if (!block) continue;
-      pageLine ??= lineNo;
-      if (page.blocks.length >= KEEP_BLOCKS) continue;
-      this.sourceMap.set(pathLabel(['pages', pages.length, 'blocks', page.blocks.length]), lineNo);
-      page.blocks.push(block);
     }
 
-    if (page.blocks.length === 0 && breakLine !== null && breakLine === pageLine) {
+    if (draft.blocks.length === 0 && breakLine !== null && breakLine === draft.firstLine) {
       if (breakLine !== reportedBreak) {
         this.error(breakLine, 'page break at the end: the last page has no blocks');
       }
-    } else if (page.blocks.length === 0 && pageLine !== null) {
-      this.error(pageLine, 'page options with no blocks after them');
+    } else if (draft.blocks.length === 0 && draft.firstLine !== null) {
+      this.error(draft.firstLine, 'page options with no blocks after them');
     }
     finish();
     if (pages.length === 0 && !this.hasErrors) {
       this.error(lines.length, 'no verses, headings or instructions after the header');
     }
+  }
+
+  /** A block line: parsed, then kept on the page up to `KEEP_BLOCKS`. */
+  addBlock(lineNo: number, line: string, draft: PageDraft, pageIndex: number) {
+    const block = this.block(lineNo, line);
+    if (!block) return;
+    draft.firstLine ??= lineNo;
+    if (draft.blocks.length >= KEEP_BLOCKS) return;
+    this.sourceMap.set(pathLabel(['pages', pageIndex, 'blocks', draft.blocks.length]), lineNo);
+    draft.blocks.push(block);
   }
 
   /** One block line: modifiers, then the kind marker, then the text. */
