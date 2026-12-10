@@ -1239,6 +1239,7 @@ Each key except `flag` may appear once; keys are case-sensitive. `dir` and
 | `> text`               | an instruction                                                           |
 | any other text         | a verse with `text`                                                      |
 | `first half \| second` | a verse with two `parts` (space, `\|`, space); the separator is not kept |
+| `^id title \| text`    | a note of the page (`schema: 3` only, see [Notes](#notes) below)         |
 
 **Modifiers** come before the line's text, separated by a space, in any
 order, each at most once:
@@ -1255,11 +1256,44 @@ order, each at most once:
 (`quoteMarks`), `!justify` / `!no-justify` (`justify`).
 
 **Escape:** a verse that starts with `#`, `>`, `@`, `[`, `!`, `x` and a
-digit, `---` or `\` needs a `\` in front: `\# 1`, `\x2 is text`,
-`[1] \@home`. The `\` is removed. It is the only escape of the line
-format. In a `schema: 3` book, inline emphasis has its own escapes, read
+digit, `---` or `\` (and `^` in a `schema: 3` book) needs a `\` in front:
+`\# 1`, `\x2 is text`, `[1] \@home`, `\^ is text`. The `\` is removed. It
+is the only escape of the line format. In a `schema: 3` book, inline emphasis has its own escapes, read
 after that one: a verse that starts with a literal asterisk is written
 `\\*` (the first `\` is the line escape, `\*` the asterisk).
+
+#### Notes
+
+In a `schema: 3` book a page can carry notes (#194,
+[ADR 0038](../../docs/decisions/0038-page-notes-in-schema-v3-and-on-the-group-position.md)).
+A marker `[^id]` in a verse's text or either half links to the note with
+that id on the same page; the note itself is one line:
+
+```text
+^<id> <title> | <text>
+```
+
+```text
+# The Old Bridge
+The path[^path] turns left | at the bridge[^bridge] by the mill
+^path Path | A narrow track of *packed* earth.
+^bridge Bridge | Three stone arches | the middle one is the oldest.
+```
+
+- The id runs up to the first space; title and text are split at the first
+  `|` (a later one belongs to the text). Neither may be empty. The `^`
+  and the separator are not written; title and text are kept as typed.
+- A note belongs to the page it is written on and may stand anywhere
+  among that page's lines, before or after its verses. Notes are written
+  in file order, after the page's `blocks`, as `notes` (only on pages that
+  have notes). The same id on another page is another note.
+- The text is rich text like a verse (bold, italic, their escapes) but may
+  not hold a marker. The title is plain text.
+- A note line takes no modifiers. A verse that starts with `^` is written
+  `\^`. A verse that starts with a marker is written `\[^id] ...`; without
+  the `\` it would be a label, which is an error in a `schema: 3` book.
+- Without `schema: 3`, lines starting with `^` stay verses as before,
+  except one in the exact note shape, which is an error.
 
 Not in this version: page- or block-level `dir`/`lang` (write those in the
 JSON afterwards), paragraph blocks, comments. A `|` with a space on each
@@ -1301,6 +1335,28 @@ nothing` and `"****" ...: use at most three asterisks`). A heading,
   `asterisks are literal in a schema 2 book; add "schema: 3" to the header for bold and italic`.
   The output is the same as before #186.
 - `schema` with any value other than `2` or `3` is an error.
+- Notes (`schema: 3`) are checked when their page ends, so these errors
+  follow the page's other errors, each on its own line:
+  - `[^w3] points to no note on this page. Add a note with id "w3" or remove the marker.`
+    on the verse's line;
+  - `note "w1" is declared twice on this page (first on line 12)`;
+  - `a note cannot link to another note: remove [^x]`;
+  - `a note is written "^<id> <title> | <text>"; ...` for a malformed note
+    line, and `a note line takes no modifiers ...` after `@flag`, `[label]`,
+    `x<N>` or `!option`;
+  - `notes must be on a page with at least one verse, heading or instruction`;
+  - `notes need "schema: 3" in the header; ...` for a note line in a schema
+    2 book;
+  - `a label cannot start with "^"; ...` for `[^id] text` in label position.
+
+  A note no marker names gets the warning
+  `note "w2" is not referenced on this page; check its id or add [^w2] to a verse`,
+  and a title with emphasis markers or a marker gets
+  `note title is plain text: ...`. The reader's own limits (id shape, title
+  and text length, 20 notes per page) are reported on the note's line, or on
+  the page's line for too many notes. Input that uses no notes converts to
+  the same bytes as before #194.
+
 - Control and bidi characters in a message are shown as `\u{XXXX}`.
 - Exit codes: `0` success (warnings allowed), `1` the text has errors, `2`
   usage, read or write errors.

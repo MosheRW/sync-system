@@ -29,6 +29,12 @@ reader release ([ADR 0023](../../docs/decisions/0023-reader-version-tag-and-imag
   Version 1 and 2 books are unchanged. The authoring aid writes version 3
   with a `schema: 3` header line and reports emphasis mistakes with their
   line and column.
+- Notes in the authoring aid (#194): in a `schema: 3` book a line
+  `^<id> <title> | <text>` adds a note to its page, linked from `[^id]` in
+  the page's verses. Every unknown marker, repeated id, marker inside a
+  note, malformed or misplaced note line is an error on its line; a note
+  no marker names is a warning. `\^` writes a verse that starts with `^`.
+  Books without notes convert to the same bytes as before.
 - Theme control (#183): every reading header has a button that cycles
   system, light and dark. The choice is kept on the device under
   `reader:v1:theme` (only `light` or `dark`; system stores nothing), applies
