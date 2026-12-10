@@ -93,8 +93,10 @@ Run all or part of the project (sync server, reader, redis, nginx…).
    inside the same pipe before any output, plus the images with digests and
    the published ports.
 3. **Production or public exposure** (the target runs
-   `sync-system-production`, the compose publishes 80/443 or binds
-   `0.0.0.0` on a remote host, or the user said production): wait for the
+   `sync-system-production`, the compose publishes 80/443 or
+   any port without an explicit `127.0.0.1` or `::1` host IP
+   (the short form `"8080:8080"` binds every interface), or the user said
+   production): wait for the
    user's explicit yes to that exact `up` before running it. The same for
    `down` of anything serving users.
 4. `docker compose -p devops-<id> up -d`, wait for health checks, run the
