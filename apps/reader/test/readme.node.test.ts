@@ -14,6 +14,7 @@ import {
 import { parseContentText } from '../src/content/parse.js';
 import { flagKey } from '../src/flags/flag-store.js';
 import { THEME_KEY } from '../src/theme/theme-store.js';
+import { EMPTY_SECTION_ERROR, NEVER_CLOSED_ERROR } from '../tools/author/sections.js';
 
 const root = join(import.meta.dirname, '..');
 const readme = readFileSync(join(root, 'README.md'), 'utf8');
@@ -389,11 +390,15 @@ describe('README documents page notes and position v3 (#184)', () => {
     expect(position).toContain('A page change closes every note, for everyone.');
   });
 
-  it('says the authoring aid has no notes syntax yet', () => {
+  it('documents the notes syntax of the authoring aid (#194)', () => {
     const aid = readme
       .slice(readme.indexOf('## Authoring aid'), readme.indexOf('## Groups'))
       .replace(/\s+/g, ' ');
-    expect(aid).toContain('no notes syntax yet');
+    expect(aid).not.toContain('no notes syntax yet');
+    expect(aid).toContain('#### Notes');
+    expect(aid).toContain('^<id> <title> | <text>');
+    expect(aid).toContain('points to no note on this page');
+    expect(aid).toContain('is not referenced on this page');
   });
 });
 
@@ -455,10 +460,16 @@ describe('README documents counted sections (#190)', () => {
     expect(position).toContain('**at least 1400**');
   });
 
-  it('says the authoring aid has no section syntax yet', () => {
+  it('documents the section syntax of the authoring aid (#195)', () => {
     const aid = readme
       .slice(readme.indexOf('## Authoring aid'), readme.indexOf('## Groups'))
       .replace(/\s+/g, ' ');
-    expect(aid).toContain('no section syntax yet');
+    expect(aid).not.toContain('no section syntax yet');
+    expect(aid).toContain('#### Counted sections in the line format');
+    expect(aid).toContain('`::: x<N> [@flag] [| label]`');
+    expect(aid).toContain('`\\::: text`');
+    expect(aid).toContain(NEVER_CLOSED_ERROR);
+    expect(aid).toContain(EMPTY_SECTION_ERROR);
+    expect(aid).toContain('the same bytes as before #195');
   });
 });

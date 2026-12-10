@@ -1,0 +1,12 @@
+contentId: samples/notes-en-aid
+title: Notes on the Path
+lang: en
+dir: ltr
+schema: 3
+
+# The Old Bridge
+The path[^path] turns left | at the bridge[^bridge] by the mill
+^path Path | A narrow track of *packed* earth.
+^bridge Bridge | Three stone arches | the middle one is the oldest.
+\^ marks a note line, but this verse only starts with a caret.
+[2] The water runs **slowly** under it.
