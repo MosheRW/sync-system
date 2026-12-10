@@ -2,7 +2,7 @@
 - Path: fast
 - Phase: architecture
 - Branch: test/206-reader-reconnect-notes-glow
-- PR: none
+- PR: #207
 - Plan approved by user: no
 - Security-sensitive: no
 - Review rounds: 0
