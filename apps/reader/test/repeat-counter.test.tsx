@@ -16,7 +16,7 @@ function renderCounter(props: Partial<RepeatCounterProps> = {}, lang: UiLanguage
     total: 7,
     mode: 'interactive',
     pending: false,
-    verseName: 'verse 2',
+    itemName: 'verse 2',
     onCount: vi.fn(),
     onReset: vi.fn(),
     ...props,

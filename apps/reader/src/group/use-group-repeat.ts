@@ -1,6 +1,6 @@
 import type { GroupState, JsonObject, Position } from '@mosherw/sync-system-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { verseName } from '../components/RepeatCounter.js';
+import { countedName } from '../repeat/name.js';
 import type { RepeatTable } from '../content/repeat.js';
 import type { I18n } from '../i18n/index.js';
 import { type RemoteAnnouncer, createRemoteAnnouncer } from '../repeat/announce-throttle.js';
@@ -178,8 +178,7 @@ export function useGroupRepeat(options: GroupRepeatOptions): GroupRepeat {
   const pending = leading && !sameCounts(localCounts, decoded?.counts ?? null);
 
   const name = useCallback(
-    (ordinal: number) =>
-      verseName(table.verses[ordinal]!.label, table.verses[ordinal]!.verseNumber, t, format),
+    (ordinal: number) => countedName(table.items[ordinal]!, t, format),
     [table, t, format],
   );
   const announceReset = useCallback(
@@ -187,7 +186,7 @@ export function useGroupRepeat(options: GroupRepeatOptions): GroupRepeat {
       optionsRef.current.announce(
         format(t.repeatAnnounceReset, {
           verse: name(ordinal),
-          total: table.verses[ordinal]!.total,
+          total: table.items[ordinal]!.total,
         }),
       );
     },
@@ -288,7 +287,7 @@ export function useGroupRepeat(options: GroupRepeatOptions): GroupRepeat {
     if (before === undefined || before === null || before.length !== groupCounts.length) return;
     const page = optionsRef.current.ownIndex();
     for (let k = 0; k < groupCounts.length; k++) {
-      const verse = table.verses[k]!;
+      const verse = table.items[k]!;
       // Only verses on the page being viewed: "verse n" is page-relative (A5).
       if (before[k] === groupCounts[k] || verse.pageIndex !== page) continue;
       const count = groupCounts[k]!;

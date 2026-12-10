@@ -7,10 +7,26 @@ import { validDoc } from './helpers/content.js';
 describe('counted-verse table (#124 ADR 0032 A1)', () => {
   it('lists every verse with repeat in document order', () => {
     const table = buildRepeatTable(countedDoc());
-    expect(table.verses).toEqual([
-      { ordinal: 0, pageIndex: 0, blockIndex: 1, total: 3, verseNumber: 1, label: 'א' },
-      { ordinal: 1, pageIndex: 0, blockIndex: 3, total: 7, verseNumber: 3, label: undefined },
-      { ordinal: 2, pageIndex: 1, blockIndex: 2, total: 2, verseNumber: 2, label: undefined },
+    expect(table.items).toEqual([
+      { ordinal: 0, pageIndex: 0, blockIndex: 1, total: 3, kind: 'verse', number: 1, label: 'א' },
+      {
+        ordinal: 1,
+        pageIndex: 0,
+        blockIndex: 3,
+        total: 7,
+        kind: 'verse',
+        number: 3,
+        label: undefined,
+      },
+      {
+        ordinal: 2,
+        pageIndex: 1,
+        blockIndex: 2,
+        total: 2,
+        kind: 'verse',
+        number: 2,
+        label: undefined,
+      },
     ]);
   });
 
@@ -18,8 +34,8 @@ describe('counted-verse table (#124 ADR 0032 A1)', () => {
     const value = countedDocValue() as { pages: { blocks: Record<string, unknown>[] }[] };
     delete value.pages[0]!.blocks[3]!['when'];
     const withoutFlag = buildRepeatTable(parsedDoc(value));
-    expect(withoutFlag.verses.map((v) => [v.pageIndex, v.blockIndex])).toEqual(
-      buildRepeatTable(countedDoc()).verses.map((v) => [v.pageIndex, v.blockIndex]),
+    expect(withoutFlag.items.map((v) => [v.pageIndex, v.blockIndex])).toEqual(
+      buildRepeatTable(countedDoc()).items.map((v) => [v.pageIndex, v.blockIndex]),
     );
   });
 
@@ -36,19 +52,19 @@ describe('counted-verse table (#124 ADR 0032 A1)', () => {
   });
 
   it('is empty for a v1 book and for a v2 book without repeat', () => {
-    expect(buildRepeatTable(parsedDoc(validDoc())).verses).toEqual([]);
+    expect(buildRepeatTable(parsedDoc(validDoc())).items).toEqual([]);
     const value = countedDocValue() as { pages: { blocks: Record<string, unknown>[] }[] };
     for (const page of value.pages) for (const block of page.blocks) delete block['repeat'];
     const table = buildRepeatTable(parsedDoc(value));
-    expect(table.verses).toEqual([]);
+    expect(table.items).toEqual([]);
     expect(table.ordinalOf(0, 1)).toBeUndefined();
   });
 
   it('is frozen', () => {
     const table = buildRepeatTable(countedDoc());
     expect(Object.isFrozen(table)).toBe(true);
-    expect(Object.isFrozen(table.verses)).toBe(true);
-    expect(Object.isFrozen(table.verses[0])).toBe(true);
+    expect(Object.isFrozen(table.items)).toBe(true);
+    expect(Object.isFrozen(table.items[0])).toBe(true);
   });
 
   it('uses a key stride larger than any block index, within safe integers (security L4)', () => {

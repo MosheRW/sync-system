@@ -1,25 +1,9 @@
 import { type KeyboardEvent, useRef } from 'react';
-import type { Messages } from '../i18n/en.js';
 import { useI18n } from '../i18n/index.js';
 import styles from './RepeatCounter.module.css';
 
-/** First-strong isolate and pop (U+2068, U+2069): a label inside a name keeps its own order. */
-const FSI = String.fromCharCode(0x2068);
-const PDI = String.fromCharCode(0x2069);
-
-/**
- * The `{verse}` part of names and announcements (design 7): the verse's own
- * label in an isolate, else "verse n" (its order among the page's verses).
- */
-export function verseName(
-  label: string | undefined,
-  verseNumber: number,
-  t: Messages,
-  format: (template: string, values?: Readonly<Record<string, string | number>>) => string,
-): string {
-  if (label !== undefined) return `${FSI}${label.replace(/\s*[\r\n]+\s*/g, ' ')}${PDI}`;
-  return format(t.repeatVerseN, { n: verseNumber });
-}
+// Moved to `repeat/name.ts` (#190); re-exported so existing imports compile.
+export { verseName } from '../repeat/name.js';
 
 export interface RepeatCounterProps {
   count: number;
@@ -28,8 +12,8 @@ export interface RepeatCounterProps {
   mode: 'interactive' | 'readonly';
   /** The leader has counts not yet handed to a connected client (design 5.1). */
   pending: boolean;
-  /** The `{verse}` text, from `verseName`. */
-  verseName: string;
+  /** The `{verse}` text, from `countedName` (a verse or a section). */
+  itemName: string;
   onCount?: (() => void) | undefined;
   /** Gets the badge, so focus can go back to it when Reset goes (design 8.3). */
   onReset?: ((badge: HTMLButtonElement | null) => void) | undefined;
@@ -91,7 +75,7 @@ export function RepeatCounter({
   total,
   mode,
   pending,
-  verseName: verse,
+  itemName: verse,
   onCount,
   onReset,
 }: RepeatCounterProps) {

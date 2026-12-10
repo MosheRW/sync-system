@@ -193,9 +193,9 @@ export function decodeGroupPosition(
 }
 
 function fitCounts(counts: readonly number[] | null, table: RepeatTable): readonly number[] | null {
-  if (counts === null || counts.length !== table.verses.length) return null;
+  if (counts === null || counts.length !== table.items.length) return null;
   for (let k = 0; k < counts.length; k++) {
-    if (counts[k]! > table.verses[k]!.total) return null;
+    if (counts[k]! > table.items[k]!.total) return null;
   }
   return counts;
 }

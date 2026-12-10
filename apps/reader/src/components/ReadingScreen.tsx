@@ -17,6 +17,7 @@ import { type MoveSource, usePageNavigation } from '../navigation/use-page-navig
 import { useScrollAnchor } from '../navigation/use-scroll-anchor.js';
 import { useSoloNotes } from '../notes/use-solo-notes.js';
 import type { NotesView } from '../notes/view.js';
+import { countedName } from '../repeat/name.js';
 import { useRepeatCounts } from '../repeat/use-repeat-counts.js';
 import { type RepeatView, countInfo } from '../repeat/view.js';
 import { AllHiddenNotice, pageFlags } from './AllHiddenNotice.js';
@@ -25,7 +26,6 @@ import { LiveAnnouncer } from './LiveAnnouncer.js';
 import { PageNav } from './PageNav.js';
 import { type BannerSection, ReaderHeader } from './ReaderHeader.js';
 import styles from './ReadingScreen.module.css';
-import { verseName } from './RepeatCounter.js';
 import { SectionsButton } from './SectionsButton.js';
 import { ThemeToggle } from './ThemeToggle.js';
 import { WhatToShowSheet } from './WhatToShowSheet.js';
@@ -184,7 +184,7 @@ export function ReadingScreen({
       const k = table.ordinalOf(pageIndex, blockIndex);
       const info = view.countFor(pageIndex, blockIndex);
       if (k === undefined || info === null) return null;
-      const verse = verseName(table.verses[k]!.label, info.verseNumber, t, format);
+      const verse = countedName(info.item, t, format);
       return format(template, { verse, count: info.count, total: info.total });
     };
     const view: RepeatView = repeat ?? {
@@ -214,9 +214,8 @@ export function ReadingScreen({
         const info = view.countFor(pageIndex, blockIndex);
         if (info === null || info.count >= info.total) return;
         onCount(pageIndex, blockIndex);
-        const k = table.ordinalOf(pageIndex, blockIndex)!;
         const next = info.count + 1;
-        const verse = verseName(table.verses[k]!.label, info.verseNumber, t, format);
+        const verse = countedName(info.item, t, format);
         setAnnouncement(
           format(next >= info.total ? t.repeatAnnounceDone : t.repeatAnnounceCount, {
             verse,

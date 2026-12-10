@@ -319,7 +319,7 @@ describe('content schema v3: every v2 rule still applies (C3)', () => {
     expect(visibleBlocks(page, new Set()).map((b) => b.index)).toEqual([0, 2, 3, 4]);
     expect(visibleBlocks(page, new Set(['evening'])).map((b) => b.index)).toEqual([0, 1, 2, 3, 4]);
     const table = buildRepeatTable(doc);
-    expect(table.verses).toHaveLength(1);
+    expect(table.items).toHaveLength(1);
     expect(table.ordinalOf(0, 3)).toBe(0);
   });
 

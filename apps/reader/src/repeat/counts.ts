@@ -2,7 +2,7 @@ import type { RepeatTable } from '../content/repeat.js';
 
 /**
  * The repeat counts of a book (#124): `counts[k]` is the count of the
- * counted verse with ordinal `k` (ADR 0032). Always a fresh, frozen array:
+ * counted item with ordinal `k` (ADR 0032). Always a fresh, frozen array:
  * never mutated in place, because the sync client keeps the object passed to
  * `updatePosition` as the snapshot and as recovery data (security C5).
  */
@@ -10,8 +10,8 @@ export type Counts = readonly number[];
 
 /** Every count at 0; `null` for a book without counted verses. */
 export function zeros(table: RepeatTable): Counts | null {
-  if (table.verses.length === 0) return null;
-  return Object.freeze(table.verses.map(() => 0));
+  if (table.items.length === 0) return null;
+  return Object.freeze(table.items.map(() => 0));
 }
 
 function withCount(counts: Counts, k: number, value: number): Counts {
@@ -25,10 +25,10 @@ function withCount(counts: Counts, k: number, value: number): Counts {
  * for an unknown verse, the same array comes back (no change).
  */
 export function tap(counts: Counts, k: number, table: RepeatTable): Counts {
-  const verse = table.verses[k];
-  if (verse === undefined || k >= counts.length) return counts;
+  const item = table.items[k];
+  if (item === undefined || k >= counts.length) return counts;
   const current = counts[k]!;
-  if (current >= verse.total) return counts;
+  if (current >= item.total) return counts;
   return withCount(counts, k, Math.max(0, current) + 1);
 }
 
@@ -50,10 +50,10 @@ export function sameCounts(a: Counts | null, b: Counts | null): boolean {
 
 /** Counts that fit the table: right length and each `0 <= c <= N`. */
 export function fitsTable(counts: Counts, table: RepeatTable): boolean {
-  if (counts.length !== table.verses.length) return false;
+  if (counts.length !== table.items.length) return false;
   for (let k = 0; k < counts.length; k++) {
     const c = counts[k]!;
-    if (!Number.isInteger(c) || c < 0 || c > table.verses[k]!.total) return false;
+    if (!Number.isInteger(c) || c < 0 || c > table.items[k]!.total) return false;
   }
   return true;
 }
