@@ -119,6 +119,8 @@ function NoteItem({
           className={styles.title}
           aria-expanded={open}
           aria-controls={regionId}
+          // Space and Enter toggle here, never turn the page (like the repeat counter).
+          data-own-keys=""
           {...(local ? { 'aria-describedby': tagId } : {})}
           onClick={() => view.toggle(pageIndex, index)}
         >
@@ -160,7 +162,13 @@ function NoteItem({
       >
         <NoteText text={note.text} dir={dir} lang={lang} />
         {back ? (
-          <button type="button" className={styles.back} onClick={() => onBack(index)} {...ui}>
+          <button
+            type="button"
+            className={styles.back}
+            onClick={() => onBack(index)}
+            data-own-keys=""
+            {...ui}
+          >
             <svg
               viewBox="0 0 24 24"
               aria-hidden="true"

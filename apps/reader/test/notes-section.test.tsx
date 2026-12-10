@@ -299,3 +299,13 @@ describe('page change (design F5)', () => {
     expect(titleButton(/The old oak/).getAttribute('aria-expanded')).toBe('false');
   });
 });
+
+describe('keys on the notes (design 7)', () => {
+  it('Space on a note title never turns the page', () => {
+    renderReading(walk());
+    const oak = titleButton(/The old oak/);
+    oak.focus();
+    fireEvent.keyDown(oak, { key: ' ' });
+    expect(screen.getByText('1 / 2', { exact: true })).toBeTruthy();
+  });
+});
