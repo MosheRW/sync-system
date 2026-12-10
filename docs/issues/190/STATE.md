@@ -1,18 +1,19 @@
 # State: #190 feat(reader): repeat counter for a whole section, not only a verse
 - Path: full
-- Phase: implementation
+- Phase: validation
 - Branch: feat/190-reader-section-repeat
 - PR: #193 (ready for review, base `feat/184-reader-linked-notes`)
 - Plan approved by user: yes (Gate 2, 2026-12-09)
 - Security-sensitive: yes (new nested `section` structure in untrusted v3 content; position decoder length now covers sections; see architecture.md 11)
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
 - Stack: #183 (bottom) → #186 → #184 → #190; merge bottom-up. Stacked on #184.
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect architecture: opus (default) → DONE (ADR 0040 Proposed; recommends engineer on opus)
 - security plan: opus (rule) → PASS (0 critical, 0 high, 1 medium M1, 3 low L1-L3; required controls S1-S14 in security.md)
 - engineer implement: opus (architect's `Implementer model:`) → DONE (9 chunks; all local checks green)
+- qa validation round 1: opus (orchestrator) → FAIL (1 blocking: S10, a flag-hidden section is still announced to a member, `use-group-repeat.ts:288-300`; 2 advisory: v3 verse label >80 reports the 80 cap; #186 timing test `inline-parse.test.ts` is environment-sensitive, fix on #186). Checks 7/7 green, ACs 15/15 met.
 ## Gate 1 decisions (user, 2026-12-09)
 - Counted section = a wrapper block (`section` with `repeat` and its own `blocks`); cannot cross pages; ADR decides details.
 - A verse with its own `repeat` inside a counted section is forbidden (validator error).
@@ -25,6 +26,8 @@
 - Design defaults O1-O4 kept ("section n"/"קטע n", no jump back, boundary line, reserved Reset slot for sections only).
 - Deviation accepted: section group named with `aria-label` (computed name), not `aria-labelledby`.
 - Required security controls S1-S14 (incl. the M1 fix) and L1-L3 are part of the plan.
+## QA verdict
+- Round 1 (2026-12-10): FAIL. Blocking: S10 (hidden section announced to a member). Advisory: verse label >80 error text; #186 timing test flaky in constrained containers (raw ratio 3.7-6.1 locally, linear). Review comment on PR #193.
 ## Open questions
 - none
 ## Implementation notes
