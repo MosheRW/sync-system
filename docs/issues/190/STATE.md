@@ -5,8 +5,8 @@
 - PR: #193 (ready for review, base `feat/184-reader-linked-notes`)
 - Plan approved by user: yes (Gate 2, 2026-12-09)
 - Security-sensitive: yes (new nested `section` structure in untrusted v3 content; position decoder length now covers sections; see architecture.md 11)
-- Review rounds: 1
-- Last updated by: engineer
+- Review rounds: 2
+- Last updated by: qa
 - Stack: #183 (bottom) → #186 → #184 → #190; merge bottom-up. Stacked on #184.
 ## Model log
 - pm grooming: sonnet (default) → DONE
@@ -15,6 +15,7 @@
 - engineer implement: opus (architect's `Implementer model:`) → DONE (9 chunks; all local checks green)
 - qa validation round 1: opus (orchestrator) → FAIL (1 blocking: S10, a flag-hidden section is still announced to a member, `use-group-repeat.ts:288-300`; 2 advisory: v3 verse label >80 reports the 80 cap; #186 timing test `inline-parse.test.ts` is environment-sensitive, fix on #186). Checks 7/7 green, ACs 15/15 met.
 - engineer fix round 1: opus (rule) → DONE (Q1, Q2 from triage.md)
+- qa validation round 2: opus (rule: round 2) → PASS
 ## Gate 1 decisions (user, 2026-12-09)
 - Counted section = a wrapper block (`section` with `repeat` and its own `blocks`); cannot cross pages; ADR decides details.
 - A verse with its own `repeat` inside a counted section is forbidden (validator error).
@@ -29,6 +30,15 @@
 - Required security controls S1-S14 (incl. the M1 fix) and L1-L3 are part of the plan.
 ## QA verdict
 - Round 1 (2026-12-10): FAIL. Blocking: S10 (hidden section announced to a member). Advisory: verse label >80 error text; #186 timing test flaky in constrained containers (raw ratio 3.7-6.1 locally, linear). Review comment on PR #193.
+- Round 2 (2026-12-10): PASS. Checks on aa28e1c all exit 0: audit, lint,
+  typecheck, build, test (reader 2779 passed, 4 skipped), reader e2e
+  64/64. Q1/S10 resolved: deleting the `isShown` skip in
+  `use-group-repeat.ts` fails both new S10 tests (hidden verse and hidden
+  section announced). Q2 resolved: the pre-fix `schema-v3.ts` fails the
+  three new label-cap tests. `onFlagsChange`/`blockShown`/`isShown`
+  reviewed: counted items are top-level only, the ref starts empty (safe:
+  hides every `when` block), no regressions. 15/15 ACs met. No co-author
+  trailers on the 21 commits (session policy). Review comment on PR #193.
 ## Fix round 1 (engineer, 2026-12-10)
 - Merged origin/feat/184-reader-linked-notes (the #183, #186 and #184
   round 1 fixes).
