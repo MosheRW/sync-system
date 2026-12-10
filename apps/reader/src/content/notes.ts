@@ -1,10 +1,11 @@
+import { forEachPageBlock } from './blocks.js';
 import { type InlineNode, parseInline } from './inline.js';
 
 // Page notes (#184, ADR 0038 C1). Pure module, also compiled for the Node
 // server. Numbering: the first marker of each known note in the page's
-// blocks in file order, counting blocks a flag hides, so every member sees
-// the same numbers whatever their flags; then the never-referenced notes in
-// list order. Note IDs live only in a `Map` here (security N4, N5): never an
+// blocks in file order (a counted section's children in place, #190),
+// counting blocks a flag hides, so every member sees the same numbers
+// whatever their flags; then the never-referenced notes in list order. Note IDs live only in a `Map` here (security N4, N5): never an
 // object key, never in the DOM.
 
 /** A note as the page holds it (schema v3, ADR 0038 A1). */
@@ -19,6 +20,8 @@ export interface NoteBlockSource {
   readonly type?: string | undefined;
   readonly text?: string | undefined;
   readonly parts?: readonly [string, string] | undefined;
+  /** A counted section's children (#190); read one level deep only. */
+  readonly blocks?: readonly NoteBlockSource[] | undefined;
 }
 
 export interface NotePageSource {
@@ -92,7 +95,7 @@ export function buildPageNoteTable(page: NotePageSource): PageNoteTable | null {
 
   const numberOf = new Map<number, number>();
   let next = 1;
-  for (const block of page.blocks) {
+  forEachPageBlock(page, (block) => {
     for (const text of richTextsOf(block)) {
       for (const id of pageNoteIds(parseInline(text).nodes)) {
         const index = ids.get(id);
@@ -100,7 +103,7 @@ export function buildPageNoteTable(page: NotePageSource): PageNoteTable | null {
         numberOf.set(index, next++);
       }
     }
-  }
+  });
   const referenced = new Set(numberOf.keys());
   for (let i = 0; i < source.length; i++) {
     if (!numberOf.has(i)) numberOf.set(i, next++);

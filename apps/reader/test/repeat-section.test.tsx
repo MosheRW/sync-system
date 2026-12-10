@@ -187,6 +187,9 @@ describe('notes inside a section (#184, design F5)', () => {
     const marker = group!.querySelector('a[data-note-ref]');
     expect(marker).not.toBeNull();
     const notes = screen.getByRole('region', { name: 'Notes' });
+    // The marker is in a visible block, so the note gets its back link.
+    fireEvent.click(marker!);
+    expect(within(notes).getByText('Back to the text')).toBeTruthy();
     for (const g of groups()) {
       expect(g.compareDocumentPosition(notes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }

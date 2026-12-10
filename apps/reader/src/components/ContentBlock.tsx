@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { forEachPageBlock } from '../content/blocks.js';
 import { parseInline } from '../content/inline.js';
 import {
   type PageNoteTable,
@@ -268,14 +269,16 @@ function usePageNotes(
   const visibleRefs = useMemo(() => {
     const found = new Set<number>();
     if (table === null) return found;
-    for (const { block } of visibleBlocks(page, on)) {
+    // A visible section's children too (#190); a hidden one is not walked.
+    const shown = { blocks: visibleBlocks(page, on).map(({ block }) => block) };
+    forEachPageBlock(shown, (block) => {
       for (const text of richTextsOf(block)) {
         for (const id of pageNoteIds(parseInline(text).nodes)) {
           const index = table.indexOf(id);
           if (index !== undefined) found.add(index);
         }
       }
-    }
+    });
     return found;
   }, [table, page, on]);
 

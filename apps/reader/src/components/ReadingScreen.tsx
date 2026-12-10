@@ -1,7 +1,8 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { LoadedContent } from '../content/loader.js';
 import type { Block, ContentDocument, Page } from '../content/schema.js';
-import type { TextBlockV3 } from '../content/schema-v3.js';
+import type { ChildBlockV3, TextBlockV3 } from '../content/schema-v3.js';
+import { forEachPageBlock } from '../content/blocks.js';
 import { buildRepeatTable } from '../content/repeat.js';
 import {
   blockDir,
@@ -86,7 +87,9 @@ export interface ReadingScreenProps {
 /**
  * Banner line 2 (#183 design 5.1): the text of the first visible heading
  * block of the page, line breaks collapsed, in its own direction and
- * language; `null` when the page shows none (no carry-forward).
+ * language; `null` when the page shows none (no carry-forward). A heading
+ * inside a visible counted section counts; a hidden section's don't (#190,
+ * security S10).
  */
 function bannerSection(
   doc: ContentDocument,
@@ -94,12 +97,9 @@ function bannerSection(
   shown: readonly { block: Block }[],
 ): BannerSection | null {
   let heading: TextBlockV3 | undefined;
-  for (const { block } of shown) {
-    if (block.type === 'heading') {
-      heading = block;
-      break;
-    }
-  }
+  forEachPageBlock<Block, ChildBlockV3>({ blocks: shown.map(({ block }) => block) }, (block) => {
+    if (heading === undefined && block.type === 'heading') heading = block;
+  });
   if (heading === undefined) return null;
   const text = (heading.text ?? '').replace(/\s*[\r\n]+\s*/g, ' ');
   return { text, dir: blockDir(doc, page, heading), lang: effectiveLang(doc, page, heading) };
