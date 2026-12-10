@@ -101,11 +101,15 @@ Run all or part of the project (sync server, reader, redis, nginx…).
    any port without an explicit `127.0.0.1` or `::1` host IP
    (the short form `"8080:8080"` binds every interface), or the user said
    production): you cannot wait for a yes. Return `QUESTIONS` with the
-   exact `up` command and stop. Run it only when your inputs quote the
-   user's yes to that same command; a general "the user wants production"
-   is not a yes. The same for `down` of anything serving users, and for
-   every other yes this file asks for.
-4. `docker compose -p devops-<id> up -d`, wait for health checks, run the
+   target (`local` or `user@host[:port]`), the exact `up` command
+   including `-f <full path of the compose file>`, and that file's
+   `sha256sum`, then stop. Run it only when your inputs quote the user's
+   yes to that same target, command and hash; a general "the user wants
+   production" is not a yes. On re-invocation, don't rewrite the file
+   (skip step 2). Recompute the hash, and if the file is missing or the
+   hash differs, ask again. The same for `down` of anything serving
+   users, and for every other yes this file asks for.
+4. `docker compose -p devops-<id> -f <full path> up -d`, wait for health checks, run the
    project's smoke check when one fits (`deploy/production/smoke-check.sh`
    for the production stack), report URLs and the container list.
 5. Record the request in the ledger.
