@@ -5,7 +5,7 @@ import type { FetchLike } from '../src/content/fetch-text.js';
 import { POINTER_KEY, testLoader } from './helpers/app.js';
 import { CODES, renderGroupApp } from './helpers/group.js';
 import { FakeSyncClient, GROUP_ID, connected } from './helpers/fake-sync-client.js';
-import { countedDocValue } from './helpers/repeat.js';
+import { countedDocValue, sectionsDocValue } from './helpers/repeat.js';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -380,5 +380,141 @@ describe('repeat counts in a book with notes (#184, ADR 0038 D1)', () => {
     const client = await leadNotesBook();
     fireEvent.keyDown(document, { key: 'ArrowRight' });
     expect(sent(client).at(-1)).toEqual({ v: 3, pageIndex: 1, counts: [0, 0, 0], notes: [] });
+  });
+});
+
+describe('counted sections in a group (#190, ADR 0040 C1, security S5)', () => {
+  // test/helpers/repeat.ts `sectionsDocValue` with notes on page 1, so every
+  // leader send is v3. Ordinals: 0 = A (N 7), 1 = B "Garden lines" (N 7),
+  // 2 = verse (N 3), 3-5 = page 2 sections (N 4, 5 hidden, 2).
+  const book = () => {
+    const value = sectionsDocValue() as { pages: Record<string, unknown>[] } & Record<
+      string,
+      unknown
+    >;
+    value.pages[0]!['notes'] = [{ id: 'tea', title: 'Tea', text: 'Mint.' }];
+    return value;
+  };
+  const sectionsFetch: FetchLike = () => Promise.resolve(new Response(JSON.stringify(book())));
+  const zeros = [0, 0, 0, 0, 0, 0];
+  const v3 = (pageIndex: number, counts: number[], notes: number[] = []) => ({
+    hasPosition: true,
+    position: { v: 3, pageIndex, counts, notes },
+  });
+  const FSI = String.fromCharCode(0x2068);
+  const PDI = String.fromCharCode(0x2069);
+  const sectionA = () => screen.getByRole('group', { name: `${FSI}Passage A${PDI}` });
+  const sectionB = () => screen.getByRole('group', { name: `${FSI}Garden lines${PDI}` });
+  const shownIn = (group: HTMLElement) => {
+    const b = group.querySelector('[data-repeat-badge]');
+    if (b === null) return null;
+    return b.tagName === 'BUTTON'
+      ? b.textContent
+      : b.querySelector('[aria-hidden="true"]')!.textContent;
+  };
+  const options = (client: FakeSyncClient) =>
+    (client.calls.get('updatePosition') ?? []).map((args) => args[1]);
+
+  async function openSections() {
+    const client = new FakeSyncClient();
+    client.codes = CODES;
+    const rendered = await renderGroupApp({ client, location: SRC, fetchImpl: sectionsFetch });
+    const result = await testLoader(sectionsFetch).load({ kind: 'url', url: URL_ });
+    if (!result.ok) throw new Error('load');
+    return { ...rendered, client, metadata: { ...result.content.metadata } };
+  }
+
+  async function leadSections(position = v3(0, zeros)) {
+    const opened = await openSections();
+    act(() => opened.client.lead(position));
+    return opened;
+  }
+
+  async function followSections(position: ReturnType<typeof v3> | { hasPosition: false }) {
+    const opened = await openSections();
+    opened.storage.setItem(
+      POINTER_KEY,
+      JSON.stringify({ v: 1, groupId: GROUP_ID, mode: 'following', ack: null, qrShown: false }),
+    );
+    act(() => opened.client.follow({ metadata: opened.metadata, ...position }));
+    return opened;
+  }
+
+  it('a section tap sends its count at its ordinal, with the open notes and keepFinished', async () => {
+    const { client } = await leadSections(v3(0, zeros, [0]));
+    fireEvent.click(within(sectionB()).getByRole('button', { name: /^Repeat counter/ }));
+    expect(shownIn(sectionB())).toBe('1/7');
+    expect(sent(client)).toEqual([{ v: 3, pageIndex: 0, counts: [0, 1, 0, 0, 0, 0], notes: [0] }]);
+    expect(options(client)).toEqual([{ keepFinished: true }]);
+  });
+
+  it('a section Reset asks first, then sends with keepFinished; a page move does not keep', async () => {
+    const { client } = await leadSections(v3(0, [3, 0, 0, 0, 0, 0]));
+    fireEvent.click(within(sectionA()).getByRole('button', { name: /^Reset counter/ }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Reset' }));
+    expect(shownIn(sectionA())).toBe('0/7');
+    expect(sent(client)).toEqual([{ v: 3, pageIndex: 0, counts: zeros, notes: [] }]);
+    expect(options(client)).toEqual([{ keepFinished: true }]);
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    expect(options(client).at(-1)).toEqual({ keepFinished: false });
+  });
+
+  it('a member sees every section count read-only and follows changes', async () => {
+    const { client } = await followSections(v3(0, [3, 0, 0, 0, 0, 0]));
+    expect(screen.queryByRole('button', { name: /^Repeat counter|^Reset counter/ })).toBeNull();
+    expect(shownIn(sectionA())).toBe('3/7');
+    expect(shownIn(sectionB())).toBe('0/7');
+    act(() => client.patchGroup(v3(0, [3, 2, 0, 0, 0, 0])));
+    expect(shownIn(sectionB())).toBe('2/7');
+    expect(client.count('updatePosition')).toBe(0);
+  });
+
+  it('a late joiner sees the current counts at once, unannounced', async () => {
+    await followSections(v3(0, [7, 4, 1, 0, 0, 0]));
+    expect(shownIn(sectionA())).toBe('7/7');
+    expect(shownIn(sectionB())).toBe('4/7');
+    expect(live()).not.toContain('of 7');
+  });
+
+  it('a member hears a section change by the section name', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { client } = await followSections(v3(0, zeros));
+    vi.setSystemTime(Date.now() + 5000);
+    act(() => client.patchGroup(v3(0, [1, 0, 0, 0, 0, 0])));
+    expect(live()).toBe(`${FSI}Passage A${PDI}: 1 of 7`);
+  });
+
+  it('counts that miss the sections book are ignored as a whole; the page is followed', async () => {
+    const { client } = await followSections(v3(0, [1, 0, 0, 0, 0, 0]));
+    act(() => client.patchGroup(v3(1, [1, 0, 0, 0, 6, 0])));
+    expect(screen.getByText(/^\d+ \/ \d+$/).textContent).toMatch(/^2 \//);
+    // The last good counts stay (a hidden section's 6 is over its N of 5).
+    expect(shownIn(screen.getByRole('group', { name: 'section 1' }))).toBe('0/4');
+    act(() => client.patchGroup(v3(1, [1, 0, 0, 3, 0, 0])));
+    expect(shownIn(screen.getByRole('group', { name: 'section 1' }))).toBe('3/4');
+  });
+
+  it('offline section taps stay pending, then are sent on reconnect', async () => {
+    const { client } = await leadSections(v3(0, zeros));
+    act(() =>
+      client.setSnapshot({
+        connection: { status: 'reconnecting', attempt: 1 } as never,
+        group: {
+          status: 'rejoining',
+          groupId: GROUP_ID,
+          role: 'leader',
+          metadata: null,
+          ...v3(0, zeros),
+        },
+      }),
+    );
+    const badgeB = within(sectionB()).getByRole('button', { name: /^Repeat counter/ });
+    fireEvent.click(badgeB);
+    fireEvent.click(badgeB);
+    expect(badgeB.getAttribute('aria-label')).toContain('Not sent yet');
+    expect(client.count('updatePosition')).toBe(0);
+    act(() => client.lead(v3(0, zeros)));
+    expect(sent(client)).toEqual([{ v: 3, pageIndex: 0, counts: [0, 2, 0, 0, 0, 0], notes: [] }]);
+    expect(options(client)).toEqual([{ keepFinished: true }]);
   });
 });
