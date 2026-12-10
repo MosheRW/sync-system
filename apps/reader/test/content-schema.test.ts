@@ -10,8 +10,8 @@ function firstBlock(doc: Record<string, unknown>): Record<string, unknown> {
 }
 
 describe('content schema v1 (AC1, ADR 0004)', () => {
-  it('declares the supported range 1..2 (AC17, #123 AC1)', () => {
-    expect(SUPPORTED_SCHEMA).toEqual({ min: 1, max: 2 });
+  it('declares the supported range 1..3 (AC17, #123 AC1, #183)', () => {
+    expect(SUPPORTED_SCHEMA).toEqual({ min: 1, max: 3 });
   });
 
   it('accepts the documented fields and keeps them as written', () => {

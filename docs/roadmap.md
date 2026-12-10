@@ -77,7 +77,7 @@ Scope of items 7-9 is taken from the PRD ("Product 1: the reading app", "Deliver
 - #126 `test(server): close the last gaps in the operator-guide secret check (follow-up to #59)` (security N1-N3, low): done (PR #136 merged 2026-12-01 as 0743d25): `docs/issues/126/`.
 - #127 `test(sync-server): heartbeat 'keeps a client that answers pings' flaky under load` (seen during #59): done (PR #147 merged 2026-12-01 as ab8cee7): `docs/issues/127/`.
 - #128 `fix(release): run reader R2 checks without the npm packages dry run (follow-up to #77)`: done (PR #140 merged 2026-12-01 as 22264c6, first PR of GitHub stack #144); #100 was folded into it: `docs/issues/128/`. Follow-up #139 is done.
-- #129 `chore(release): release the unreleased client changes as 1.1.0`: versioned in PR #167 (stacked on #165, merge bottom-up #166, #165, #167); publishing by hand is pending (RELEASING.md Phase B). 1.1.0 rather than 1.0.1 because the new `_FILE` variables are a minor change under `docs/versioning.md`. The client on main differs from the published 1.0.0 (the #9 fix), so the #92 guard fails `pnpm release:dry-run` (#128) until the bump.
+- #129 `chore(release): release the unreleased client changes as 1.1.0`: versioned in PR #167 (merged 2026-12-03 as 78e8631); publishing by hand is pending (see "Work after the PRD"). 1.1.0 rather than 1.0.1 because the new `_FILE` variables are a minor change under `docs/versioning.md`.
 - #131 `test(server): drop scripting and keyspace-scan commands from the userWithoutGet ACL user` (follow-up to #113, security low 1): done (PR #137 merged 2026-12-01 as 4f476f2): `docs/issues/131/`. Follow-up #142 (security M1) is done.
 - #134 `test(server): close secrets-context gap and add CODEOWNERS for the ci.yml guard (follow-up to #56)`: done (PR #138 merged 2026-12-01 as ca89e93): `docs/issues/134/`. Follow-up #141 is done.
 - #139 `fix(release): Node image bump dry run can fail the #92 integrity check on a new image digest` (found by #100's architect): done (PR #157 merged 2026-12-01 as 504f288, top PR of the release stack #154, #156, #157, merged bottom-up); ADR 0029 accepted: `docs/issues/139/`.
@@ -92,9 +92,23 @@ Scope of items 7-9 is taken from the PRD ("Product 1: the reading app", "Deliver
 
 ## Work after the PRD
 
-- #123 `feat(reader): display verses (content schema v2)`: open, in progress (draft PR #130). Extends ADR 0004 with content schema v2; v1 files keep working.
-- #124 `feat(reader): repeat counter for verses recited several times`: open, part of #123, not scheduled, no spec yet.
-- #125 `feat(reader): authoring aid for verse texts`: open, part of #123, not scheduled, no spec yet.
+- #123 `feat(reader): display verses (content schema v2)`: done (PR #130 merged 2026-12-03 as afc9794; ADRs 0027, 0028). Extends ADR 0004 with content schema v2; v1 files keep working.
+- #124 `feat(reader): repeat counter for verses recited several times`: done (PR #169 merged 2026-12-03 as afc9794; ADR 0032).
+- #125 `feat(reader): authoring aid for verse texts`: done (PR #168 merged 2026-12-03 as afc9794).
+- #163 `build(deps): bump ws to 8.23.0 or later for GHSA-37g9-w4hg-h9qr`: done (PR #166 merged 2026-12-03 as 78e8631).
+- #164 `chore: small pre-existing findings from #150/#152/#151 reviews`: done (PR #165 merged 2026-12-03 as 78e8631). ADR 0030 (#151) is accepted.
+- #129 `chore(release): release the unreleased client changes`: versioned in PR #167 (merged 2026-12-03 as 78e8631; stack #166, #165, #167 merged bottom-up). The packages are at 1.1.0 on main. The manual 1.1.0 release (`RELEASING.md` Phase B) is not done yet.
+- #174 `feat: production compose with nginx and Let's Encrypt for server and reader`: done (PR #175 merged 2026-12-03 as c94c451; ADR 0033).
+- #176 `feat(reader): free Hebrew and Latin fonts, self-hosted or Google Fonts`: done (PR #178 merged 2026-12-07 as a8c4cff; ADR 0034). Noto Serif Hebrew and Noto Sans Hebrew; `READER_FONTS=self|google|system`.
+- #177 `feat: reader loads books and fonts from a host-mounted folder`: done (PR #179 merged 2026-12-07 as a8c4cff; ADR 0035). `/resources` bind mount, `READER_RESOURCES_DIR` and `READER_RESOURCES_MODE`, `READER_FONT_UI` and `READER_FONT_READING`. PR #178 and PR #179 are one stack, merged together.
+- #180 `chore: reader fonts: address #176 review advisories`: done (PR #181 merged 2026-12-07 as 4412f0e). Font tool cleanup and streaming cap, CSP narrowing, docs.
+
+Still open (2026-12-08):
+
+- The reader image with #176 and #177 has not been built or released yet. The last reader image is 1.0.0 (`reader-v1.0.0`).
+- The 1.1.0 release of the server and the three packages is not done yet (see #129).
+- #185 `feat(reader): finished button so the group can signal the leader`: done (PR #188 merged 2026-12-10 as e1600da, ADR 0039). `docs/issues/185/`.
+- #183 `feat(reader): display verses with the hadlakat-nerot spacing and layout`, #186 `feat(reader): bold and italic inline emphasis in book content`, #184 `feat(reader): collapsible notes section linked to the page text, leader-synced` and #190: open, stacked PRs (#183, then #186, then #184, then #190); merge bottom-up. No reader release until #190 is merged.
 
 ## Key accepted decisions
 
@@ -144,7 +158,10 @@ Scope of items 7-9 is taken from the PRD ("Product 1: the reading app", "Deliver
 - ADR 0025 accepted at Gate 2 of #41 (2026-11-26): option 1, a join attempt while Redis is unreachable closes with `1001`, with no in-memory fallback budget: `docs/decisions/0025-join-budget-while-redis-is-unreachable.md`.
 - ADR 0026 accepted at Gate 2 of #56 (2026-11-29): option 2, the repo-hygiene test parses `ci.yml` with `yaml` 2.9.1 (exact pin, sync-server devDependency) instead of matching lines with regexes: `docs/decisions/0026-workflow-yaml-parser.md`.
 - ADR 0029 accepted at Gate 2 of #139 (2026-12-01): a Node image digest bump runs step 2 with `MODE=image-bump` (no registry comparison), once on the old digest and twice on the new one, plus an offline same-content check of the old and new tarballs: `docs/decisions/0029-node-image-bump-verification.md`.
-- ADR numbers 0027 and 0028 are reserved for #123 (content schema v2, on its branch); the next free number is 0030.
+- ADRs 0027 and 0028 accepted for #123 (flag choices in local storage; content schema v2 with verses and flags): `docs/decisions/0027-reader-flag-choices-in-local-storage.md`, `docs/decisions/0028-content-schema-v2-verses-and-flags.md`.
+- ADR 0030 accepted for #151 (release a timer claim whose reply was lost): `docs/decisions/0030-release-timed-out-timer-claims.md`. ADR 0032 accepted for #124 (verse repeat counts and group position v2): `docs/decisions/0032-verse-repeat-counts-on-the-group-position.md`. ADR 0033 accepted for #174 (TLS certificates in the production compose): `docs/decisions/0033-tls-certificates-in-the-production-compose.md`.
+- ADR 0034 accepted at Gate 2 of #176 (2026-12-07): reader web fonts and delivery modes (`READER_FONTS=self|google|system`): `docs/decisions/0034-reader-web-fonts-and-delivery-modes.md`.
+- ADR 0035 accepted at Gate 2 of #177 (2026-12-07): reader books and fonts from a host-mounted folder (options A1, B1, C1, D1, E1): `docs/decisions/0035-reader-host-mounted-books-and-fonts.md`. The next free ADR number is 0036 (0031 is not on main).
 - `pnpm lint` runs one ESLint process per workspace directory (`scripts/release/lint.ts`) so it fits a 2 GB Docker engine; recorded in `docs/conventions.md`, no ADR (#91): `docs/issues/91/`.
 
 ## Inherited by item 8b (#25): done

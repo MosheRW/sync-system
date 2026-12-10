@@ -137,8 +137,9 @@ describe('the leader sends the page (#24 AC6, AC25)', () => {
     fireEvent.keyDown(document, { key: 'ArrowRight' });
     fireEvent.keyDown(document, { key: 'ArrowRight' });
     expect(client.calls.get('updatePosition')).toEqual([
-      [{ v: 1, pageIndex: 1 }],
-      [{ v: 1, pageIndex: 2 }],
+      // A page move resets the finished flags (#185).
+      [{ v: 1, pageIndex: 1 }, { keepFinished: false }],
+      [{ v: 1, pageIndex: 2 }, { keepFinished: false }],
     ]);
   });
 });

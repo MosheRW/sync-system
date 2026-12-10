@@ -16,6 +16,7 @@ import {
   SyncClientError,
   type SyncClientEvents,
   type SyncClientSnapshot,
+  type UpdatePositionOptions,
 } from '@mosherw/sync-system-client';
 import type { SyncClientLike } from '../../src/types.js';
 
@@ -83,6 +84,7 @@ export function activeGroup(
     locked: false,
     leader: { status: 'online' as const },
     takeBackAvailable: false,
+    finished: null,
     ...extra,
   });
 }
@@ -262,11 +264,12 @@ export class FakeSyncClient implements SyncClientLike {
   leaveGroup(): Promise<void> {
     return this.#call('leaveGroup', []);
   }
-  updatePosition(position: JsonValue): void {
-    this.#record('updatePosition', [position]);
-    const impl = this.impl.updatePosition as ((p: JsonValue) => void) | undefined;
+  updatePosition(position: JsonValue, options?: UpdatePositionOptions): void {
+    this.#record('updatePosition', options === undefined ? [position] : [position, options]);
+    const impl = this.impl.updatePosition as
+      ((p: JsonValue, o?: UpdatePositionOptions) => void) | undefined;
     if (impl) {
-      impl(position);
+      impl(position, options);
       return;
     }
     const group = this.#group();
@@ -300,6 +303,12 @@ export class FakeSyncClient implements SyncClientLike {
   }
   unlockGroup(): Promise<void> {
     return this.#call('unlockGroup', []);
+  }
+  setFinished(finished: boolean): Promise<void> {
+    return this.#call('setFinished', [finished]);
+  }
+  setFinishedEnabled(enabled: boolean): Promise<void> {
+    return this.#call('setFinishedEnabled', [enabled]);
   }
   removeMember(participantId: string): Promise<readonly string[]> {
     return this.#call('removeMember', [participantId]);

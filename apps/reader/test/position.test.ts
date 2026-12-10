@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { pageNoteCounts } from '../src/content/notes.js';
 import { buildRepeatTable } from '../src/content/repeat.js';
 import {
   MAX_POSITION_COUNTS,
+  MAX_POSITION_NOTES,
   decodeGroupPosition,
   decodePosition,
   encodePosition,
@@ -86,7 +88,7 @@ describe('position payload v2 (#124 ADR 0032)', () => {
 
   it('decodes a valid v2 position for the book', () => {
     const decoded = decodeGroupPosition({ v: 2, pageIndex: 1, counts: [3, 7, 2] }, PAGES, table);
-    expect(decoded).toEqual({ pageIndex: 1, counts: [3, 7, 2] });
+    expect(decoded).toEqual({ pageIndex: 1, counts: [3, 7, 2], notes: null });
     expect(Object.isFrozen(decoded!.counts)).toBe(true);
     expect(decodePosition({ v: 2, pageIndex: 1, counts: [0, 0, 0] }, PAGES)).toBe(1);
   });
@@ -103,6 +105,7 @@ describe('position payload v2 (#124 ADR 0032)', () => {
     expect(decodeGroupPosition({ v: 1, pageIndex: 2 }, PAGES, table)).toEqual({
       pageIndex: 2,
       counts: null,
+      notes: null,
     });
   });
 
@@ -163,6 +166,7 @@ describe('position payload v2 (#124 ADR 0032)', () => {
     expect(decodeGroupPosition({ v: 2, pageIndex: 2, counts }, PAGES, table)).toEqual({
       pageIndex: 2,
       counts: null,
+      notes: null,
     });
   });
 
@@ -170,11 +174,172 @@ describe('position payload v2 (#124 ADR 0032)', () => {
     expect(decodeGroupPosition({ v: 2, pageIndex: 0, counts: [1] }, 1, emptyTable)).toEqual({
       pageIndex: 0,
       counts: null,
+      notes: null,
     });
   });
 
   it('round-trips through JSON', () => {
     const wire = JSON.parse(JSON.stringify(encodePosition(2, [1, 7, 0]))) as unknown;
-    expect(decodeGroupPosition(wire, PAGES, table)).toEqual({ pageIndex: 2, counts: [1, 7, 0] });
+    expect(decodeGroupPosition(wire, PAGES, table)).toEqual({
+      pageIndex: 2,
+      counts: [1, 7, 0],
+      notes: null,
+    });
+  });
+});
+
+describe('position payload v3: open notes (#184, ADR 0038 D1, security N1-N3)', () => {
+  // Pages with 3, 0 and 20 notes; the counted book's table (N = 3, 7, 2).
+  const noteCounts = [3, 0, 20];
+
+  it('encodes { v: 3, pageIndex, notes } with a fresh sorted copy, without counts', () => {
+    const open = Object.freeze([2, 0]);
+    const position = encodePosition(1, null, open);
+    expect(position).toEqual({ v: 3, pageIndex: 1, notes: [0, 2] });
+    expect(Object.keys(position)).toEqual(['v', 'pageIndex', 'notes']);
+    expect(position['notes']).not.toBe(open);
+    expect(JSON.stringify(encodePosition(0, null, []))).toBe('{"v":3,"pageIndex":0,"notes":[]}');
+  });
+
+  it('encodes counts and notes in the key order v, pageIndex, counts, notes', () => {
+    const position = encodePosition(2, [1, 0, 2], [1]);
+    expect(Object.keys(position)).toEqual(['v', 'pageIndex', 'counts', 'notes']);
+    expect(JSON.stringify(position)).toBe('{"v":3,"pageIndex":2,"counts":[1,0,2],"notes":[1]}');
+  });
+
+  it('keeps v1 and v2 bytes for a book without notes (N3)', () => {
+    expect(JSON.stringify(encodePosition(4, null, null))).toBe('{"v":1,"pageIndex":4}');
+    expect(JSON.stringify(encodePosition(1, [1, 0, 2], null))).toBe(
+      '{"v":2,"pageIndex":1,"counts":[1,0,2]}',
+    );
+  });
+
+  it('the largest v3 position is 1375 bytes, under the 1400 floor', () => {
+    const counts = Array.from({ length: MAX_POSITION_COUNTS }, () => 1000);
+    const notes = Array.from({ length: MAX_POSITION_NOTES }, (_, i) => i);
+    const bytes = new TextEncoder().encode(
+      JSON.stringify(encodePosition(4999, counts, notes)),
+    ).length;
+    expect(bytes).toBe(1375);
+    expect(bytes).toBeLessThan(1400);
+    expect(JSON.stringify(encodePosition(4999, null, notes)).length).toBeLessThanOrEqual(84);
+  });
+
+  it('decodes a v3 position that fits the book, frozen and fresh', () => {
+    const wire = [0, 2];
+    const decoded = decodeGroupPosition(
+      { v: 3, pageIndex: 0, counts: [3, 7, 2], notes: wire },
+      PAGES,
+      table,
+      noteCounts,
+    );
+    expect(decoded).toEqual({ pageIndex: 0, counts: [3, 7, 2], notes: [0, 2] });
+    expect(decoded!.notes).not.toBe(wire);
+    expect(Object.isFrozen(decoded!.notes)).toBe(true);
+    expect(
+      decodeGroupPosition({ v: 3, pageIndex: 2, notes: [19] }, PAGES, table, noteCounts),
+    ).toEqual({ pageIndex: 2, counts: null, notes: [19] });
+    expect(decodePosition({ v: 3, pageIndex: 1, notes: [] }, PAGES)).toBe(1);
+  });
+
+  it('accepts an empty list on any page, also one without notes', () => {
+    expect(
+      decodeGroupPosition({ v: 3, pageIndex: 1, notes: [] }, PAGES, table, noteCounts),
+    ).toEqual({ pageIndex: 1, counts: null, notes: [] });
+    expect(decodeGroupPosition({ v: 3, pageIndex: 1, notes: [] }, PAGES, table, null)).toEqual({
+      pageIndex: 1,
+      counts: null,
+      notes: [],
+    });
+  });
+
+  it('normalises -0 to 0', () => {
+    const decoded = decodeGroupPosition(
+      JSON.parse('{"v":3,"pageIndex":0,"notes":[-0,1]}'),
+      PAGES,
+      table,
+      noteCounts,
+    );
+    expect(Object.is(decoded!.notes![0], 0)).toBe(true);
+  });
+
+  const holey: number[] = [];
+  holey[0] = 0;
+  holey[2] = 2;
+  const arrayLike = { length: 1, 0: 0 };
+
+  it.each<[string, unknown]>([
+    ['an extra key', { v: 3, pageIndex: 0, notes: [], extra: 1 }],
+    ['an extra key with counts', { v: 3, pageIndex: 0, counts: [0, 0, 0], notes: [], x: 1 }],
+    ['v3 without notes', { v: 3, pageIndex: 0 }],
+    ['v3 with counts and no notes', { v: 3, pageIndex: 0, counts: [0, 0, 0] }],
+    ['v2 with notes', { v: 2, pageIndex: 0, counts: [0, 0, 0], notes: [] }],
+    ['v1 with notes', { v: 1, pageIndex: 0, notes: [] }],
+    ['notes not an array', { v: 3, pageIndex: 0, notes: '0' }],
+    ['notes as an array-like object', { v: 3, pageIndex: 0, notes: arrayLike }],
+    ['21 entries', { v: 3, pageIndex: 0, notes: Array.from({ length: 21 }, (_, i) => i) }],
+    ['10 000 entries', { v: 3, pageIndex: 0, notes: Array.from({ length: 10_000 }, () => 0) }],
+    ['index 20', { v: 3, pageIndex: 0, notes: [20] }],
+    ['a negative index', { v: 3, pageIndex: 0, notes: [-1] }],
+    ['a fractional index', { v: 3, pageIndex: 0, notes: [1.5] }],
+    ['a string index', { v: 3, pageIndex: 0, notes: ['1'] }],
+    ['a null index', { v: 3, pageIndex: 0, notes: [null] }],
+    ['unsorted', { v: 3, pageIndex: 0, notes: [2, 1] }],
+    ['a duplicate', { v: 3, pageIndex: 0, notes: [1, 1] }],
+    ['-0 then 0', JSON.parse('{"v":3,"pageIndex":0,"notes":[-0,0]}')],
+    ['a hole', { v: 3, pageIndex: 0, notes: holey }],
+    ['a bad counts', { v: 3, pageIndex: 0, counts: [], notes: [] }],
+    ['__proto__ instead of notes', JSON.parse('{"v":3,"pageIndex":0,"__proto__":[0]}')],
+    ['a page past the end', { v: 3, pageIndex: 3, notes: [] }],
+  ])('ignores the whole position with %s (no move)', (_name, value) => {
+    expect(decodeGroupPosition(value, PAGES, table, noteCounts)).toBeNull();
+    expect(decodePosition(value, PAGES)).toBeNull();
+  });
+
+  it.each<[string, number, number[]]>([
+    ['an index at the page note count', 0, [3]],
+    ['any note on a page without notes', 1, [0]],
+    ['a later index past the count', 0, [0, 1, 5]],
+  ])('follows the page but ignores notes with %s (N2)', (_name, pageIndex, notes) => {
+    expect(decodeGroupPosition({ v: 3, pageIndex, notes }, PAGES, table, noteCounts)).toEqual({
+      pageIndex,
+      counts: null,
+      notes: null,
+    });
+  });
+
+  it('ignores notes for a book without notes, still follows', () => {
+    expect(decodeGroupPosition({ v: 3, pageIndex: 0, notes: [0] }, PAGES, table, null)).toEqual({
+      pageIndex: 0,
+      counts: null,
+      notes: null,
+    });
+  });
+
+  it('keeps counts and notes independent', () => {
+    expect(
+      decodeGroupPosition(
+        { v: 3, pageIndex: 0, counts: [9, 0, 0], notes: [1] },
+        PAGES,
+        table,
+        noteCounts,
+      ),
+    ).toEqual({ pageIndex: 0, counts: null, notes: [1] });
+  });
+
+  it('round-trips through JSON', () => {
+    const wire = JSON.parse(JSON.stringify(encodePosition(0, [1, 7, 0], [2, 0]))) as unknown;
+    expect(decodeGroupPosition(wire, PAGES, table, noteCounts)).toEqual({
+      pageIndex: 0,
+      counts: [1, 7, 0],
+      notes: [0, 2],
+    });
+  });
+});
+
+describe('page note counts (#184)', () => {
+  it('lists every page, null for a book without notes', () => {
+    expect(pageNoteCounts({ pages: [{ notes: [1, 2] }, {}, { notes: [1] }] })).toEqual([2, 0, 1]);
+    expect(pageNoteCounts({ pages: [{}, {}] })).toBeNull();
   });
 });

@@ -1,6 +1,7 @@
 # 0038. Page notes in content schema v3, and their open state on the group position
 
-- Status: Proposed
+- Status: Accepted (Gate 2, 2026-12-09: user chose the recommended options
+  A1, B1, C1, D1, E1, F1, G1)
 - Date: 2026-12-08
 - Issue: #184
 
@@ -133,6 +134,7 @@ page, or a `[^id]` inside a note's `text`.
    key, and the size is bounded. Largest v3 position: page 4999, 256 counts
    of 1000 and 20 open notes = **1375 bytes**, under the existing 1400
    floor, so no operator change.
+
 2. A bitmask integer `"open": 0..1048575`. 44 bytes smaller at most, but
    unreadable in logs and docs, and a 21st note later would need a new
    encoding.
@@ -185,7 +187,12 @@ page, or a `[^id]` inside a note's `text`.
      position: JsonValue,
      options?: { keepFinished?: boolean },
    ) => ActionResult<void>;
-   export function sendSamePage(position: Position, value: JsonObject, page: number, groupPage: number | null) {
+   export function sendSamePage(
+     position: Position,
+     value: JsonObject,
+     page: number,
+     groupPage: number | null,
+   ) {
      const update: UpdateWithOptions = position.updatePosition; // assignable before and after #185
      return update(value, { keepFinished: groupPage !== null && page === groupPage });
    }
@@ -202,9 +209,10 @@ page, or a `[^id]` inside a note's `text`.
    whichever lands second merges `main` and resolves the expected small
    conflicts in `apps/reader/src/group/*` by keeping this helper (or
    #185's `keepFinishedFor`, which computes the same boolean).
-2. Require #185 to merge first and call `updatePosition(value, {
-   keepFinished: true })` directly. Simpler code, but blocks the stack on
-   an unrelated PR.
+
+2. Require #185 to merge first and call
+   `updatePosition(value, { keepFinished: true })` directly. Simpler code,
+   but blocks the stack on an unrelated PR.
 
 ### G. v3 life cycle
 
@@ -218,17 +226,23 @@ page, or a `[^id]` inside a note's `text`.
 
 ## Decision
 
-Proposed (to be decided at Gate 2): **A1, B1, C1, D1, E1, F1, G1**.
+Accepted at Gate 2 (user, 2026-12-09): **A1, B1, C1, D1, E1, F1, G1**.
+v3 (content and group position) freezes with the first reader release
+after the top of the stack (#190) merges (G1).
 
 Content (v3, extends ADR 0036 and ADR 0037):
 
 ```ts
-interface NoteV3 { id: string; title: string; text: string }
-type PageV3 = /* ADR 0036 */ & { notes?: NoteV3[] };   // 1-20, IDs unique per page
+interface NoteV3 {
+  id: string;
+  title: string;
+  text: string;
+}
+type PageV3 = PageV3Layout & { notes?: NoteV3[] }; // PageV3Layout: ADR 0036; 1-20 notes, IDs unique per page
 ```
 
-- New limits (`CONTENT_LIMITS_V3`): `notesPerPage: 20`, `noteTitleLength:
-  80`, `noteTextLength: 2000`; note ID length = `flagIdLength` (32).
+- New limits (`CONTENT_LIMITS_V3`): `notesPerPage: 20`,
+  `noteTitleLength: 80`, `noteTextLength: 2000`; note ID length = `flagIdLength` (32).
 - Rich-text fields of ADR 0037 gain note `text`, parsed with the same
   grammar; a `note` node inside it is refused (B1).
 - Cross-reference: every `note` node in a page's verse `text`, `parts`

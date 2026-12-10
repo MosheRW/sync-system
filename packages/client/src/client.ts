@@ -71,6 +71,8 @@ import type {
   SyncClientSnapshot,
   RosterEntry,
   LeaderLifecycle,
+  FinishedState,
+  UpdatePositionOptions,
 } from './state.js';
 import { LeaderData } from './leader-state.js';
 import { LeaderPreview } from './preview.js';
@@ -135,7 +137,28 @@ const REPLY_TYPES: Record<RequestKind, readonly ServerMessage['type'][]> = {
   'leader.activity': ['activity.ack'],
   'keepalive.ack': ['activity.ack'],
   'leader.takeBack': ['leader.granted'],
+  'finished.set': ['finished.ack'],
+  'finished.enable': ['finished.changed'],
+  'finished.disable': ['finished.changed'],
 };
+
+/** A position waiting in the leader's throttle (#185: with its keepFinished). */
+interface PendingPosition {
+  readonly json: string;
+  readonly keepFinished: boolean;
+}
+
+/** A leader's finished state from its recovery state; null on a server without it (#185). */
+function leaderFinished(state: LeaderState): FinishedState | null {
+  if (state.finishedEnabled === undefined) return null;
+  return Object.freeze({ enabled: state.finishedEnabled, pressed: false, count: null });
+}
+
+/** A member's finished state from group.joined; null on a server without it (#185). */
+function memberFinished(info: { enabled: boolean } | undefined): FinishedState | null {
+  if (info === undefined) return null;
+  return Object.freeze({ enabled: info.enabled, pressed: false, count: null });
+}
 
 /** A live leader (#13 D8). */
 const ONLINE: LeaderLifecycle = Object.freeze({ status: 'online' });
@@ -160,12 +183,13 @@ function sameLifecycle(a: LeaderLifecycle, b: LeaderLifecycle): boolean {
 /** The recovery fields of a leader state, for the token store (#13 D13). */
 function recoveryState(
   state: LeaderState,
-): Pick<Recovery, 'blockList' | 'locked' | 'viceId' | 'handoff'> {
+): Pick<Recovery, 'blockList' | 'locked' | 'viceId' | 'handoff' | 'finishedEnabled'> {
   return {
     blockList: [...state.blockList],
     locked: state.locked,
     handoff: state.handoff,
     ...(state.viceId === undefined ? {} : { viceId: state.viceId }),
+    ...(state.finishedEnabled === undefined ? {} : { finishedEnabled: state.finishedEnabled }),
   };
 }
 
@@ -285,7 +309,15 @@ export class SyncClient {
   /** Last time any frame came from the server (M4). */
   #lastInboundAt = 0;
   /** Leader throttle for the current group; holds positions as checked JSON text. */
-  #throttle: PositionThrottle<string> | undefined;
+  #throttle: PositionThrottle<PendingPosition> | undefined;
+  /**
+   * The finished round this member knows (#185), private: from
+   * group.joined, position.updated, finished.changed and finished.ack.
+   * Undefined when unknown (after a demotion until the next of those).
+   */
+  #finishedRound: number | undefined;
+  /** A finished.set is in flight (#185): one at a time. */
+  #finishedInFlight = false;
   /** One group create/join in flight at a time (L5). */
   #groupRequestInFlight = false;
   #reconnectTimer: TimerHandle | undefined;
@@ -520,6 +552,7 @@ export class SyncClient {
           locked: reply.state.locked,
           leader: ONLINE,
           takeBackAvailable: false,
+          finished: leaderFinished(reply.state),
         });
         const codes = this.#setLeaderCodes(reply.groupId, reply.joinMethods, reply.codes);
         result.resolve(
@@ -914,7 +947,7 @@ export class SyncClient {
    * the latest position is always sent. Server rejections arrive as `error`
    * events.
    */
-  updatePosition(position: JsonValue): void {
+  updatePosition(position: JsonValue, options?: UpdatePositionOptions): void {
     if (this.#snapshot.connection.status !== 'connected') {
       throw new SyncClientError('NOT_CONNECTED');
     }
@@ -929,7 +962,7 @@ export class SyncClient {
     // Recovery data: the latest position the leader sent (#5 AC34).
     this.#tokens?.savePosition(group.groupId, position);
     this.#update({ group: { ...group, hasPosition: true, position } });
-    this.#throttle?.submit(json);
+    this.#throttle?.submit({ json, keepFinished: options?.keepFinished === true });
   }
 
   /** Current connection state (same as `getSnapshot().connection`). */
@@ -1057,7 +1090,9 @@ export class SyncClient {
       | 'member.remove'
       | 'leader.activity'
       | 'keepalive.ack'
-      | 'leader.takeBack',
+      | 'leader.takeBack'
+      | 'finished.enable'
+      | 'finished.disable',
     fields: Record<string, unknown>,
     map: (reply: ServerMessage) => T,
   ): Promise<T> {
@@ -1196,6 +1231,129 @@ export class SyncClient {
   }
 
   /**
+   * Leader: turns the finished button on or off for the members (#185).
+   * Members get `finishedEnabledChanged`; every flag is cleared. Rejects
+   * locally with NOT_CONNECTED, NOT_IN_GROUP, NOT_LEADER, or NOT_ALLOWED
+   * when the server does not support the feature.
+   */
+  setFinishedEnabled(enabled: boolean): Promise<void> {
+    const kind = enabled ? 'finished.enable' : 'finished.disable';
+    const invalid = localError(() => {
+      const group = this.#checkLeader(kind);
+      if (group.finished === null) throw new SyncClientError('NOT_ALLOWED', { request: kind });
+    });
+    if (invalid) return Promise.reject(invalid);
+    return this.#leaderRequest(kind, {}, (reply) => {
+      if (reply.type !== 'finished.changed') throw invalidServerMessage(['type'], kind);
+      this.#onLeaderState(reply.groupId, { finishedEnabled: reply.enabled });
+      this.#applyFinishedChanged(reply.groupId, reply.enabled, reply.round);
+    });
+  }
+
+  /**
+   * Member: sets or clears the own finished flag for the current page
+   * (#185). The state changes at once (optimistic); the server's
+   * `finished.ack` is the truth, and on an error the last confirmed value
+   * comes back. Rejects locally, sending nothing, with NOT_CONNECTED,
+   * NOT_IN_GROUP, NOT_ALLOWED (leader, unsupported or switched off) or
+   * REQUEST_IN_PROGRESS (one press at a time).
+   */
+  setFinished(finished: boolean): Promise<void> {
+    const invalid = localError(() => {
+      if (this.#snapshot.connection.status !== 'connected') {
+        throw new SyncClientError('NOT_CONNECTED');
+      }
+      const current = this.#snapshot.group;
+      if (current?.status !== 'active') throw new SyncClientError('NOT_IN_GROUP');
+      if (
+        current.role === 'leader' ||
+        current.finished === null ||
+        !current.finished.enabled ||
+        typeof finished !== 'boolean'
+      ) {
+        throw new SyncClientError('NOT_ALLOWED', { request: 'finished.set' });
+      }
+      if (this.#finishedInFlight) {
+        throw new SyncClientError('REQUEST_IN_PROGRESS', { request: 'finished.set' });
+      }
+    });
+    if (invalid) return Promise.reject(invalid);
+    const active = this.#snapshot.group;
+    // Narrowing only: the checks above already passed.
+    if (active?.status !== 'active' || active.finished === null) {
+      return Promise.reject(new SyncClientError('NOT_IN_GROUP'));
+    }
+    const groupId = active.groupId;
+    const confirmed = active.finished.pressed;
+    this.#setPressed(groupId, finished);
+    this.#finishedInFlight = true;
+    const result = deferred<undefined>();
+    const send = (round: number, retry: boolean): void => {
+      const reqId = this.#requests.nextId();
+      this.#requests.add(reqId, {
+        kind: 'finished.set',
+        timeoutKind: 'ack',
+        timeoutMs: this.#opts.requestTimeoutMs,
+        resolve: (reply) => {
+          if (reply.type !== 'finished.ack') {
+            this.#finishedInFlight = false;
+            this.#setPressed(groupId, confirmed);
+            result.reject(invalidServerMessage(['type'], 'finished.set'));
+            return;
+          }
+          if (reply.groupId === groupId) this.#finishedRound = reply.round;
+          // After a demotion the round was unknown: one more try on the
+          // server's round. A known round is never retried, so a press is
+          // never carried over to a new page (ADR 0039).
+          if (retry && reply.round !== round && finished && !reply.finished) {
+            send(reply.round, false);
+            return;
+          }
+          this.#finishedInFlight = false;
+          this.#setPressed(groupId, reply.finished);
+          result.resolve(undefined);
+        },
+        reject: (error) => {
+          this.#finishedInFlight = false;
+          this.#setPressed(groupId, confirmed);
+          result.reject(error);
+        },
+      });
+      this.#send({ type: 'finished.set', reqId, finished, round });
+    };
+    const known = this.#finishedRound;
+    send(known ?? 0, known === undefined);
+    return result.promise;
+  }
+
+  /** The member's own flag in the active group's finished state (#185). */
+  #setPressed(groupId: string, pressed: boolean): void {
+    const group = this.#snapshot.group;
+    if (group?.status !== 'active' || group.groupId !== groupId || group.finished === null) return;
+    if (group.finished.pressed === pressed) return;
+    this.#update({ group: { ...group, finished: Object.freeze({ ...group.finished, pressed }) } });
+  }
+
+  /**
+   * The switch changed (#185): every flag is cleared and the round is new;
+   * the count goes while off; `finishedEnabledChanged` when it flipped.
+   */
+  #applyFinishedChanged(groupId: string, enabled: boolean, round: number): void {
+    const group = this.#snapshot.group;
+    if (group?.status !== 'active' || group.groupId !== groupId || group.finished === null) return;
+    if (group.role !== 'leader') this.#finishedRound = round;
+    const was = group.finished.enabled;
+    const count = enabled && group.role === 'leader' ? group.finished.count : null;
+    this.#update({
+      group: { ...group, finished: Object.freeze({ enabled, pressed: false, count }) },
+    });
+    if (was !== enabled) {
+      this.#log('info', 'finished_enabled_changed', { enabled });
+      this.#events.emit('finishedEnabledChanged', Object.freeze({ groupId, enabled }));
+    }
+  }
+
+  /**
    * Leader: removes a participant for the rest of the session (#13 AC32):
    * it is blocked, its connection is closed and every code rotates
    * (`codesChanged` with reason `member_removed`). Resolves with the full
@@ -1316,6 +1474,7 @@ export class SyncClient {
       leader: ONLINE,
       locked: message.state.locked,
       takeBackAvailable: false,
+      finished: leaderFinished(message.state),
     });
     this.#setLeaderCodes(message.groupId, message.joinMethods, message.codes);
     this.#log('info', 'now_leading', { cause: message.reason });
@@ -1340,7 +1499,14 @@ export class SyncClient {
       ...group,
       role: 'member',
       takeBackAvailable: message.takeBackAvailable,
+      // #185 (security C12, F6): a member never keeps a count. The round is
+      // unknown until the server names it.
+      finished:
+        group.finished === null
+          ? null
+          : Object.freeze({ enabled: group.finished.enabled, pressed: false, count: null }),
     });
+    this.#finishedRound = undefined;
     this.#log('info', 'leadership_lost', { cause: message.reason });
     this.#events.emit(
       'leadershipLost',
@@ -1561,7 +1727,9 @@ export class SyncClient {
       locked: reply.locked,
       leader: lifecycleOf(reply.leaderPause),
       takeBackAvailable: false,
+      finished: memberFinished(reply.finished),
     });
+    this.#finishedRound = reply.finished?.round;
     return joined;
   }
 
@@ -1722,13 +1890,18 @@ export class SyncClient {
       this.#preview.end();
     }
     if (group.role === 'leader' && this.#info) {
-      const throttle: PositionThrottle<string> = new PositionThrottle<string>(
+      const throttle: PositionThrottle<PendingPosition> = new PositionThrottle<PendingPosition>(
         this.#info.limits.maxLeaderUpdatesPerSecond,
-        (json, generation) =>
-          this.#sendPosition(json, (retryAfterMs) => {
+        (pending, generation) =>
+          this.#sendPosition(pending, (retryAfterMs) => {
             // A rejection is re-queued only by the throttle that sent it.
             if (this.#throttle === throttle) throttle.rateLimited(generation, retryAfterMs);
           }),
+        // #185 (ADR 0039): a coalesced page move is never turned into a keep.
+        (pending, next) => ({
+          json: next.json,
+          keepFinished: pending.keepFinished && next.keepFinished,
+        }),
       );
       this.#throttle = throttle;
     }
@@ -1772,7 +1945,11 @@ export class SyncClient {
   }
 
   /** Sends a position as the exact JSON text `updatePosition` checked. */
-  #sendPosition(json: string, onRateLimited: (retryAfterMs: number | undefined) => void): void {
+  #sendPosition(
+    pending: PendingPosition,
+    onRateLimited: (retryAfterMs: number | undefined) => void,
+  ): void {
+    const { json, keepFinished } = pending;
     const reqId = this.#requests.nextId();
     this.#requests.add(reqId, {
       kind: 'position.update',
@@ -1783,7 +1960,8 @@ export class SyncClient {
       reject: (error) => this.#onPositionRejected(error, onRateLimited),
     });
     // reqId is a client-made `c<n>`; JSON.stringify quotes it all the same.
-    const text = `{"type":"position.update","reqId":${JSON.stringify(reqId)},"position":${json}}`;
+    const keep = keepFinished ? ',"keepFinished":true' : '';
+    const text = `{"type":"position.update","reqId":${JSON.stringify(reqId)}${keep},"position":${json}}`;
     this.#transport?.sendText(text);
   }
 
@@ -2080,6 +2258,9 @@ export class SyncClient {
         ...(leader && recovery?.locked !== undefined ? { locked: recovery.locked } : {}),
         ...(leader && recovery?.viceId !== undefined ? { viceId: recovery.viceId } : {}),
         ...(leader && recovery?.handoff !== undefined ? { handoff: recovery.handoff } : {}),
+        ...(leader && recovery?.finishedEnabled !== undefined
+          ? { finishedEnabled: recovery.finishedEnabled }
+          : {}),
         // The user's own name, sent again on every resume (#13 Q5.4).
         ...(entry.displayName === undefined ? {} : { displayName: entry.displayName }),
       };
@@ -2128,6 +2309,7 @@ export class SyncClient {
         locked: reply.state.locked,
         leader: ONLINE,
         takeBackAvailable: false,
+        finished: leaderFinished(reply.state),
       });
       // The current codes come back with every leader resume (#10 AC33, AC34).
       this.#setLeaderCodes(groupId, reply.joinMethods, reply.codes);
@@ -2193,7 +2375,9 @@ export class SyncClient {
       locked: reply.locked,
       leader: lifecycleOf(reply.leaderPause),
       takeBackAvailable: false,
+      finished: memberFinished(reply.finished),
     });
+    this.#finishedRound = reply.finished?.round;
     this.#log('info', 'group_resumed', { role: 'member', recreated });
     return Object.freeze({
       groupId: reply.groupId,
@@ -2337,6 +2521,37 @@ export class SyncClient {
         this.#events.emit('takeBackOffered', Object.freeze({ groupId: message.groupId }));
         return;
       }
+      case 'finished.ack':
+        this.#onReply(message);
+        return;
+      case 'finished.changed':
+        // A reply to the switch, or a member hearing about it (#185).
+        if (message.reqId !== undefined && this.#requests.get(message.reqId) !== undefined) {
+          this.#onReply(message);
+          return;
+        }
+        this.#applyFinishedChanged(message.groupId, message.enabled, message.round);
+        return;
+      case 'finished.count': {
+        // Leader only, while on (#185, security C12).
+        const group = this.#snapshot.group;
+        if (
+          group?.status !== 'active' ||
+          group.role !== 'leader' ||
+          group.groupId !== message.groupId ||
+          group.finished === null ||
+          !group.finished.enabled
+        ) {
+          return;
+        }
+        const count = Object.freeze({ finished: message.finished, total: message.total });
+        const previous = group.finished.count;
+        if (previous?.finished === count.finished && previous.total === count.total) return;
+        this.#update({
+          group: { ...group, finished: Object.freeze({ ...group.finished, count }) },
+        });
+        return;
+      }
       case 'error':
         this.#onServerError(message);
         return;
@@ -2349,7 +2564,17 @@ export class SyncClient {
         ) {
           return;
         }
-        this.#update({ group: { ...group, hasPosition: true, position: message.position } });
+        // #185: a new round clears the own flag.
+        const newRound =
+          message.finishedRound !== undefined && message.finishedRound !== this.#finishedRound;
+        if (message.finishedRound !== undefined) this.#finishedRound = message.finishedRound;
+        const finished =
+          newRound && group.finished !== null && group.finished.pressed
+            ? Object.freeze({ ...group.finished, pressed: false })
+            : group.finished;
+        this.#update({
+          group: { ...group, hasPosition: true, position: message.position, finished },
+        });
         this.#events.emit(
           'positionUpdated',
           Object.freeze({ groupId: message.groupId, position: message.position }),

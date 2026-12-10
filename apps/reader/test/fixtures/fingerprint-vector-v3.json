@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 3,
+  "contentId": "acme/fingerprint-vector-v3",
+  "title": "טיול בגשם",
+  "dir": "rtl",
+  "lang": "he",
+  "layout": "spread",
+  "flags": [{ "id": "evening", "label": "ערב" }],
+  "pages": [
+    {
+      "quoteMarks": true,
+      "blocks": [
+        { "type": "heading", "text": "בוקר" },
+        { "type": "instruction", "text": "קוראים לאט:", "when": "evening" },
+        { "type": "verse", "label": "א", "text": "הרוח נושבת בין העצים" },
+        { "type": "verse", "parts": ["השמים בהירים", "והדרך ארוכה"], "justify": false }
+      ]
+    },
+    {
+      "dir": "ltr",
+      "lang": "en",
+      "layout": "standard",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "text": "The path turns left at the old bridge.",
+          "layout": "spread"
+        },
+        { "type": "verse", "label": "1", "text": "Rain falls softly on the stones.", "repeat": 3 }
+      ]
+    }
+  ]
+}

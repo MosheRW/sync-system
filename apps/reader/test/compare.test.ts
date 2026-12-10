@@ -43,11 +43,11 @@ describe('compareContent (AC15-AC17)', () => {
   });
 
   it('unsupported-schema blocks, even with the same fingerprint (AC16, AC17)', () => {
-    expect(compareContent(local, { ...local, schemaVersion: 3 })).toEqual({
+    expect(compareContent(local, { ...local, schemaVersion: 4 })).toEqual({
       result: 'unsupported-schema',
       outcome: 'block',
     });
-    expect(compareContent(local, { ...local, fingerprint: fp('b'), schemaVersion: 3 })).toEqual({
+    expect(compareContent(local, { ...local, fingerprint: fp('b'), schemaVersion: 4 })).toEqual({
       result: 'unsupported-schema',
       outcome: 'block',
     });

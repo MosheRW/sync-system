@@ -1,6 +1,7 @@
 import { contentIdIssue, describeContentIdIssue } from './content-id.js';
 import { CONTENT_LIMITS } from './limits.js';
-import type { BlockV2, ContentDocumentV2, PageV2 } from './schema-v2.js';
+import type { ContentDocumentV2 } from './schema-v2.js';
+import type { BlockV3, ContentDocumentV3, PageV3 } from './schema-v3.js';
 import { z } from './zod.js';
 
 /** BCP 47 syntax (not registry) check, ADR 0004. */
@@ -62,13 +63,22 @@ export type ContentDocumentV1 = z.infer<typeof contentSchemaV1>;
 export type PageV1 = ContentDocumentV1['pages'][number];
 export type BlockV1 = PageV1['blocks'][number];
 
-/** Any validated document: v1 or v2 (ADR 0028). */
-export type ContentDocument = ContentDocumentV1 | ContentDocumentV2;
+/** Any validated document: v1, v2 (ADR 0028) or v3 (ADR 0036). */
+export type ContentDocument = ContentDocumentV1 | ContentDocumentV2 | ContentDocumentV3;
 /**
- * A page and a block as the renderer sees them. Every v2 field is optional,
- * so a v1 page or block is structurally a v2 one.
+ * A page and a block as the renderer sees them. Every v2 and v3 field is
+ * optional, so a v1 or v2 page or block is structurally a v3 one.
  */
-export type Page = PageV2;
-export type Block = BlockV2;
+export type Page = PageV3;
+export type Block = BlockV3;
+
+/**
+ * True for a document with the v2 features (flags, verses, repeat counts):
+ * v2 and every later version (security C3). A version gate for these must
+ * use this, never `schemaVersion === 2`.
+ */
+export function hasV2Features(doc: ContentDocument): doc is ContentDocumentV2 | ContentDocumentV3 {
+  return doc.schemaVersion >= 2;
+}
 export type Direction = 'ltr' | 'rtl';
 export type BlockDirection = Direction | 'auto';
