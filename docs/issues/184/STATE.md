@@ -1,12 +1,13 @@
 # State: #184 feat(reader): collapsible notes section linked to the page text, leader-synced
 - Path: full
-- Phase: implementation
+- Phase: validation
 - Branch: feat/184-reader-linked-notes
 - PR: #192 (ready for review, base `feat/186-reader-inline-emphasis`)
 - Plan approved by user: yes (Gate 2, 2026-12-09: ADR 0038 A1-G1 as recommended)
 - Security-sensitive: yes (v3 `notes` content + peer-input position v3 decoder; see architecture.md 11)
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
+- QA verdict (round 1): PASS (audit, lint, typecheck, build, unit, e2e 55/55 all green; 14/14 AC met; review comment on PR #192)
 - Stack: #183 (PR #189, bottom) → #186 (PR #191) → #184 (this) → #190; merge bottom-up. Stacked on #186 (draft PR base `feat/186-reader-inline-emphasis`).
 ## Model log
 - pm grooming: sonnet (default) → DONE
@@ -14,6 +15,7 @@
 - security plan: opus (rule) → PASS
 - engineer implement: opus (rule: security-sensitive plan) → stopped at chunk 4 on a usage limit (chunks 1-3 pushed, nothing stashed)
 - engineer continue: opus (rule) → DONE (chunks 4-10, #185 merged in via feat/186)
+- qa validation (round 1): opus (orchestrator choice) → PASS
 ## Gate 1 decisions (user, 2026-12-08)
 - All acceptance criteria approved; spec recommendations accepted.
 - Note text allows bold/italic (#186 syntax) but no `[^id]` markers inside
