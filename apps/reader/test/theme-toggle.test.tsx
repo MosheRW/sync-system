@@ -152,10 +152,13 @@ describe('the theme and the spread layout never reach the sync layer (C9, #185)'
     });
     expect(client.count('updatePosition')).toBe(0);
 
-    // The existing page-turn path still sends exactly one update.
+    // The existing page-turn path still sends exactly one update; a page
+    // move resets the finished flags (#185), and nothing else rides along.
     fireEvent.keyDown(document, { key: 'ArrowRight' });
     await readingReady(/^2 \/ 2$/);
-    expect(client.args('updatePosition')).toEqual([{ v: 1, pageIndex: 1 }]);
+    expect(client.calls.get('updatePosition')).toEqual([
+      [{ v: 1, pageIndex: 1 }, { keepFinished: false }],
+    ]);
     const everything = JSON.stringify([...client.calls.entries()]);
     expect(everything).not.toMatch(/theme|spread|layout/i);
   });
