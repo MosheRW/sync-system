@@ -61,6 +61,14 @@ reader release ([ADR 0023](../../docs/decisions/0023-reader-version-tag-and-imag
   note, malformed or misplaced note line is an error on its line; a note
   no marker names is a warning. `\^` writes a verse that starts with `^`.
   Books without notes convert to the same bytes as before.
+- Counted sections in the authoring aid (#195): in a `schema: 3` book a
+  line `::: x<N> [@flag] [| label]` opens a counted section and a line
+  `:::` closes it; the blocks between are its children. A nested section,
+  a page break inside, an empty or unclosed section, and a child's own
+  `x<N>` or `@flag` are errors on their lines; the reader's own checks
+  (repeat range, label, flag) land on the `:::` line. `\:::` writes a verse
+  that starts with `:::`. Books without sections convert to the same bytes
+  as before.
 - Theme control (#183): every reading header has a button that cycles
   system, light and dark. The choice is kept on the device under
   `reader:v1:theme` (only `light` or `dark`; system stores nothing), applies
