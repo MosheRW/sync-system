@@ -6,13 +6,14 @@
 - Plan approved by user: yes
 - Security-sensitive: yes
 - Review rounds: 1
-- Last updated by: qa
+- Last updated by: engineer
 - Stack: #183 (bottom) → #186 (PR #191) → #184 (PR #192) → #190 (PR #193); merge bottom-up.
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - security plan: opus (rule) → PASS
 - engineer implement: opus (architect `Implementer model: opus`) → DONE
 - qa validation round 1: opus → PASS
+- engineer fix round 1: opus (rule) → DONE (S1, S2 from triage.md)
 ## Gate 1 decisions (user, 2026-12-08)
 - All acceptance criteria approved.
 - Per-book opt-in for the hanukca layout; existing books unchanged. Reuse
@@ -54,6 +55,16 @@
   every listed deviation accepted. Non-blocking: PR body still says ADR
   0036 "Proposed" with unticked chunks; all 19 commits carry no
   Co-Authored-By trailers (session policy). Review comment on PR #189.
+## Fix round 1 (engineer, 2026-12-10)
+- S1: `theme-init.js` uses `const t` inside `try` (no `window.t`); new
+  test checks the VM context gains no global and the file has no `var`.
+  Still 357 bytes, sink tests green.
+- S2: banner heading text goes through `bannerText`
+  (`components/banner-text.ts`): cut to 1000 UTF-16 units (never inside a
+  surrogate pair), then each white-space run holding a line break becomes
+  one space (`/\s+/g` with a callback: linear, same output as the old
+  pattern). The banner section is memoised on `[spreadDoc, doc, page,
+  flags.on]`. Test: a 20 000-space heading stays under 20 ms.
 ## Open questions
 - none
 ## Deviations from plan
