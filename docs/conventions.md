@@ -214,7 +214,8 @@ Rules that follow from these choices:
   root, server and reader stay `private: true` (tested).
 - Every user-visible change adds a `.changeset/*.md` file in its PR.
 - Agents never publish packages, push images, tag or create releases; the
-  maintainer follows `RELEASING.md`.
+  maintainer runs `scripts/release/release.sh` as `RELEASING.md` describes.
+  Agents and QA run only its `--dry-run`.
 
 ## Production compose (#174)
 
