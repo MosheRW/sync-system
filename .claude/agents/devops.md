@@ -180,7 +180,10 @@ user agrees.
   `docker rm -f $(docker ps -aq)` or any command that is not limited to your
   own labelled containers.
 - In any mode (run, compose file, script): `--privileged`, `cap_add`,
-  bind mounts of `/`, `/var/run/docker.sock` or other host-system paths,
+  bind mounts of `/`, `/var/run/docker.sock` or other host-system paths
+  (files the user put under `/etc/sync-system/` for the production stack,
+  mounted read-only or as compose `secrets:` the way
+  `compose.production.yaml` does, are allowed),
   host `network`, `pid`, `ipc` or `userns` mode. A Docker daemon is root on
   its host. Never drop the `compose.production.yaml` hardening unless the
   user approved that exact command or file.
