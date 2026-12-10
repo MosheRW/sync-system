@@ -343,12 +343,19 @@ describe('inline emphasis through the aid (#186, ADR 0037 E1)', () => {
     expect(converted(text.replace('\n', '\nschema: 2\n'))).toBe(converted(text));
   });
 
-  it('refuses a note marker: the aid has no notes syntax yet (#184, ADR 0038)', () => {
+  it('refuses a marker with no note on its line, before the reader runs (#194 AC7)', () => {
     const result = convertVerseText('contentId: a/b\nschema: 3\n\nRain[^rain] falls.\n');
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.errors[0]!.message).toContain(`note "rain" is not in this page's notes`);
-    }
+    expect(result).toEqual({
+      ok: false,
+      errors: [
+        {
+          line: 4,
+          message:
+            '[^rain] points to no note on this page. Add a note with id "rain" or remove the marker.',
+        },
+      ],
+      warnings: [],
+    });
   });
 
   it('refuses a broken marker with its line, before the reader runs', () => {

@@ -8,7 +8,15 @@ import { CONTENT_LIMITS_V2, CONTENT_LIMITS_V3 } from '../../src/content/limits.j
 import { pathLabel } from '../../src/content/parse.js';
 import { truncate } from '../../src/content/quote.js';
 import type { DisplayOption } from '../../src/content/schema-v2.js';
-import { type AuthoredNote, parseNoteLine } from './notes.js';
+import { richTextsOf } from '../../src/content/notes.js';
+import {
+  type AuthoredNote,
+  checkPageNotes,
+  markerIds,
+  markerOf,
+  type NoteMention,
+  parseNoteLine,
+} from './notes.js';
 
 export type { AuthoredNote } from './notes.js';
 
@@ -106,8 +114,11 @@ const HEADER_KEYS = new Map<string, HeaderKey>([
 export const SCHEMA_2_EMPHASIS_WARNING =
   'asterisks are literal in a schema 2 book; add "schema: 3" to the header for bold and italic';
 
+/** Fields shown as written in a schema 3 book (ADR 0037 C1, ADR 0038 A1). */
+type PlainField = 'heading' | 'instruction' | 'label' | 'note title';
+
 /** Warning for emphasis markers in a plain field of a schema 3 book (ADR 0037 C1). */
-export function plainFieldWarning(field: 'heading' | 'instruction' | 'label'): string {
+export function plainFieldWarning(field: PlainField): string {
   return `${field} is plain text: "*" is shown as written, not as emphasis.`;
 }
 
@@ -245,26 +256,29 @@ function lineKind(line: string, schema: 2 | 3): LineKind {
   return 'block';
 }
 
-/** A note line of the page, kept or not, for the page-end checks. */
-interface DeclaredNote {
-  id: string;
-  line: number;
-}
-
 /** The page being read: what it keeps until its break or the end. */
 interface PageDraft {
   blocks: AuthoredBlock[];
   /** At most `KEEP_NOTES`, in file order. */
   notes: AuthoredNote[];
-  /** Every well-formed note line of the page, in file order. */
-  declared: DeclaredNote[];
+  /** Every well-formed note line of the page, kept or not, in file order. */
+  declared: NoteMention[];
+  /** Schema 3: the markers of every block line, kept or not, once per id and line. */
+  markers: NoteMention[];
   options: Options;
   /** The page's line for the source map: its break, or its first option or block line. */
   firstLine: number | null;
 }
 
 function newPageDraft(breakLine: number | null): PageDraft {
-  return { blocks: [], notes: [], declared: [], options: new Map(), firstLine: breakLine };
+  return {
+    blocks: [],
+    notes: [],
+    declared: [],
+    markers: [],
+    options: new Map(),
+    firstLine: breakLine,
+  };
 }
 
 class Parser {
@@ -433,7 +447,10 @@ class Parser {
     // again as a break at the end (`a`, `---`, `---` is one error).
     let reportedBreak: number | null = null;
     const finish = () => {
-      if (draft.blocks.length === 0 || pages.length >= KEEP_PAGES) return;
+      if (draft.blocks.length === 0) return;
+      // A page without blocks already has its one error (AC9).
+      checkPageNotes(draft, this);
+      if (pages.length >= KEEP_PAGES) return;
       const options: DisplayTarget = {};
       applyOptions(options, draft.options);
       if (draft.firstLine !== null) {
@@ -511,6 +528,11 @@ class Parser {
     const block = this.block(lineNo, line);
     if (!block) return;
     draft.firstLine ??= lineNo;
+    if (this.schemaVersion === 3) {
+      const ids = new Set<string>();
+      for (const text of richTextsOf(block)) for (const id of markerIds(text)) ids.add(id);
+      for (const id of ids) draft.markers.push({ id, line: lineNo });
+    }
     if (draft.blocks.length >= KEEP_BLOCKS) return;
     this.sourceMap.set(pathLabel(['pages', pageIndex, 'blocks', draft.blocks.length]), lineNo);
     draft.blocks.push(block);
@@ -530,6 +552,18 @@ class Parser {
     draft.firstLine ??= lineNo;
     draft.declared.push({ id: note.id, line: lineNo });
     this.checkRichText(lineNo, [[note.text, note.textStart]]);
+    // No links between notes (AC8, ADR 0038 B1).
+    for (const id of markerIds(note.text)) {
+      this.error(lineNo, `a note cannot link to another note: remove ${markerOf(id)}`);
+    }
+    // The title is plain text (ADR 0038 A1).
+    this.checkPlainField(lineNo, 'note title', note.title);
+    for (const id of markerIds(note.title)) {
+      this.warn(
+        lineNo,
+        `note title is plain text: ${markerOf(id)} is shown as written, not as a note link`,
+      );
+    }
     this.checkControls(lineNo, line);
     if (draft.notes.length >= KEEP_NOTES) return;
     this.sourceMap.set(pathLabel(['pages', pageIndex, 'notes', draft.notes.length]), lineNo);
@@ -748,7 +782,7 @@ class Parser {
   }
 
   /** Schema 3: a plain field with what would be emphasis gets a warning (C1). */
-  checkPlainField(lineNo: number, field: 'heading' | 'instruction' | 'label', text: string) {
+  checkPlainField(lineNo: number, field: PlainField, text: string) {
     if (this.schemaVersion === 3 && parsesToEmphasis(text)) {
       this.warn(lineNo, plainFieldWarning(field));
     }

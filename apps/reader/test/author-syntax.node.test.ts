@@ -621,10 +621,11 @@ describe('page notes (#194, ADR 0038 A1)', () => {
   });
 
   it('maps each note to its line', () => {
-    const result = v3('A[^a][^b]\n\n^a T | x\n---\nB[^c]\n^c T | x\n^b T | y');
+    const result = v3('A[^a]\n\n^a T | x\n---\nB[^c][^b]\n^c T | x\n^b T | y');
     expect(result.errors).toEqual([]);
     expect(result.sourceMap.get('Page 1, note 1')).toBe(7);
     expect(result.sourceMap.get('Page 2, note 1')).toBe(10);
+    expect(result.sourceMap.get('Page 2, note 2')).toBe(11);
   });
 
   it('takes "\\^" as a verse that starts with "^" (AC14)', () => {
@@ -748,3 +749,95 @@ describe('page notes (#194, ADR 0038 A1)', () => {
 });
 
 type AuthoredBlockLike = { type: string; text?: string; parts?: [string, string]; when?: string };
+
+describe('note markers and their notes (#194, AC7-AC10, AC12)', () => {
+  const V3 = 'contentId: samples/test\nlang: en\nschema: 3\n\n';
+  /** A schema 3 body; its first line is line 5. */
+  const v3 = (text: string) => parseVerseText(V3 + text);
+  const unknown = (id: string) =>
+    `[^${id}] points to no note on this page. Add a note with id "${id}" or remove the marker.`;
+  const unreferenced = (id: string) =>
+    `note "${id}" is not referenced on this page; check its id or add [^${id}] to a verse`;
+
+  it('refuses a marker with no note, on the block line, once per line (AC7)', () => {
+    const result = v3('Rain[^w3] and[^w3] | again[^w3]\n^w1 T | x\nWind[^w1]');
+    expect(result.errors).toEqual([{ line: 5, message: unknown('w3') }]);
+  });
+
+  it('refuses a marker naming a note of another page (AC7)', () => {
+    const result = v3('A[^a]\n^a T | x\n---\nB[^a]');
+    expect(result.errors).toEqual([{ line: 8, message: unknown('a') }]);
+  });
+
+  it('counts markers in hidden, labelled and repeated verses as references', () => {
+    const result = parseVerseText(
+      'contentId: a/b\nschema: 3\nflag: f = F\n\n@f [1] x2 Rain[^a]\n^a T | x',
+    );
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('does not count a marker in a heading or instruction (plain text)', () => {
+    const result = v3('# Head[^a]\n> Read[^a]\nVerse\n^a T | x');
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([{ line: 8, message: unreferenced('a') }]);
+  });
+
+  it('refuses an id declared twice on a page, naming both lines (AC9)', () => {
+    const result = v3('A[^w1]\n^w1 One | x\n^w1 Two | y');
+    expect(result.errors).toEqual([
+      { line: 7, message: 'note "w1" is declared twice on this page (first on line 6)' },
+    ]);
+  });
+
+  it('refuses a marker in a note text, on the note line (AC8)', () => {
+    const result = v3('A[^a][^b]\n^a T | see [^b] and [^b]\n^b T | x');
+    expect(result.errors).toEqual([
+      { line: 6, message: 'a note cannot link to another note: remove [^b]' },
+    ]);
+  });
+
+  it('warns about a note no marker names, output still written (Q2, AC10)', () => {
+    const result = v3('A[^a]\n^a T | x\n^w2 T | y');
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([{ line: 7, message: unreferenced('w2') }]);
+    expect(result.document.pages[0]!.notes).toHaveLength(2);
+  });
+
+  it('warns that a note title is plain text (ADR 0038 A1)', () => {
+    const result = v3('A[^a]\n^a The **wind** [^b] | x');
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([
+      { line: 6, message: 'note title is plain text: "*" is shown as written, not as emphasis.' },
+      {
+        line: 6,
+        message: 'note title is plain text: [^b] is shown as written, not as a note link',
+      },
+    ]);
+  });
+
+  it('reports page checks after the line checks, each on its own line (D-c)', () => {
+    const result = v3('A[^x]\n^a T | x\n**bad');
+    expect(result.errors.map((e) => e.line)).toEqual([7, 5]);
+    expect(result.warnings).toEqual([{ line: 6, message: unreferenced('a') }]);
+  });
+
+  it('checks no markers in a schema 2 book', () => {
+    expect(body('A[^x]\n# B[^y]').errors).toEqual([]);
+  });
+
+  it(`caps marker errors at 100 plus "and N more errors" (AC12)`, () => {
+    const lines = Array.from({ length: 130 }, (_, i) => `v[^m${i}]`).join('\n');
+    const result = v3(lines);
+    expect(result.errors).toHaveLength(101);
+    expect(result.errors[100]).toEqual({ line: null, message: 'and 30 more errors' });
+  });
+
+  it(`caps unreferenced warnings at 100 plus "and N more warnings" (AC12)`, () => {
+    const notes = Array.from({ length: 120 }, (_, i) => `^n${i} T | x`).join('\n');
+    const result = v3(`A\n${notes}`);
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toHaveLength(101);
+    expect(result.warnings[100]).toEqual({ line: null, message: 'and 20 more warnings' });
+  });
+});
