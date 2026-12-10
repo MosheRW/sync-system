@@ -219,6 +219,33 @@ describe('member (ADR 0038 E1, design F3, F4)', () => {
     expect(title(/The rain/).getAttribute('aria-expanded')).toBe('true');
   });
 
+  it('glows and announces once when the member resumes after the leader changed a note (#206)', async () => {
+    const { client, metadata } = await asMember(v3(0, []));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    act(() => client.setGroup({ status: 'rejoining', groupId: GROUP_ID, role: 'member' } as never));
+    // Resume: status 'active' and the new position arrive in one update.
+    act(() => client.follow({ metadata, ...v3(0, [1]) }));
+    expect(title(/The wind/).getAttribute('aria-expanded')).toBe('true');
+    const item = title(/The wind/).closest('[data-note-index]')!;
+    expect(item.classList.contains('glow')).toBe(true);
+    const region = document.querySelector('[aria-live="polite"]')!;
+    const writes: string[] = [];
+    const observer = new MutationObserver(() => writes.push(region.textContent ?? ''));
+    observer.observe(region, { childList: true, characterData: true, subtree: true });
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(live()).toBe('The leader opened note 2: The wind.');
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    await Promise.resolve();
+    observer.disconnect();
+    expect(live()).toBe('The leader opened note 2: The wind.');
+    expect(writes.filter((w) => w !== '')).toEqual(['The leader opened note 2: The wind.']);
+    expect(item.classList.contains('glow')).toBe(false);
+  });
+
   it('ignores notes that do not fit the book but still follows the page (N2)', async () => {
     const { client } = await asMember(v3(0, [1]));
     setGroupPosition(client, 0, [7]);
