@@ -382,7 +382,7 @@ describe('README documents page notes and position v3 (#184)', () => {
   it('documents position v3, its size and the floor for repeat or notes', () => {
     expect(position).toContain('v3 { "v": 3, "pageIndex": 3, "notes": [0, 2] }');
     expect(position).toContain('1375 bytes');
-    expect(position).toContain('`repeat` or notes needs');
+    expect(position).toContain('counted sections or notes needs');
     expect(position).toContain('**at least 1400**');
     expect(position).toContain('#### Notes in a group');
     expect(position).toContain('Only on your screen');
@@ -394,5 +394,71 @@ describe('README documents page notes and position v3 (#184)', () => {
       .slice(readme.indexOf('## Authoring aid'), readme.indexOf('## Groups'))
       .replace(/\s+/g, ' ');
     expect(aid).toContain('no notes syntax yet');
+  });
+});
+
+describe('README documents counted sections (#190)', () => {
+  const v3 = readme.slice(
+    readme.indexOf('## Content schema version 3'),
+    readme.indexOf('## Fingerprint'),
+  );
+  const sections = v3.slice(v3.indexOf('### Counted sections'));
+  const flatSections = sections.replace(/\s+/g, ' ');
+  const position = readme
+    .slice(readme.indexOf('#### Group position format'), readme.indexOf('### Leader views'))
+    .replace(/\s+/g, ' ');
+  const vectorV3Sections = readFileSync(
+    join(root, 'test', 'fixtures', 'fingerprint-vector-v3-sections.json'),
+    'utf8',
+  );
+
+  it('has the section rules inside version 3, with the limits and messages from the code', () => {
+    expect(v3).toContain('### Counted sections');
+    expect(flatSections).toContain(`1 to ${CONTENT_LIMITS_V3.sectionLabelLength} characters`);
+    expect(flatSections).toContain(
+      `from ${CONTENT_LIMITS_V3.repeatMin} to ${CONTENT_LIMITS_V3.repeatMax}`,
+    );
+    expect(flatSections).toContain('a section cannot contain another section');
+    expect(flatSections).toContain('a verse inside a counted section cannot have its own repeat');
+    expect(flatSections).toContain(
+      'a block inside a section cannot have its own condition; put "when" on the section',
+    );
+    expect(flatSections).toContain(
+      'has more than 1000 blocks, counting the blocks inside sections',
+    );
+    expect(flatSections).toContain(
+      `has more than ${CONTENT_LIMITS_V3.countedVerses} counted verses and sections`,
+    );
+    expect(flatSections).toContain('Page 2, block 3, inner block 1');
+    expect(flatSections).toContain('[ADR 0040]');
+  });
+
+  it('gives an example that is a valid version 3 file with two sections', () => {
+    const example = /```json\r?\n([\s\S]*?)```/.exec(sections)?.[1] ?? '';
+    const result = parseContentText(example);
+    expect(result).toMatchObject({ ok: true, document: { schemaVersion: 3 } });
+    if (result.ok) {
+      expect(result.document.pages[0]!.blocks.map((b) => b.type)).toEqual(['section', 'section']);
+    }
+  });
+
+  it('documents the sections test vector and its fingerprint', () => {
+    expect(readme).toContain(vectorV3Sections.trim());
+    expect(readme).toContain(
+      'Fingerprint: `f80630a2b9c43ad82fd22c166567289b930a864daa99a781261f63a65cef57df`',
+    );
+  });
+
+  it('says counts cover sections and widens the 1400 floor sentence', () => {
+    expect(position).toContain('a verse with `repeat` or a counted section');
+    expect(position).toContain('`repeat`, counted sections or notes needs');
+    expect(position).toContain('**at least 1400**');
+  });
+
+  it('says the authoring aid has no section syntax yet', () => {
+    const aid = readme
+      .slice(readme.indexOf('## Authoring aid'), readme.indexOf('## Groups'))
+      .replace(/\s+/g, ' ');
+    expect(aid).toContain('no section syntax yet');
   });
 });

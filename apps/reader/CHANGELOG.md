@@ -46,6 +46,15 @@ reader release ([ADR 0023](../../docs/decisions/0023-reader-version-tag-and-imag
   that page, at most 1375 bytes); books without notes send v1 or v2
   exactly as before. A note change is a same-page update and keeps
   members' "Finished" marks.
+- Counted sections (#190, content schema version 3,
+  [ADR 0040](../../docs/decisions/0040-counted-sections-in-schema-v3.md)):
+  a `section` block groups blocks recited `repeat` times as a whole (2 to
+  1000), with one repeat counter after its last block, a thin line in the
+  margin along it, and the counter named by its `label`, its first heading
+  or "section n". Sections and verses with `repeat` share one ordinal list
+  in the group position's `counts` and one cap of 256; no new position
+  version, no server change. Nested sections, a verse `repeat` or a `when`
+  inside a section are refused with their page, block and inner block.
 - Theme control (#183): every reading header has a button that cycles
   system, light and dark. The choice is kept on the device under
   `reader:v1:theme` (only `light` or `dark`; system stores nothing), applies
