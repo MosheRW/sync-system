@@ -25,6 +25,7 @@ model can't be passed at invocation time.
 | `qa`        | `sonnet` | `opus` from review round 2 on |
 | `security`  | `opus`   | always; never downgraded |
 | `triage`    | `opus`   | always; never downgraded (it overrules security findings) |
+| `devops`    | `sonnet` | `opus` for any remote (SSH) host, production or public exposure; user-invoked only |
 
 ## How the choice is made, in order
 1. Hard rules above (e.g. `security` is always `opus`; fix rounds are `opus`).

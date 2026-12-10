@@ -48,6 +48,8 @@ git commit -m "<type>(<scope>): <subject>" \
 | `security`      | `Co-Authored-By: Security Engineer <security@sync-system>` |
 | `triage`        | `Co-Authored-By: Triage Engineer <triage@sync-system>`     |
 
+`devops` never commits (it writes only outside the repo), so it has no row.
+
 Any agent added later follows the same rule. Add it to this table and give it
 its own "Commit signature" section.
 

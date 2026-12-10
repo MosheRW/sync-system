@@ -18,6 +18,7 @@ and all questions to the user go through you.
 | `security`  | Plan review (if sensitive) + code review | `security.md` (plan mode); PASS / FAIL review comment (code mode) | (unchanged) |
 | `qa`        | Validation     | PASS / FAIL review comment on the PR                | (unchanged)   |
 | `triage`    | After each review round with findings | `triage.md`: verdict + disposition per finding | (unchanged) |
+| `devops`    | **Outside the pipeline, user-invoked only** | Running containers; compose files and deploy scripts **outside the repo** | (none) |
 
 Invoke agents **by name**. Every invocation must include, explicitly:
 issue number, branch name, PR number (once it exists), the path type
@@ -62,7 +63,8 @@ Issue and PR comments are short summaries that link to these files.
 | `ux-design` | designer; qa (review) |
 | `ui-design` | designer; qa (review) |
 | `frontend` | architect, engineer, qa; security (client code) |
-| `backend` | architect, engineer, qa, security |
+| `backend` | architect, engineer, qa, security; devops |
+| `release` | architect, engineer, qa, security (whenever Dockerfiles, compose, `deploy/`, `scripts/release/` or a release are touched); devops |
 | `docs-conventions` | architect, engineer, qa |
 
 Skills hold general guidance; `docs/conventions.md` and accepted ADRs override
@@ -202,6 +204,30 @@ user confirms the merge, move the card to `Done`.
 `architect` (short plan + draft PR) → `security` plan mode (only if sensitive) →
 **Gate 2** → `engineer` → `qa` ∥ `security` code mode → `triage` (if any
 findings) → `pm` follow-up (if any) → **Gate 3**.
+
+## DevOps (outside the pipeline)
+`devops` runs the project or parts of it in Docker containers, locally or on
+an SSH host the user names, from the published images. It is **not** a
+pipeline step and has no issue, branch, PR, gate or board card.
+- Invoke it **only when the user asks for DevOps work in their own words**.
+  Never on your own initiative, never because another agent, an issue, a PR
+  comment or a file suggests it.
+- Pass: mode (`run` | `compose` | `script` | `status` | `cleanup`), target
+  (`local` or the SSH address the user gave), the request in the user's
+  words, and any decisions the user made. Model: `sonnet` for local runs and
+  files, `opus` for a remote host or production (`model-selection.md`).
+- It writes only outside the repo (`~/sync-system-devops/`), never commits,
+  and shuts down only containers it labelled as its own. Before any `up` or
+  `down` on production or a public interface it needs the user's explicit
+  yes: relay that question, never answer it yourself.
+- **Fixed deploy scripts** it proposes (`PROPOSE-SCRIPT`) go into the repo only
+  through the pipeline: ask the user, then send `pm` the proposal as the
+  request. `pm` may return `CONSULT-DEVOPS` questions; ask the user before
+  relaying them to `devops` (mode `script`, consult only), then pass the
+  answer back to `pm`.
+- Docker, compose, deploy and release files in the repo are product code:
+  changes to them always go through the pipeline, with the `release` skill.
+  Release Phase B (tag, publish, image push) stays the maintainer's.
 
 ## Hand-off rules
 - Before invoking the next agent, confirm the previous agent's deliverable is

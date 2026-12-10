@@ -23,7 +23,8 @@ stop immediately and return `BLOCKED`.
    (if any). Required controls in `security.md` are part of the plan. Read
    `docs/conventions.md` and the ADRs the plan references.
    **Load the skills the chunks touch**: `frontend` for client code, `backend`
-   for server/sync/Docker code, `docs-conventions` for ADR and docs chunks.
+   for server/sync/Docker code, `release` for Dockerfile, compose, `deploy/`
+   and `scripts/release/` chunks, `docs-conventions` for ADR and docs chunks.
    Follow the repo layout in the plan (`.claude/rules/repo-layout.md`): with
    submodules, commit each chunk in the repo the plan names, open the
    submodule's draft PR on its first push, and commit the parent pointer
