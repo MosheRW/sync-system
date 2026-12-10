@@ -10,7 +10,7 @@
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: sonnet (NEXT_MODEL, fast-path test-only) → DONE
-- engineer implement: sonnet (architect Implementer model) → IN PROGRESS
+- engineer implement: sonnet (architect Implementer model) → DONE
 ## Open questions
 - none
 ## Deviations from plan
