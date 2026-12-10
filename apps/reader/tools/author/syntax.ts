@@ -17,6 +17,22 @@ import {
   type NoteMention,
   parseNoteLine,
 } from './notes.js';
+import {
+  type AuthoredLeafBlock,
+  type AuthoredSection,
+  badRepeatMessage,
+  breakInSectionError,
+  CLOSE_WITHOUT_OPEN_ERROR,
+  EMPTY_SECTION_ERROR,
+  FENCE_SHAPE_ERROR,
+  fenceKind,
+  NEVER_CLOSED_ERROR,
+  nestedSectionError,
+  parseSectionOpen,
+  REPEAT_TOKEN,
+  type SectionFrame,
+  SECTIONS_NEED_SCHEMA_3_ERROR,
+} from './sections.js';
 
 export type { AuthoredNote } from './notes.js';
 
@@ -39,17 +55,10 @@ export interface AuthoredFlag {
   label: string;
 }
 
-export interface AuthoredBlock {
-  type: 'heading' | 'instruction' | 'verse';
-  label?: string;
-  text?: string;
-  parts?: [string, string];
-  when?: string;
-  repeat?: number;
-  firstWordEmphasis?: boolean;
-  quoteMarks?: boolean;
-  justify?: boolean;
-}
+export type { AuthoredLeafBlock, AuthoredSection } from './sections.js';
+
+/** A page block: a leaf block, or a counted section of leaf blocks (#195). */
+export type AuthoredBlock = AuthoredLeafBlock | AuthoredSection;
 
 export interface AuthoredPage {
   firstWordEmphasis?: boolean;
@@ -155,13 +164,6 @@ export const NOTE_LABEL_ERROR =
 /** Primary language subtags written right to left (warning only, Q6). */
 const RTL_LANGUAGES = new Set(['he', 'yi', 'ar', 'fa', 'ur']);
 
-/**
- * A repeat count token (#124, ADR 0032): `x` and 1-9 digits, no leading
- * zero. Anchored, bounded and unambiguous (security C7). The range is the
- * reader's to check (AC2).
- */
-const REPEAT_TOKEN = /^x[1-9][0-9]{0,8}$/;
-
 const SPACE = 0x20;
 const TAB = 0x09;
 
@@ -245,12 +247,17 @@ function isOptionLine(line: string): boolean {
 }
 
 /** What a trimmed body line is, decided by its first characters only. */
-type LineKind = 'blank' | 'break' | 'options' | 'note' | 'block';
+type LineKind = 'blank' | 'break' | 'fence' | 'options' | 'note' | 'block';
 
-/** A note line exists in schema 3 books only (AC6); `\^` is a verse. */
+/**
+ * A note line exists in schema 3 books only (AC6); `\^` is a verse. A fence
+ * line (`:::`, #195 S-a) too; in a schema 2 book only the shapes it refuses
+ * (S-b) are fence lines.
+ */
 function lineKind(line: string, schema: 2 | 3): LineKind {
   if (line === '') return 'blank';
   if (line === '---') return 'break';
+  if (fenceKind(line, schema) !== null) return 'fence';
   if (isOptionLine(line)) return 'options';
   if (schema === 3 && line.startsWith('^')) return 'note';
   return 'block';
@@ -268,6 +275,17 @@ interface PageDraft {
   options: Options;
   /** The page's line for the source map: its break, or its first option or block line. */
   firstLine: number | null;
+  /** The open section (#195): at most one, nesting is refused (S-g). */
+  open: SectionFrame | null;
+  /** Nested openings refused inside `open`, each closed by its own `:::` (S-g). */
+  phantoms: number;
+  /** Sections ended on the page with no block (AC7): still a block for the empty-page check. */
+  emptySections: number;
+}
+
+/** A section, open or ended, counts as a block of its page (S-f, S-g). */
+function hasBlocks(draft: PageDraft): boolean {
+  return draft.blocks.length > 0 || draft.open !== null || draft.emptySections > 0;
 }
 
 function newPageDraft(breakLine: number | null): PageDraft {
@@ -278,6 +296,9 @@ function newPageDraft(breakLine: number | null): PageDraft {
     markers: [],
     options: new Map(),
     firstLine: breakLine,
+    open: null,
+    phantoms: 0,
+    emptySections: 0,
   };
 }
 
@@ -471,7 +492,11 @@ class Parser {
       this.lineLead = leadingBlanks(raw);
       switch (kind) {
         case 'break':
-          if (draft.blocks.length === 0) {
+          if (draft.open !== null) {
+            this.error(lineNo, breakInSectionError(draft.open.openLine));
+            this.endSection(draft, pages.length);
+          }
+          if (!hasBlocks(draft)) {
             const firstNote = draft.declared[0];
             if (firstNote) this.error(firstNote.line, NOTES_OUTSIDE_PAGE_ERROR);
             else {
@@ -486,8 +511,11 @@ class Parser {
           draft = newPageDraft(lineNo);
           breakLine = lineNo;
           break;
+        case 'fence':
+          this.fence(lineNo, line, draft, pages.length);
+          break;
         case 'options':
-          if (draft.blocks.length > 0) {
+          if (hasBlocks(draft)) {
             this.error(lineNo, "page options must come before the page's first block");
             break;
           }
@@ -507,14 +535,20 @@ class Parser {
       }
     }
 
+    if (draft.open !== null) {
+      // Reported once, at the opening line; an unclosed section is not also empty (S-g).
+      this.error(draft.open.openLine, NEVER_CLOSED_ERROR);
+      draft.emptySections++;
+      draft.open = null;
+    }
     const firstNote = draft.declared[0];
-    if (draft.blocks.length === 0 && firstNote) {
+    if (!hasBlocks(draft) && firstNote) {
       this.error(firstNote.line, NOTES_OUTSIDE_PAGE_ERROR);
-    } else if (draft.blocks.length === 0 && breakLine !== null && breakLine === draft.firstLine) {
+    } else if (!hasBlocks(draft) && breakLine !== null && breakLine === draft.firstLine) {
       if (breakLine !== reportedBreak) {
         this.error(breakLine, 'page break at the end: the last page has no blocks');
       }
-    } else if (draft.blocks.length === 0 && draft.firstLine !== null) {
+    } else if (!hasBlocks(draft) && draft.firstLine !== null) {
       this.error(draft.firstLine, 'page options with no blocks after them');
     }
     finish();
@@ -523,19 +557,106 @@ class Parser {
     }
   }
 
-  /** A block line: parsed, then kept on the page up to `KEEP_BLOCKS`. */
+  /**
+   * A block line: parsed, then kept on the page up to `KEEP_BLOCKS`, or in
+   * the open section as its next child (#195).
+   */
   addBlock(lineNo: number, line: string, draft: PageDraft, pageIndex: number) {
+    const frame = draft.open;
+    if (frame !== null) frame.seenChildren++;
     const block = this.block(lineNo, line);
     if (!block) return;
     draft.firstLine ??= lineNo;
     if (this.schemaVersion === 3) {
+      // A child's markers are on its own line (ADR 0038 C1, ADR 0040 B1).
       const ids = new Set<string>();
       for (const text of richTextsOf(block)) for (const id of markerIds(text)) ids.add(id);
       for (const id of ids) draft.markers.push({ id, line: lineNo });
     }
+    if (frame !== null) {
+      frame.blocks.push(block);
+      frame.childLines.push(lineNo);
+      return;
+    }
     if (draft.blocks.length >= KEEP_BLOCKS) return;
     this.sourceMap.set(pathLabel(['pages', pageIndex, 'blocks', draft.blocks.length]), lineNo);
     draft.blocks.push(block);
+  }
+
+  /**
+   * A fence line (#195, sections 4.2-4.4 of the plan): opens, closes or is
+   * refused. Schema 2 refuses every fence line it sees (S-b).
+   */
+  fence(lineNo: number, line: string, draft: PageDraft, pageIndex: number) {
+    const kind = fenceKind(line, this.schemaVersion);
+    if (kind === 'gated') {
+      this.error(lineNo, SECTIONS_NEED_SCHEMA_3_ERROR);
+      return;
+    }
+    if (kind === 'malformed') {
+      this.error(lineNo, FENCE_SHAPE_ERROR);
+      return;
+    }
+    if (kind === 'close') {
+      if (draft.open === null) this.error(lineNo, CLOSE_WITHOUT_OPEN_ERROR);
+      else if (draft.phantoms > 0) draft.phantoms--;
+      else this.endSection(draft, pageIndex);
+      return;
+    }
+    if (draft.open !== null) {
+      // Refused, but its own `:::` closes it, not the outer section (S-g).
+      this.error(lineNo, nestedSectionError(draft.open.openLine));
+      draft.phantoms++;
+      return;
+    }
+    const open = parseSectionOpen(line);
+    // A refused opening still opens, so its children and close don't cascade.
+    const frame: SectionFrame = {
+      repeat: 'error' in open ? 0 : open.repeat,
+      openLine: lineNo,
+      blocks: [],
+      childLines: [],
+      seenChildren: 0,
+      kept: true,
+    };
+    if ('error' in open) this.error(lineNo, open.error);
+    else {
+      if (open.when !== undefined) frame.when = open.when;
+      if (open.label !== undefined) frame.label = open.label;
+    }
+    draft.firstLine ??= lineNo;
+    draft.open = frame;
+  }
+
+  /**
+   * Ends the open section at its `:::` or at a `---` (S-g, S-h): an empty one
+   * is reported at its opening line; otherwise it becomes the page's next
+   * block, with its source-map entries (AC13).
+   */
+  endSection(draft: PageDraft, pageIndex: number) {
+    const frame = draft.open;
+    if (frame === null) return;
+    draft.open = null;
+    draft.phantoms = 0;
+    if (frame.seenChildren === 0) {
+      this.error(frame.openLine, EMPTY_SECTION_ERROR);
+      draft.emptySections++;
+      return;
+    }
+    if (!frame.kept) return;
+    const b = draft.blocks.length;
+    this.sourceMap.set(pathLabel(['pages', pageIndex, 'blocks', b]), frame.openLine);
+    for (let c = 0; c < frame.childLines.length; c++) {
+      this.sourceMap.set(
+        pathLabel(['pages', pageIndex, 'blocks', b, 'blocks', c]),
+        frame.childLines[c]!,
+      );
+    }
+    // Fixed keys, in the output order (AC2, security C6).
+    const head: Omit<AuthoredSection, 'blocks'> = { type: 'section', repeat: frame.repeat };
+    if (frame.label !== undefined) head.label = frame.label;
+    if (frame.when !== undefined) head.when = frame.when;
+    draft.blocks.push({ ...head, blocks: frame.blocks });
   }
 
   /**
@@ -572,7 +693,7 @@ class Parser {
   }
 
   /** One block line: modifiers, then the kind marker, then the text. */
-  block(lineNo: number, line: string): AuthoredBlock | null {
+  block(lineNo: number, line: string): AuthoredLeafBlock | null {
     let pos = 0;
     let escaped = false;
     let when: string | undefined;
@@ -632,10 +753,7 @@ class Parser {
           when = token.slice(1);
         } else if (first === 'x') {
           if (!REPEAT_TOKEN.test(token)) {
-            this.error(
-              lineNo,
-              `bad repeat count ${quoted(token)}: write "x" and a whole number, such as x3; put "\\" before it if it is text`,
-            );
+            this.error(lineNo, badRepeatMessage(token));
             return null;
           }
           if (repeat !== undefined) {
@@ -659,7 +777,7 @@ class Parser {
     }
 
     const rest = line.slice(pos);
-    let type: AuthoredBlock['type'] = 'verse';
+    let type: AuthoredLeafBlock['type'] = 'verse';
     let body = rest;
     if (!escaped && this.schemaVersion === 3 && rest.startsWith('^')) {
       // Only reached after a modifier: a bare `^` line is a note line.
@@ -706,12 +824,12 @@ class Parser {
       }
       this.checkControls(lineNo, text);
       this.checkPlainField(lineNo, type, text);
-      const block: AuthoredBlock = { type, text };
+      const block: AuthoredLeafBlock = { type, text };
       if (when !== undefined) block.when = when;
       return block;
     }
 
-    const block: AuthoredBlock = { type: 'verse' };
+    const block: AuthoredLeafBlock = { type: 'verse' };
     if (label !== undefined) block.label = label;
     if (label !== undefined) this.checkPlainField(lineNo, 'label', label);
     const parts = this.parts(lineNo, text);
