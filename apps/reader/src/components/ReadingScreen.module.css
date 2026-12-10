@@ -416,3 +416,13 @@
   max-inline-size: calc(var(--measure-spread) + 2 * var(--spread-pad));
   padding-inline: var(--spread-pad);
 }
+
+/* The notes section after the page's blocks (#184 design 4.2): a wider gap
+   than between blocks; the spread layout's block gap on a spread page. */
+.page > .notes {
+  margin-block-start: var(--space-8);
+}
+
+.pageSpread > .notes {
+  margin-block-start: var(--spread-block-gap);
+}

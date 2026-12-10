@@ -15,6 +15,8 @@ import { useI18n } from '../i18n/index.js';
 import { useLastLineFit } from '../layout/use-last-line-fit.js';
 import { type MoveSource, usePageNavigation } from '../navigation/use-page-navigation.js';
 import { useScrollAnchor } from '../navigation/use-scroll-anchor.js';
+import { useSoloNotes } from '../notes/use-solo-notes.js';
+import type { NotesView } from '../notes/view.js';
 import { useRepeatCounts } from '../repeat/use-repeat-counts.js';
 import { type RepeatView, countInfo } from '../repeat/view.js';
 import { AllHiddenNotice, pageFlags } from './AllHiddenNotice.js';
@@ -71,6 +73,11 @@ export interface ReadingScreenProps {
    * counts, in memory only (solo, D3). Own taps are announced here either way.
    */
   repeat?: RepeatView;
+  /**
+   * The notes' open state from the group code (#184). Absent: the reader's
+   * own, in memory only, reset on every page change.
+   */
+  notes?: NotesView;
 }
 
 /**
@@ -118,6 +125,7 @@ export function ReadingScreen({
   flagStore = null,
   inGroup = false,
   repeat,
+  notes,
 }: ReadingScreenProps) {
   const { t, format } = useI18n();
   const { document: doc } = content;
@@ -137,6 +145,9 @@ export function ReadingScreen({
   const [announcement, setAnnouncement] = useState('');
   const [assertive, setAssertive] = useState('');
   const page = doc.pages[nav.index] ?? doc.pages[0]!;
+  // Page notes (#184): the group's view, or the reader's own.
+  const soloNotes = useSoloNotes(nav.index);
+  const notesView = notes ?? soloNotes;
   // The reader's own flags (#123): never sent, never in the page index (AC16, AC19).
   const stored = useFlags(doc, flagStore ?? MEMORY_FLAGS);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -338,6 +349,7 @@ export function ReadingScreen({
               page={page}
               pageIndex={nav.index}
               repeat={repeatView}
+              notes={notesView}
               on={flags.on}
               allHidden={
                 <AllHiddenNotice

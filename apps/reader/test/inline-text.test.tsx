@@ -291,3 +291,29 @@ describe('emphasis never reaches the sync layer (#185, E10)', () => {
     expect(client.args('updatePosition')).toEqual([{ v: 1, pageIndex: 1 }]);
   });
 });
+
+describe('note markers through renderNote (#184)', () => {
+  it('renders markers literally without a renderer', () => {
+    const { container } = render(
+      <InlineText nodes={parseInline('a[^x] *b[^y]*').nodes} lang="en" />,
+    );
+    expect(container.textContent).toBe('a[^x] b[^y]');
+  });
+
+  it('hands every marker, inside emphasis too, to the renderer', () => {
+    const seen: string[] = [];
+    const { container } = render(
+      <InlineText
+        nodes={parseInline('a[^x] **b[^y]**').nodes}
+        lang="en"
+        renderNote={(node, key) => {
+          seen.push(node.id);
+          return <sup key={key}>{node.id.length}</sup>;
+        }}
+      />,
+    );
+    expect(seen).toEqual(['x', 'y']);
+    expect(container.querySelectorAll('sup')).toHaveLength(2);
+    expect(container.querySelector('strong sup')).not.toBeNull();
+  });
+});

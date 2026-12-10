@@ -10,7 +10,7 @@ import {
 import { useI18n } from '../i18n/index.js';
 import type { RepeatView } from '../repeat/view.js';
 import readingStyles from './ReadingScreen.module.css';
-import { InlineText, useFirstWordSplit, useRichText } from './InlineText.js';
+import { InlineText, type RenderNote, useFirstWordSplit, useRichText } from './InlineText.js';
 import { RepeatCounter, verseName } from './RepeatCounter.js';
 import styles from './Verses.module.css';
 
@@ -46,13 +46,17 @@ function Text({
   firstWord,
   rich,
   lang,
+  renderNote,
 }: {
   text: string;
   firstWord: boolean;
   rich: boolean;
   lang: string | undefined;
+  renderNote?: RenderNote | undefined;
 }) {
-  if (rich) return <RichText text={text} firstWord={firstWord} lang={lang} />;
+  if (rich) {
+    return <RichText text={text} firstWord={firstWord} lang={lang} renderNote={renderNote} />;
+  }
   if (!firstWord) return <>{text}</>;
   const [first, rest] = splitFirstWord(text);
   return (
@@ -67,20 +71,32 @@ function RichText({
   text,
   firstWord,
   lang,
+  renderNote,
 }: {
   text: string;
   firstWord: boolean;
   lang: string | undefined;
+  renderNote: RenderNote | undefined;
 }) {
   const nodes = useRichText(text);
   const split = useFirstWordSplit(nodes, lang);
-  if (!firstWord) return <InlineText nodes={nodes} lang={lang} />;
+  if (!firstWord) return <InlineText nodes={nodes} lang={lang} renderNote={renderNote} />;
   return (
     <>
       <span className={styles.firstWord}>
-        <InlineText nodes={split.first} lang={lang} cursiveOf={split.cursiveOf} />
+        <InlineText
+          nodes={split.first}
+          lang={lang}
+          cursiveOf={split.cursiveOf}
+          renderNote={renderNote}
+        />
       </span>
-      <InlineText nodes={split.rest} lang={lang} cursiveOf={split.cursiveOf} />
+      <InlineText
+        nodes={split.rest}
+        lang={lang}
+        cursiveOf={split.cursiveOf}
+        renderNote={renderNote}
+      />
     </>
   );
 }
@@ -98,6 +114,8 @@ export interface VerseBlockProps {
   repeat?: RepeatView | undefined;
   /** A v3 book: verse text and halves carry inline emphasis (#186). */
   rich?: boolean | undefined;
+  /** A v3 page with notes: `[^id]` markers become note links (#184). */
+  renderNote?: RenderNote | undefined;
 }
 
 /**
@@ -116,6 +134,7 @@ export function VerseBlock({
   pageIndex,
   repeat,
   rich = false,
+  renderNote,
 }: VerseBlockProps) {
   // A verse only exists in a v2 or v3 document; a v1 one has no display options.
   const doc = document as DisplayOptions;
@@ -163,6 +182,7 @@ export function VerseBlock({
         justify={justify}
         rich={rich}
         lang={textLang}
+        renderNote={renderNote}
       />
     </p>
   ) : (
@@ -178,6 +198,7 @@ export function VerseBlock({
                 firstWord={firstWord}
                 rich={rich}
                 lang={textLang}
+                renderNote={renderNote}
               />
             </bdi>
             <span className={styles.separator}>{VERSE_SEPARATOR}</span>
@@ -187,6 +208,7 @@ export function VerseBlock({
                 firstWord={false}
                 rich={rich}
                 lang={textLang}
+                renderNote={renderNote}
               />
             </bdi>
           </>
@@ -196,6 +218,7 @@ export function VerseBlock({
             firstWord={firstWord}
             rich={rich}
             lang={textLang}
+            renderNote={renderNote}
           />
         )}
       </span>
@@ -240,6 +263,7 @@ function SpreadParts({
   justify,
   rich,
   lang,
+  renderNote,
 }: {
   parts: readonly [string, string];
   dir: Direction;
@@ -249,6 +273,7 @@ function SpreadParts({
   justify: boolean;
   rich: boolean;
   lang: string | undefined;
+  renderNote: RenderNote | undefined;
 }) {
   const half = justify ? readingStyles.spreadJustify : undefined;
   const target = justify ? { 'data-justify-target': '' } : {};
@@ -257,13 +282,25 @@ function SpreadParts({
       <span className={half} {...target}>
         {label}
         <bdi dir={dir} className={quoted ? styles.quoteOpen : undefined}>
-          <Text text={normalise(parts[0])} firstWord={firstWord} rich={rich} lang={lang} />
+          <Text
+            text={normalise(parts[0])}
+            firstWord={firstWord}
+            rich={rich}
+            lang={lang}
+            renderNote={renderNote}
+          />
         </bdi>
         <span className={styles.separator}>{VERSE_SEPARATOR}</span>
       </span>
       <span className={half} {...target}>
         <bdi dir={dir} className={quoted ? styles.quoteClose : undefined}>
-          <Text text={normalise(parts[1])} firstWord={false} rich={rich} lang={lang} />
+          <Text
+            text={normalise(parts[1])}
+            firstWord={false}
+            rich={rich}
+            lang={lang}
+            renderNote={renderNote}
+          />
         </bdi>
       </span>
     </span>

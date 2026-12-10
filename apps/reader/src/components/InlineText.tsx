@@ -13,6 +13,15 @@ const LINE_BREAKS = /\r\n?/g;
 /** Is an `em` node's "italic" the colour-only cursive style (design 4.2, D4)? */
 export type CursiveOf = (em: InlineNode) => boolean;
 
+/** A `[^id]` marker node (ADR 0037 D1, ADR 0038). */
+export type NoteNode = Extract<InlineNode, { kind: 'note' }>;
+
+/**
+ * Renders a note marker (#184). Absent: the marker is literal text, as in
+ * note text, where no link is allowed (security N6).
+ */
+export type RenderNote = (node: NoteNode, key: number) => ReactNode;
+
 /**
  * The script class of an `em` from its whole plain text: a cursive joining
  * script, or no letter in an Arabic block (`lang` primary subtag `ar`).
@@ -38,19 +47,23 @@ export function useRichText(text: string): InlineNode[] {
   return useMemo(() => richText(text), [text]);
 }
 
-function render(nodes: readonly InlineNode[], cursiveOf: CursiveOf): ReactNode[] {
+function render(
+  nodes: readonly InlineNode[],
+  cursiveOf: CursiveOf,
+  renderNote: RenderNote | undefined,
+): ReactNode[] {
   // Recursion over parser output only: at most three levels (E5).
   return nodes.map((node, index) => {
     switch (node.kind) {
       case 'text':
         return node.text;
       case 'note':
-        // #184 replaces this branch with the note reference.
-        return node.source;
+        // The page text's marker (#184); literal source everywhere else.
+        return renderNote === undefined ? node.source : renderNote(node, index);
       case 'strong':
         return (
           <strong key={index} className={styles.strong}>
-            {render(node.children, cursiveOf)}
+            {render(node.children, cursiveOf, renderNote)}
           </strong>
         );
       case 'em':
@@ -59,7 +72,7 @@ function render(nodes: readonly InlineNode[], cursiveOf: CursiveOf): ReactNode[]
             key={index}
             className={cursiveOf(node) ? `${styles.em} ${styles.emCursive}` : styles.em}
           >
-            {render(node.children, cursiveOf)}
+            {render(node.children, cursiveOf, renderNote)}
           </em>
         );
     }
@@ -72,11 +85,13 @@ export interface InlineTextProps {
   lang: string | undefined;
   /** Overrides the script class of some `em` nodes (both parts of a split one). */
   cursiveOf?: CursiveOf | undefined;
+  /** Page text only: draws `[^id]` markers as note links (#184). */
+  renderNote?: RenderNote | undefined;
 }
 
 /** Nodes -> React text and `<strong>`/`<em>` elements (architecture 4.4). */
-export function InlineText({ nodes, lang, cursiveOf }: InlineTextProps) {
-  return <>{render(nodes, cursiveOf ?? ((em) => isCursiveEm(em, lang)))}</>;
+export function InlineText({ nodes, lang, cursiveOf, renderNote }: InlineTextProps) {
+  return <>{render(nodes, cursiveOf ?? ((em) => isCursiveEm(em, lang)), renderNote)}</>;
 }
 
 /**
