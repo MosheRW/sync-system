@@ -62,6 +62,12 @@ const shownBadges = () =>
 const sent = (client: FakeSyncClient) =>
   (client.calls.get('updatePosition') ?? []).map((args) => args[0]);
 const live = () => document.querySelector('[aria-live="polite"]')!.textContent;
+/** Turns one of this device's flags on through the What to show sheet. */
+function showFlag(name: string) {
+  fireEvent.click(screen.getByRole('button', { name: /^Sections/ }));
+  const sheet = screen.getByRole('dialog', { name: 'What to show' });
+  fireEvent.click(within(sheet).getByRole('switch', { name }));
+}
 
 describe('leader counts for the group (#124 AC8, C5, C6)', () => {
   it('a tap updates the badge at once and sends a v2 position with the counts', async () => {
@@ -178,6 +184,19 @@ describe('remote changes are announced (#124 AC17, A5, C10)', () => {
     vi.setSystemTime(Date.now() + 5000);
     act(() => client.patchGroup(v2(0, [3, 0, 1])));
     expect(live()).toMatch(/: done, 3 of 3$/);
+  });
+
+  it('never announces a verse this device hides; once shown, the next change is (S10)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { client } = await asMember(v2(0, [0, 0, 0]));
+    vi.setSystemTime(Date.now() + 5000);
+    // Ordinal 1 is on this page, hidden by the "evening" flag (off).
+    act(() => client.patchGroup(v2(0, [0, 1, 0])));
+    expect(live()).not.toContain('of 7');
+    showFlag('Evening');
+    vi.setSystemTime(Date.now() + 5000);
+    act(() => client.patchGroup(v2(0, [0, 2, 0])));
+    expect(live()).toMatch(/: 2 of 7$/);
   });
 });
 
@@ -482,6 +501,19 @@ describe('counted sections in a group (#190, ADR 0040 C1, security S5)', () => {
     vi.setSystemTime(Date.now() + 5000);
     act(() => client.patchGroup(v3(0, [1, 0, 0, 0, 0, 0])));
     expect(live()).toBe(`${FSI}Passage A${PDI}: 1 of 7`);
+  });
+
+  it('never announces a section this device hides; once shown, the next change is (S10)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { client } = await followSections(v3(1, zeros));
+    vi.setSystemTime(Date.now() + 5000);
+    // Ordinal 4 is page 2's second section, hidden by the "extra" flag (off).
+    act(() => client.patchGroup(v3(1, [0, 0, 0, 0, 1, 0])));
+    expect(live()).not.toContain('of 5');
+    showFlag('Extra lines');
+    vi.setSystemTime(Date.now() + 5000);
+    act(() => client.patchGroup(v3(1, [0, 0, 0, 0, 2, 0])));
+    expect(live()).toBe(`${FSI}Hidden passage${PDI}: 2 of 5`);
   });
 
   it('counts that miss the sections book are ignored as a whole; the page is followed', async () => {

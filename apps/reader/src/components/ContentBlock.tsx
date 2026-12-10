@@ -166,6 +166,11 @@ function RichParagraph({
 
 const NONE: ReadonlySet<string> = new Set();
 
+/** Whether the reader sees a block: it has no `when`, or its flag is on (AC14). */
+export function blockShown(block: Block, on: ReadonlySet<string>): boolean {
+  return block.when === undefined || on.has(block.when);
+}
+
 /** The page's blocks the reader sees: those without `when`, or whose flag is on (AC14). */
 export function visibleBlocks(
   page: Page,
@@ -173,7 +178,7 @@ export function visibleBlocks(
 ): { block: Block; index: number }[] {
   const shown: { block: Block; index: number }[] = [];
   page.blocks.forEach((block, index) => {
-    if (block.when === undefined || on.has(block.when)) shown.push({ block, index });
+    if (blockShown(block, on)) shown.push({ block, index });
   });
   return shown;
 }
