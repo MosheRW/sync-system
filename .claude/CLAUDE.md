@@ -216,10 +216,12 @@ pipeline step and has no issue, branch, PR, gate or board card.
   (`local` or the SSH address the user gave), the request in the user's
   words, and any decisions the user made. Model: `sonnet` for local runs and
   files, `opus` for a remote host or production (`model-selection.md`).
-- It writes only outside the repo (`~/sync-system-devops/`), never commits,
-  and shuts down only containers it labelled as its own. Before any `up` or
-  `down` on production or a public interface it needs the user's explicit
-  yes: relay that question, never answer it yourself.
+- It writes only under `~/sync-system-devops/` (and that request's folder
+  on a remote host), never commits, and shuts down only containers it
+  labelled as its own. Before any `up` or `down` on production or a public
+  interface it returns `QUESTIONS` with the exact command: relay it, never
+  answer it yourself, and re-invoke `devops` quoting the user's yes to that
+  same command.
 - **Fixed deploy scripts** it proposes (`PROPOSE-SCRIPT`) go into the repo only
   through the pipeline: ask the user, then send `pm` the proposal as the
   request. `pm` may return `CONSULT-DEVOPS` questions; ask the user before
