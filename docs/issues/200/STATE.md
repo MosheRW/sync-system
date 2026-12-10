@@ -6,11 +6,12 @@
 - Plan approved by user: no
 - Security-sensitive: yes
 - Review rounds: 0
-- Last updated by: architect
+- Last updated by: security
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - pm gate1-update: sonnet (default) → DONE
 - architect plan: opus (default/NEXT_MODEL) → DONE
+- security plan: opus (rule) → FAIL
 ## Open questions
 - Q1: gate the Docker-backed dry-run test behind RELEASE_DRY_RUN_DOCKER=1 as well as Docker availability? (architecture.md)
 - Q2: ADR 0036 (dry run without a terminal), recommended option 2
