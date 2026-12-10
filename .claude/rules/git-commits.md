@@ -50,7 +50,7 @@ git commit -m "<type>(<scope>): <subject>" \
 
 `devops` never commits (it writes only outside the repo), so it has no row.
 
-Any agent added later follows the same rule. Add it to this table and give it
+Any agent added later that commits follows the same rule. Add it to this table and give it
 its own "Commit signature" section.
 
 Example (engineer running on Sonnet 5.5):
