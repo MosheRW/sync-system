@@ -4,10 +4,13 @@ import {
   inlineIssueMessage,
   parseInline,
 } from '../../src/content/inline.js';
-import { CONTENT_LIMITS_V2 } from '../../src/content/limits.js';
+import { CONTENT_LIMITS_V2, CONTENT_LIMITS_V3 } from '../../src/content/limits.js';
 import { pathLabel } from '../../src/content/parse.js';
 import { truncate } from '../../src/content/quote.js';
 import type { DisplayOption } from '../../src/content/schema-v2.js';
+import { type AuthoredNote, parseNoteLine } from './notes.js';
+
+export type { AuthoredNote } from './notes.js';
 
 // The verse text format (#125 architecture section 4): lines -> a schema v2
 // document object (v3 with the `schema: 3` header, #186 ADR 0037 E1), a
@@ -45,6 +48,8 @@ export interface AuthoredPage {
   quoteMarks?: boolean;
   justify?: boolean;
   blocks: AuthoredBlock[];
+  /** Only on a page with at least one note (#194); never empty. */
+  notes?: AuthoredNote[];
 }
 
 export interface AuthoredDocument {
@@ -117,6 +122,24 @@ function parsesToEmphasis(text: string): boolean {
  */
 const KEEP_PAGES = CONTENT_LIMITS_V2.pages + 1;
 const KEEP_BLOCKS = CONTENT_LIMITS_V2.blocksPerPage + 1;
+/** Notes per page kept: one more than the reader allows, as for blocks (#194). */
+const KEEP_NOTES = CONTENT_LIMITS_V3.notesPerPage + 1;
+
+/** A `^` line that is not `^<id> <title> | <text>` (#194 Q1). */
+export const NOTE_SHAPE_ERROR =
+  'a note is written "^<id> <title> | <text>"; write \\^ for a verse that starts with "^"';
+/** A note line after `@flag`, `[label]`, `x<N>` or `!option`. */
+export const NOTE_MODIFIERS_ERROR =
+  'a note line takes no modifiers (@flag, [label], x<N>, !option); write \\^ for verse text that starts with "^"';
+/** A well-formed note line in a schema 2 book (AC6, D-a). */
+export const NOTES_NEED_SCHEMA_3_ERROR =
+  'notes need "schema: 3" in the header; write \\^ for a verse that starts with "^"';
+/** Notes on a page with no block (AC9). */
+export const NOTES_OUTSIDE_PAGE_ERROR =
+  'notes must be on a page with at least one verse, heading or instruction';
+/** `[^...]` in label position in a schema 3 book (D-b). */
+export const NOTE_LABEL_ERROR =
+  'a label cannot start with "^"; write \\[^ for a verse that starts with a note marker';
 
 /** Primary language subtags written right to left (warning only, Q6). */
 const RTL_LANGUAGES = new Set(['he', 'yi', 'ar', 'fa', 'ur']);
@@ -211,25 +234,37 @@ function isOptionLine(line: string): boolean {
 }
 
 /** What a trimmed body line is, decided by its first characters only. */
-type LineKind = 'blank' | 'break' | 'options' | 'block';
+type LineKind = 'blank' | 'break' | 'options' | 'note' | 'block';
 
-function lineKind(line: string): LineKind {
+/** A note line exists in schema 3 books only (AC6); `\^` is a verse. */
+function lineKind(line: string, schema: 2 | 3): LineKind {
   if (line === '') return 'blank';
   if (line === '---') return 'break';
   if (isOptionLine(line)) return 'options';
+  if (schema === 3 && line.startsWith('^')) return 'note';
   return 'block';
+}
+
+/** A note line of the page, kept or not, for the page-end checks. */
+interface DeclaredNote {
+  id: string;
+  line: number;
 }
 
 /** The page being read: what it keeps until its break or the end. */
 interface PageDraft {
   blocks: AuthoredBlock[];
+  /** At most `KEEP_NOTES`, in file order. */
+  notes: AuthoredNote[];
+  /** Every well-formed note line of the page, in file order. */
+  declared: DeclaredNote[];
   options: Options;
   /** The page's line for the source map: its break, or its first option or block line. */
   firstLine: number | null;
 }
 
 function newPageDraft(breakLine: number | null): PageDraft {
-  return { blocks: [], options: new Map(), firstLine: breakLine };
+  return { blocks: [], notes: [], declared: [], options: new Map(), firstLine: breakLine };
 }
 
 class Parser {
@@ -404,21 +439,30 @@ class Parser {
       if (draft.firstLine !== null) {
         this.sourceMap.set(pathLabel(['pages', pages.length]), draft.firstLine);
       }
-      pages.push({ ...options, blocks: draft.blocks });
+      const page: AuthoredPage = { ...options, blocks: draft.blocks };
+      if (draft.notes.length > 0) page.notes = draft.notes;
+      pages.push(page);
     };
 
     for (let index = start; index < lines.length; index++) {
       const lineNo = index + 1;
       const raw = lines[index]!;
       const line = trimSpaces(raw);
-      const kind = lineKind(line);
+      const kind = lineKind(line, this.schemaVersion);
       if (kind === 'blank') continue;
       this.rawLine = raw;
       this.lineLead = leadingBlanks(raw);
       switch (kind) {
         case 'break':
           if (draft.blocks.length === 0) {
-            this.error(lineNo, 'page break after a page with no verses, headings or instructions');
+            const firstNote = draft.declared[0];
+            if (firstNote) this.error(firstNote.line, NOTES_OUTSIDE_PAGE_ERROR);
+            else {
+              this.error(
+                lineNo,
+                'page break after a page with no verses, headings or instructions',
+              );
+            }
             reportedBreak = lineNo;
           }
           finish();
@@ -433,13 +477,23 @@ class Parser {
           draft.firstLine ??= lineNo;
           this.addOptions(lineNo, tokens(line), draft.options);
           break;
+        case 'note':
+          this.addNote(lineNo, line, draft, pages.length);
+          break;
         case 'block':
+          if (this.schemaVersion === 2 && parseNoteLine(line) !== null) {
+            this.error(lineNo, NOTES_NEED_SCHEMA_3_ERROR);
+            break;
+          }
           this.addBlock(lineNo, line, draft, pages.length);
           break;
       }
     }
 
-    if (draft.blocks.length === 0 && breakLine !== null && breakLine === draft.firstLine) {
+    const firstNote = draft.declared[0];
+    if (draft.blocks.length === 0 && firstNote) {
+      this.error(firstNote.line, NOTES_OUTSIDE_PAGE_ERROR);
+    } else if (draft.blocks.length === 0 && breakLine !== null && breakLine === draft.firstLine) {
       if (breakLine !== reportedBreak) {
         this.error(breakLine, 'page break at the end: the last page has no blocks');
       }
@@ -460,6 +514,27 @@ class Parser {
     if (draft.blocks.length >= KEEP_BLOCKS) return;
     this.sourceMap.set(pathLabel(['pages', pageIndex, 'blocks', draft.blocks.length]), lineNo);
     draft.blocks.push(block);
+  }
+
+  /**
+   * A schema 3 note line (#194): checked, then kept on the page up to
+   * `KEEP_NOTES`. Its text is rich text (column in the input line), its
+   * title plain.
+   */
+  addNote(lineNo: number, line: string, draft: PageDraft, pageIndex: number) {
+    const note = parseNoteLine(line);
+    if (!note) {
+      this.error(lineNo, NOTE_SHAPE_ERROR);
+      return;
+    }
+    draft.firstLine ??= lineNo;
+    draft.declared.push({ id: note.id, line: lineNo });
+    this.checkRichText(lineNo, [[note.text, note.textStart]]);
+    this.checkControls(lineNo, line);
+    if (draft.notes.length >= KEEP_NOTES) return;
+    this.sourceMap.set(pathLabel(['pages', pageIndex, 'notes', draft.notes.length]), lineNo);
+    // Fixed keys, in the output order (AC3, security C6).
+    draft.notes.push({ id: note.id, title: note.title, text: note.text });
   }
 
   /** One block line: modifiers, then the kind marker, then the text. */
@@ -495,6 +570,10 @@ class Parser {
         }
         if (label !== undefined) {
           this.error(lineNo, 'a line has at most one label');
+          return null;
+        }
+        if (this.schemaVersion === 3 && value.startsWith('^')) {
+          this.error(lineNo, NOTE_LABEL_ERROR);
           return null;
         }
         label = value;
@@ -548,6 +627,11 @@ class Parser {
     const rest = line.slice(pos);
     let type: AuthoredBlock['type'] = 'verse';
     let body = rest;
+    if (!escaped && this.schemaVersion === 3 && rest.startsWith('^')) {
+      // Only reached after a modifier: a bare `^` line is a note line.
+      this.error(lineNo, NOTE_MODIFIERS_ERROR);
+      return null;
+    }
     if (!escaped) {
       const marker = rest.charAt(0);
       if (marker === '#' || marker === '>') {

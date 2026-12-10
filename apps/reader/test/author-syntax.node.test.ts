@@ -561,3 +561,190 @@ describe('schema header and inline emphasis (#186, ADR 0037 E1)', () => {
     expect(result.warnings).toEqual([]);
   });
 });
+
+describe('page notes (#194, ADR 0038 A1)', () => {
+  const V3 = 'contentId: samples/test\nlang: en\nschema: 3\n\n';
+  /** A schema 3 body; its first line is line 5. */
+  const v3 = (text: string) => parseVerseText(V3 + text);
+  const SHAPE =
+    'a note is written "^<id> <title> | <text>"; write \\^ for a verse that starts with "^"';
+  const MODIFIERS =
+    'a note line takes no modifiers (@flag, [label], x<N>, !option); write \\^ for verse text that starts with "^"';
+  const NEED_3 = 'notes need "schema: 3" in the header; write \\^ for a verse that starts with "^"';
+  const OUTSIDE = 'notes must be on a page with at least one verse, heading or instruction';
+
+  it('passes markers in verse text and both halves through byte for byte (AC1)', () => {
+    const result = v3(
+      'Rain[^r] falls.\nWind[^w] | and[^r] leaves\n^r Rain | Wet.\n^w Wind | Cold.',
+    );
+    expect(result.errors).toEqual([]);
+    const [page] = result.document.pages;
+    expect(page!.blocks).toEqual([
+      { type: 'verse', text: 'Rain[^r] falls.' },
+      { type: 'verse', parts: ['Wind[^w]', 'and[^r] leaves'] },
+    ]);
+  });
+
+  it('writes notes after blocks, keys in order, in file order (AC2, AC3)', () => {
+    const result = v3('^b Second | Text b.\nA[^a] and B[^b].\n# Head\n^a First | Text a.');
+    expect(result.errors).toEqual([]);
+    const [page] = result.document.pages;
+    expect(Object.keys(page!)).toEqual(['blocks', 'notes']);
+    expect(page!.notes).toEqual([
+      { id: 'b', title: 'Second', text: 'Text b.' },
+      { id: 'a', title: 'First', text: 'Text a.' },
+    ]);
+    expect(Object.keys(page!.notes![0]!)).toEqual(['id', 'title', 'text']);
+  });
+
+  it('keeps page options first: a note may come before them', () => {
+    const result = v3('^a T | x\n!quotes\nA[^a]');
+    expect(result.errors).toEqual([]);
+    expect(Object.keys(result.document.pages[0]!)).toEqual(['quoteMarks', 'blocks', 'notes']);
+  });
+
+  it('gives each page its own notes; the same id on two pages is two notes (AC2)', () => {
+    const result = v3('A[^n]\n^n One | First page.\n---\nB[^n]\n^n Two | Second page.');
+    expect(result.errors).toEqual([]);
+    expect(result.document.pages.map((page) => page.notes)).toEqual([
+      [{ id: 'n', title: 'One', text: 'First page.' }],
+      [{ id: 'n', title: 'Two', text: 'Second page.' }],
+    ]);
+  });
+
+  it('writes no notes key on a page without notes, and the same bytes as before (Q4)', () => {
+    const result = v3('A\n---\nB[^b]\n^b T | x');
+    expect(Object.keys(result.document.pages[0]!)).toEqual(['blocks']);
+    expect(JSON.stringify(v3('A *b*\n---\nC').document)).toBe(
+      '{"schemaVersion":3,"contentId":"samples/test","lang":"en","pages":[{"blocks":[{"type":"verse","text":"A *b*"}]},{"blocks":[{"type":"verse","text":"C"}]}]}',
+    );
+  });
+
+  it('maps each note to its line', () => {
+    const result = v3('A[^a][^b]\n\n^a T | x\n---\nB[^c]\n^c T | x\n^b T | y');
+    expect(result.errors).toEqual([]);
+    expect(result.sourceMap.get('Page 1, note 1')).toBe(7);
+    expect(result.sourceMap.get('Page 2, note 1')).toBe(10);
+  });
+
+  it('takes "\\^" as a verse that starts with "^" (AC14)', () => {
+    const result = v3('\\^w1 not | a note\n[1] \\^ also text');
+    expect(result.errors).toEqual([]);
+    expect(result.document.pages[0]!.blocks).toEqual([
+      { type: 'verse', parts: ['^w1 not', 'a note'] },
+      { type: 'verse', label: '1', text: '^ also text' },
+    ]);
+    expect(result.document.pages[0]!.notes).toBeUndefined();
+  });
+
+  it.each(['^', '^ x | y', '^w1', '^w1 title', '^w1 | text', '^w1 title |', '^w1 title|text'])(
+    'refuses the malformed note line %j on its line (AC9)',
+    (line) => {
+      expect(v3(`A\n${line}`).errors).toEqual([{ line: 6, message: SHAPE }]);
+    },
+  );
+
+  it.each(['@f ^w1 T | x', '[1] ^w1 T | x', 'x3 ^w1 T | x', '!quotes ^w1 T | x', '@f ^'])(
+    'refuses modifiers before a note: %j',
+    (line) => {
+      const result = parseVerseText(`contentId: a/b\nschema: 3\nflag: f = F\n\nA\n${line}`);
+      expect(result.errors).toEqual([{ line: 6, message: MODIFIERS }]);
+    },
+  );
+
+  it('refuses "[^" in label position under schema 3 and points at the escape (D-b)', () => {
+    expect(v3('[^w1] text').errors).toEqual([
+      {
+        line: 5,
+        message:
+          'a label cannot start with "^"; write \\[^ for a verse that starts with a note marker',
+      },
+    ]);
+    const escaped = v3('\\[^w1] text\n^w1 T | x');
+    expect(escaped.errors).toEqual([]);
+    expect(escaped.document.pages[0]!.blocks[0]!.text).toBe('[^w1] text');
+  });
+
+  it('keeps "[^...]" a label under schema 2 (D-b)', () => {
+    const result = body('[^w1] text');
+    expect(result.errors).toEqual([]);
+    expect(result.document.pages[0]!.blocks[0]!.label).toBe('^w1');
+  });
+
+  describe('schema 2 (AC6, D-a)', () => {
+    it('refuses a well-formed note line, with and without "schema: 2"', () => {
+      expect(body('A\n^w1 Title | Text').errors).toEqual([{ line: 6, message: NEED_3 }]);
+      expect(parseVerseText('contentId: a/b\nschema: 2\n\nA\n^w1 T | x').errors).toEqual([
+        { line: 5, message: NEED_3 },
+      ]);
+    });
+
+    it.each<[string, AuthoredBlockLike]>([
+      ['^abc', { type: 'verse', text: '^abc' }],
+      ['^ x | y', { type: 'verse', parts: ['^ x', 'y'] }],
+      ['^w1 x', { type: 'verse', text: '^w1 x' }],
+      ['\\^w1 T | x', { type: 'verse', parts: ['^w1 T', 'x'] }],
+      ['@f ^w1 T | x', { type: 'verse', parts: ['^w1 T', 'x'], when: 'f' }],
+    ])('keeps %j a verse, as before', (line, block) => {
+      const result = parseVerseText(`contentId: a/b\nflag: f = F\n\n${line}`);
+      expect(result.errors).toEqual([]);
+      expect(result.warnings).toEqual([]);
+      expect(result.document.pages[0]!.blocks).toEqual([block]);
+    });
+
+    it('leaves "[^w1]" in a verse alone, with no diagnostic', () => {
+      const result = body('Rain[^w1] falls.');
+      expect(result.errors).toEqual([]);
+      expect(result.warnings).toEqual([]);
+    });
+  });
+
+  describe('notes outside a page body (AC9)', () => {
+    it('refuses notes between two breaks, once, on the first note line', () => {
+      expect(v3('A\n---\n^a T | x\n^b T | y\n---\nB').errors).toEqual([
+        { line: 7, message: OUTSIDE },
+      ]);
+    });
+
+    it('refuses notes after a trailing break', () => {
+      expect(v3('A\n---\n^a T | x').errors).toEqual([{ line: 7, message: OUTSIDE }]);
+    });
+
+    it('refuses a body of notes only', () => {
+      expect(v3('^a T | x\n!quotes').errors).toEqual([{ line: 5, message: OUTSIDE }]);
+    });
+
+    it('refuses notes after two breaks once, next to the empty-page error', () => {
+      expect(v3('A\n---\n---\n^a T | x').errors).toEqual([
+        { line: 7, message: 'page break after a page with no verses, headings or instructions' },
+        { line: 8, message: OUTSIDE },
+      ]);
+    });
+  });
+
+  it('reports emphasis mistakes in the note text with the input column', () => {
+    expect(v3('A\n  ^n Title | The **wind').errors).toEqual([
+      {
+        line: 6,
+        message:
+          '"**" at character 18 is never closed. Close it with "**", or write \\*\\* for literal asterisks.',
+      },
+    ]);
+  });
+
+  it('warns once about a control character in a note line', () => {
+    expect(v3(`A[^n]\n^n T${char(1)} | x${char(2)}`).warnings).toEqual([
+      { line: 6, message: 'text contains the control character U+0001; it is kept as written' },
+    ]);
+  });
+
+  it('keeps one note more than the reader allows per page (security C7)', () => {
+    const notes = Array.from({ length: 30 }, (_, i) => `^n${i} T | x`).join('\n');
+    const markers = Array.from({ length: 30 }, (_, i) => `[^n${i}]`).join(' ');
+    const result = v3(`Text ${markers}\n${notes}`);
+    expect(result.errors).toEqual([]);
+    expect(result.document.pages[0]!.notes).toHaveLength(21);
+  });
+});
+
+type AuthoredBlockLike = { type: string; text?: string; parts?: [string, string]; when?: string };
