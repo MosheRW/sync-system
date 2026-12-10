@@ -389,10 +389,14 @@ describe('README documents page notes and position v3 (#184)', () => {
     expect(position).toContain('A page change closes every note, for everyone.');
   });
 
-  it('says the authoring aid has no notes syntax yet', () => {
+  it('documents the notes syntax of the authoring aid (#194)', () => {
     const aid = readme
       .slice(readme.indexOf('## Authoring aid'), readme.indexOf('## Groups'))
       .replace(/\s+/g, ' ');
-    expect(aid).toContain('no notes syntax yet');
+    expect(aid).not.toContain('no notes syntax yet');
+    expect(aid).toContain('#### Notes');
+    expect(aid).toContain('^<id> <title> | <text>');
+    expect(aid).toContain('points to no note on this page');
+    expect(aid).toContain('is not referenced on this page');
   });
 });
