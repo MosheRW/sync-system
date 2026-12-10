@@ -96,9 +96,11 @@ Run all or part of the project (sync server, reader, redis, nginx…).
    `sync-system-production`, the compose publishes 80/443 or
    any port without an explicit `127.0.0.1` or `::1` host IP
    (the short form `"8080:8080"` binds every interface), or the user said
-   production): wait for the
-   user's explicit yes to that exact `up` before running it. The same for
-   `down` of anything serving users.
+   production): you cannot wait for a yes. Return `QUESTIONS` with the
+   exact `up` command and stop. Run it only when your inputs quote the
+   user's yes to that same command; a general "the user wants production"
+   is not a yes. The same for `down` of anything serving users, and for
+   every other yes this file asks for.
 4. `docker compose -p devops-<id> up -d`, wait for health checks, run the
    project's smoke check when one fits (`deploy/production/smoke-check.sh`
    for the production stack), report URLs and the container list.
