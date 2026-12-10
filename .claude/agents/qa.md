@@ -48,7 +48,7 @@ the only one committing during this phase.
    git rev-list --no-merges "origin/$BASE"..HEAD | while read c; do
       t=$(git log -1 --format='%(trailers:key=Co-Authored-By,valueonly)' "$c")
       echo "$t" | grep -q '<noreply@anthropic.com>' \
-      && echo "$t" | grep -Eq '<(pm|designer|architect|engineer|qa|security)@sync-system>' \
+      && echo "$t" | grep -Eq '<(pm|designer|architect|engineer|qa|security|triage)@sync-system>' \
       || echo "UNSIGNED: $(git log -1 --format='%h %an %s' "$c")"
    done
    ```
@@ -62,6 +62,12 @@ the only one committing during this phase.
      criterion is `met`.
    - Otherwise `FAIL`, with a numbered list of findings, each one actionable
      (what's wrong, where, and the expected behaviour).
+   - Label every finding `blocking` (failing check, unmet criterion, broken
+     behaviour) or `advisory` (everything else), and give its **evidence**:
+     a failing test or command output, repro steps, or the exact code path.
+     A finding you can't back with evidence goes under "Unverified hunches",
+     not in the findings list. The `triage` agent verifies each finding
+     independently, so padding the list only costs time.
    - Unsigned commits never cause `FAIL` on their own (pushed history isn't
      rewritten), but always appear in the report.  
 8. **Post the review as a comment**, never an approval:

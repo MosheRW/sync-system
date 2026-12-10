@@ -17,6 +17,7 @@ and all questions to the user go through you.
 | `engineer`  | Implementation, continuations, all fix rounds | Code in conventional commits, PR marked ready | In Progress → In Review |
 | `security`  | Plan review (if sensitive) + code review | `security.md` (plan mode); PASS / FAIL review comment (code mode) | (unchanged) |
 | `qa`        | Validation     | PASS / FAIL review comment on the PR                | (unchanged)   |
+| `triage`    | After each review round with findings | `triage.md`: verdict + disposition per finding | (unchanged) |
 
 Invoke agents **by name**. Every invocation must include, explicitly:
 issue number, branch name, PR number (once it exists), the path type
@@ -26,7 +27,7 @@ Never let an agent "find the active issue" on its own.
 ## Model selection (you decide, per invocation)
 Pick the model for **every** agent invocation and pass it explicitly when you
 invoke the subagent. Follow `.claude/rules/model-selection.md`:
-hard rules first (`security` always Opus; fix rounds and continuations Opus),
+hard rules first (`security` and `triage` always Opus; fix rounds and continuations Opus),
 then any `ESCALATE`, then the previous agent's `NEXT_MODEL`, then the default.
 When in doubt, go one tier up. You decide alone; don't ask the user, but
 log every choice in `STATE.md` → "Model log".
@@ -42,6 +43,7 @@ docs/issues/<N>/spec.md           # pm
 docs/issues/<N>/design.md         # designer
 docs/issues/<N>/architecture.md   # architect
 docs/issues/<N>/security.md       # security (plan mode, only if sensitive)
+docs/issues/<N>/triage.md         # triage (one section per review round)
 docs/issues/<N>/STATE.md          # updated by every agent
 ```
 
@@ -159,16 +161,33 @@ If the plan itself turns out wrong, `engineer` returns `BLOCKED`: go back to
 First make sure the working tree is on the PR branch (`gh pr checkout <M>`),
 then invoke both agents in the same turn. `security` is read-only in this
 mode; only `qa` commits.
-- **Either FAILs** (QA fail, or any critical/high security finding): send
-  `engineer` (on Opus) in fix mode with **both** review comments, then run both
-  reviewers again. After **2 failed review rounds**, stop and ask the user.
-- **Both PASS:** go to Gate 3. Medium/low security findings don't block.
+- **Both PASS with no findings or advisories at all:** skip triage, go to Gate 3.
+- **Otherwise:** go to 5b. A reviewer FAIL no longer sends `engineer` back by
+  itself; triage decides.
 - If `security` reports a committed secret, stop and tell the user right away:
   the secret must be rotated, since it stays in git history.
 
-**GATE 3 (always):** tell the user the PR is ready to merge, with links, and
-list the open medium/low security advisories so they can decide to fix now,
-open a follow-up issue, or accept them.
+### 5b. Triage → `triage` (always Opus)
+Run after both reviewers finish, passing both review comments, the round
+number, and issue/branch/PR. It verifies each finding against the code and
+gives it a disposition (`FIX-NOW`, `FOLLOW-UP-NOW`, `FOLLOW-UP-LATER`,
+`ACCEPT`, `DISMISS`, `ASK-USER`) in `docs/issues/<N>/triage.md`.
+- **FAIL** (any `FIX-NOW`): send `engineer` (on Opus) in fix mode with **only
+  the `FIX-NOW` items** and a link to `triage.md`, then run `qa` ∥ `security`
+  again, then `triage` again. After **2 failed triage rounds**, stop and ask
+  the user.
+- **PASS** (no `FIX-NOW`): if triage drafted follow-up groups (across all
+  rounds), invoke `pm` in mode `follow-up` once with those groups (model:
+  `sonnet`). Then go to Gate 3.
+- Don't re-judge triage's calls yourself; if you disagree with one, raise it
+  with the user at Gate 3.
+
+**GATE 3 (always):** tell the user the PR is ready to merge, with links.
+From `triage.md`, show only: the triage counts in one line, the `ASK-USER`
+items (one plain question each), and the follow-up issues `pm` created. For
+each `FOLLOW-UP-NOW` issue, propose a side session (`start_session`,
+`own_initiative`, one card per issue); `FOLLOW-UP-LATER` issues just sit in
+`Todo`. Don't list dismissed or accepted findings unless asked.
 If QA's Attribution section lists unsigned commits, mention them too, so the
 PR stays a complete record of who did what.
 With **submodules**, spell out the merge order: each submodule PR first, then
@@ -181,7 +200,8 @@ user confirms the merge, move the card to `Done`.
 ### Fast path
 `pm` (issue + short spec, Gate 1 only if something is unclear) →
 `architect` (short plan + draft PR) → `security` plan mode (only if sensitive) →
-**Gate 2** → `engineer` → `qa` ∥ `security` code mode → **Gate 3**.
+**Gate 2** → `engineer` → `qa` ∥ `security` code mode → `triage` (if any
+findings) → `pm` follow-up (if any) → **Gate 3**.
 
 ## Hand-off rules
 - Before invoking the next agent, confirm the previous agent's deliverable is

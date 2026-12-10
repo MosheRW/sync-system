@@ -46,6 +46,7 @@ git commit -m "<type>(<scope>): <subject>" \
 | `engineer`      | `Co-Authored-By: Engineer <engineer@sync-system>`          |
 | `qa`            | `Co-Authored-By: QA Engineer <qa@sync-system>`             |
 | `security`      | `Co-Authored-By: Security Engineer <security@sync-system>` |
+| `triage`        | `Co-Authored-By: Triage Engineer <triage@sync-system>`     |
 
 Any agent added later follows the same rule. Add it to this table and give it
 its own "Commit signature" section.
