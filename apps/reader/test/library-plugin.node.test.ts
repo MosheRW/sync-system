@@ -87,6 +87,7 @@ describe('buildLibraryIndex (AC38, AC39, ADR 0005 D1)', () => {
       'samples/layout-mixed',
       'samples/mixed-en-he',
       'samples/mixed-he-en',
+      'samples/notes-mixed',
       'samples/pointed-he',
       'samples/pride-and-prejudice-en',
       'samples/psalms-he',

@@ -14,6 +14,7 @@ const BOOKS: readonly { id: string; pages: number }[] = [
   { id: 'samples/emphasis-mixed', pages: 3 },
   { id: 'samples/mixed-en-he', pages: 2 },
   { id: 'samples/mixed-he-en', pages: 2 },
+  { id: 'samples/notes-mixed', pages: 4 },
   { id: 'samples/layout-mixed', pages: 5 },
   { id: 'samples/pointed-he', pages: 2 },
   { id: 'samples/pride-and-prejudice-en', pages: 3 },
