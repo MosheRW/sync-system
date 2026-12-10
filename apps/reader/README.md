@@ -435,7 +435,20 @@ exists: it renders all text as React text children, never renders a
 `<script>` element and never uses `dangerouslySetInnerHTML` (ESLint bans
 it), and zod runs in `jitless` mode (`src/content/zod.ts`, `buildJitless` in
 `@mosherw/sync-system-protocol`) so it never probes `Function`. Keep it that way.
-Browsers without Trusted Types support ignore both directives.
+Browsers without Trusted Types support ignore both directives. Inline
+emphasis (#186) needs no policy either: the parsed text becomes React text
+children and constant `<strong>`/`<em>` elements, never an HTML string.
+
+One classic (non-module) script runs before the app: `/theme-init.js`
+(`public/theme-init.js`, #183,
+[ADR 0036](../../docs/decisions/0036-content-schema-v3-layout-and-theme-setting.md)
+F1). It is a static same-origin file loaded by
+`<script src="/theme-init.js"></script>` first in `<head>`, so `script-src
+'self'` allows it with no CSP change, no inline script, hash or nonce. It
+reads the saved theme and sets `data-theme` on `<html>` before the first
+paint, so a dark choice never flashes light. It uses no sink (no HTML, no
+`eval`, no network) and writes nothing; `test/build-output.node.test.ts`
+pins the exact tag, its place, its bytes and its size.
 
 To add a policy anyway (say a new dependency needs one): name it in the
 CSP (`trusted-types <name>`; never `*`, `default` or `'allow-duplicates'`),
@@ -525,7 +538,7 @@ each starting and ending with a letter or digit, no `..` anywhere; namespace
 
 ### Schema-version policy
 
-The app declares the schema versions it can render: currently **1 to 2**. The
+The app declares the schema versions it can render: currently **1 to 3**. The
 version is checked before anything else in the file:
 
 | `schemaVersion`                         | Result                                  |
@@ -677,6 +690,164 @@ too many). Files without `repeat` keep their fingerprints. The verse `label` and
 (U+061C, U+200E, U+200F, U+202A-U+202E, U+2066-U+2069), so two labels can't
 look alike or show in a misleading order; body text keeps them.
 
+## Content schema version 3
+
+Version 3 ([ADR 0036](../../docs/decisions/0036-content-schema-v3-layout-and-theme-setting.md),
+#183) is version 2 plus one optional field, `layout`, that turns on the
+**spread** reading layout for a book, a page or a block. Every version 2
+field, rule and limit applies unchanged, and there are no new limits. A
+version 1 or 2 file that uses `layout` is refused (unknown field); a version 2
+file keeps its meaning and its fingerprint.
+
+```ts
+type Layout = 'standard' | 'spread';
+interface ContentDocumentV3 extends Omit<ContentDocumentV2, 'schemaVersion' | 'pages'> {
+  schemaVersion: 3;
+  layout?: Layout; // the header and the column, and the default for pages and blocks
+  pages: PageV3[];
+}
+interface PageV3 extends Omit<PageV2, 'blocks'> {
+  layout?: Layout; // the gap between this page's blocks, and the default for its blocks
+  blocks: BlockV3[];
+}
+// `layout?: Layout` is allowed on paragraph, heading and verse blocks; on an
+// instruction it is refused as an unknown field.
+```
+
+`layout` follows the placement rule of the display options: the block's own
+value, else its page's, else the document's, else `"standard"`. A
+`"standard"` at a lower level switches an inherited `"spread"` off. What each
+level controls:
+
+| Level                    | Controls                                                                                                                                                                                                          |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Document `layout`        | The header becomes a centred banner (book title over the page's first visible heading; no heading, no second line) and the reading column is 567px (35.4375rem) wide with 4vw padding at every width.             |
+| Effective page `layout`  | The gap between the page's blocks is `clamp(0.5rem, 3vh, 3rem)`; a verse run (verse after verse or after an instruction) gets a third of it.                                                                      |
+| Effective block `layout` | Verse and paragraph text is fully justified, last line included, with 0.5vmin extra word spacing; verse, paragraph and heading text is 150% from 430px wide up (100% below); a two-part verse spreads its halves. |
+
+In a spread block, full justify is **on by default**; an explicit
+`"justify": false` on the verse, its page or the document turns it off
+(closest wins). A last line shorter than half the line stays at the start
+side instead of being stretched. Headings and instruction lines are never
+justified, and instructions and repeat counters keep their size. A two-part
+verse puts its first half (with its label and the dash) at the start edge
+and its second half at the end edge, and wraps the second half under the
+first when both don't fit. The light/dark theme control is not part of the
+layout: every book has it (see
+[Reloads, phone locks and storage](#reloads-phone-locks-and-storage)).
+
+Example (invented text; `samples/layout-mixed.json` is a longer one):
+
+```json
+{
+  "schemaVersion": 3,
+  "contentId": "acme/walk",
+  "title": "A walk",
+  "lang": "en",
+  "layout": "spread",
+  "pages": [
+    {
+      "blocks": [
+        { "type": "heading", "text": "Morning" },
+        { "type": "verse", "parts": ["The sky is clear", "and the road is long"] },
+        { "type": "verse", "text": "Rain on the stones.", "justify": false }
+      ]
+    },
+    { "layout": "standard", "blocks": [{ "text": "This page keeps the standard layout." }] }
+  ]
+}
+```
+
+Version 3 is still open: #186 and #184 add their fields to it in the same
+release. No reader release is cut until the whole stack (up to #190) has
+merged; after that release version 3 is frozen and any further change means
+version 4. Readers up to version 2 refuse a version 3 file with "This text
+needs a newer app". The authoring aid writes version 2 unless its header says
+`schema: 3` (see [Authoring aid](#authoring-aid)).
+
+### Inline emphasis
+
+In a version 3 book, words can be **bold** or _italic_ inside the rich-text
+fields (#186,
+[ADR 0037](../../docs/decisions/0037-inline-emphasis-in-content-schema-v3.md)).
+No field is added; the asterisks are part of the string. Version 1 and 2
+books never read them: their asterisks stay literal text, and their
+fingerprints don't change.
+
+| Field                                                                    | Emphasis                                                         |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| verse `text`                                                             | yes                                                              |
+| verse `parts` (each half)                                                | yes, each half on its own: a marker never runs across the halves |
+| paragraph `text`                                                         | yes                                                              |
+| heading `text`, instruction `text`, verse `label`, `title`, flag `label` | no: plain text, `*` is shown as written                          |
+
+| Write                   | Shows                     |
+| ----------------------- | ------------------------- |
+| `**word**`              | bold                      |
+| `*word*`                | italic                    |
+| `***word***`            | bold and italic           |
+| `**bold *and italic***` | italic inside bold        |
+| `\*`                    | a literal `*`             |
+| `\\`                    | a literal `\`             |
+| `\[`                    | a literal `[`             |
+| `[^n1]`                 | a note marker (see below) |
+
+The rules, in author terms:
+
+- A run of one, two or three asterisks opens when the next character is not
+  a space or line break, and closes when the previous character is not one.
+  So `2 * 3`, `* *` and a lone `a*` stay as written, and emphasis inside a
+  word works (`ab*cd*ef`). Hebrew geresh and gershayim count as letters:
+  `*ת״א*` is italic.
+- Bold can't open inside bold, nor italic inside italic. Mixing them works
+  in either order; for `***` the first closer decides which one is inside.
+- Four or more asterisks in a row, an opener that is never closed, and a `\`
+  at the very end of a string are mistakes. A version 3 book with one is
+  **refused** with the invalid-content screen, naming the page, the block,
+  the field and the position, for example
+  `Page 3, block 2: text: "**" at character 12 is never closed. Close it with "**", or write \*\* for literal asterisks.`
+  (code `invalid-text`). The message never quotes the book's text. The app
+  still renders any string literally if it ever gets one, and never fails
+  on it.
+- A `\` before any other character is an ordinary backslash.
+- `[^id]` (an ID of 1 to 32 characters `a-z`, `0-9` and `-`, starting and
+  ending with a letter or digit, the flag-ID shape) is reserved for notes
+  (#184). Until then it shows as written. Anything else after `[^` is plain
+  text; write `\[` to keep a `[^id]` from being read as a note.
+- Length limits and the fingerprint count the raw string, markers and
+  backslashes included: `**a**` and `a` fingerprint differently.
+
+How it looks: bold is the real 700 weight in every script. Italic never
+slants (the bundled fonts have no italic, and a faked slant reads badly in
+Hebrew): it is upright, in the muted text colour, with 0.05em extra letter
+spacing (`--emphasis-tracking`). In Arabic and the other cursive scripts
+(Syriac, NKo, Mandaic, Adlam) letter spacing would break the joins, so
+italic there is the muted colour only. The script is the italic run's first
+letter, or the block's language when the run has no letter (digits in an
+`ar` block). Inside a highlighted first word the emphasis keeps its element
+but takes the first word's colour. The same styles apply with every
+`READER_FONTS` mode. Copying text copies the words without the markers.
+
+Example (invented text; `samples/emphasis-mixed.json` is a longer one):
+
+```json
+{
+  "schemaVersion": 3,
+  "contentId": "acme/rain",
+  "lang": "en",
+  "pages": [
+    {
+      "blocks": [
+        { "type": "heading", "text": "Rain *" },
+        { "type": "verse", "text": "The **wind** blows *between* the trees." },
+        { "type": "verse", "parts": ["***The sky***", "is \\*not\\* clear"] },
+        { "text": "We sat under a tree and ate **bread**." }
+      ]
+    }
+  ]
+}
+```
+
 ## Fingerprint
 
 The app computes the fingerprint of every text it loads; a file never declares
@@ -764,6 +935,82 @@ the fingerprint covers the whole file, whatever the reader shows. Test vector
 
 Fingerprint: `0c6a8c82af2b61e57f36061c1e250e4d0084abcd6b08279ccdeeb3ce9ec9b126`
 
+Version 3 uses the same algorithm; `layout` counts like every other field,
+so adding, removing or changing it changes the fingerprint. Test vector
+(`test/fixtures/fingerprint-vector-v3.json`, invented text):
+
+```json
+{
+  "schemaVersion": 3,
+  "contentId": "acme/fingerprint-vector-v3",
+  "title": "טיול בגשם",
+  "dir": "rtl",
+  "lang": "he",
+  "layout": "spread",
+  "flags": [{ "id": "evening", "label": "ערב" }],
+  "pages": [
+    {
+      "quoteMarks": true,
+      "blocks": [
+        { "type": "heading", "text": "בוקר" },
+        { "type": "instruction", "text": "קוראים לאט:", "when": "evening" },
+        { "type": "verse", "label": "א", "text": "הרוח נושבת בין העצים" },
+        { "type": "verse", "parts": ["השמים בהירים", "והדרך ארוכה"], "justify": false }
+      ]
+    },
+    {
+      "dir": "ltr",
+      "lang": "en",
+      "layout": "standard",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "text": "The path turns left at the old bridge.",
+          "layout": "spread"
+        },
+        { "type": "verse", "label": "1", "text": "Rain falls softly on the stones.", "repeat": 3 }
+      ]
+    }
+  ]
+}
+```
+
+Fingerprint: `e8ce6d38d7a31f7a576eb1115f0c619cb3e5125dd92081c498c25bf2c989a424`
+
+Inline emphasis changes nothing in the algorithm: the strings are hashed as
+written, markers and backslashes included. Test vector
+(`test/fixtures/fingerprint-vector-v3-inline.json`, invented text):
+
+```json
+{
+  "schemaVersion": 3,
+  "contentId": "acme/fingerprint-vector-v3-inline",
+  "title": "*טיול* בגשם",
+  "dir": "rtl",
+  "lang": "he",
+  "pages": [
+    {
+      "firstWordEmphasis": true,
+      "blocks": [
+        { "type": "heading", "text": "**בוקר**" },
+        { "type": "verse", "label": "*1", "text": "**הרוח** נושבת *בין* העצים" },
+        { "type": "verse", "parts": ["***השמים*** בהירים", "והדרך \\* ארוכה\\[^n1]"] }
+      ]
+    },
+    {
+      "dir": "ltr",
+      "lang": "en",
+      "blocks": [
+        { "type": "paragraph", "text": "The path turns *left* at the \\\\ old **bridge**." },
+        { "type": "verse", "text": "Rain falls \\[softly] on 2 * 3 stones." }
+      ]
+    }
+  ]
+}
+```
+
+Fingerprint: `3158949e7a93d81150c7ac44ce7bb2965f14371bf869576c31e7c27552903193`
+
 ### Group metadata and comparison
 
 A loaded text exposes `{ contentId, fingerprint, schemaVersion }`, the metadata
@@ -849,8 +1096,9 @@ To write a version 2 book from plain text instead of JSON, use the
 ## Authoring aid
 
 A local command that turns verse text in a simple line format into a schema
-version 2 file (#125). It checks the result with the reader's own parser, so
-it never writes a file the app would refuse.
+version 2 file (#125), or version 3 with a `schema: 3` header line (#186).
+It checks the result with the reader's own parser, so it never writes a
+file the app would refuse.
 
 ```sh
 pnpm --filter @mosherw/sync-system-reader author psalm-121.txt              # writes psalm-121.json next to it
@@ -959,8 +1207,10 @@ readable.
 
 The file is UTF-8 text, one item per line (`\n`, `\r\n` or `\r`). Spaces and
 tabs at both ends of a line and of each value are removed; nothing else is
-changed. There is no HTML, markdown or escaping inside text: `<b>`, `&amp;`,
-`*`, quotes and backslashes are kept as written.
+changed. There is no HTML or markdown inside text: `<b>`, `&amp;`, quotes
+and backslashes are kept as written. With `schema: 3`, verse text and halves
+may use [inline emphasis](#inline-emphasis); the text is still written to the
+JSON exactly as typed.
 
 **Header**, from the first line to the first blank line:
 
@@ -971,6 +1221,7 @@ changed. There is no HTML, markdown or escaping inside text: `<b>`, `&amp;`,
 | `lang: he`              | `lang`                                                       |
 | `dir: rtl`              | `dir`                                                        |
 | `flag: <id> = <label>`  | one entry of `flags`, in file order                          |
+| `schema: 3`             | `schemaVersion` 3 (`2`, the default, writes version 2)       |
 | `!quotes`, `!justify`.. | book-level display options (below)                           |
 
 Each key except `flag` may appear once; keys are case-sensitive. `dir` and
@@ -1005,7 +1256,10 @@ order, each at most once:
 
 **Escape:** a verse that starts with `#`, `>`, `@`, `[`, `!`, `x` and a
 digit, `---` or `\` needs a `\` in front: `\# 1`, `\x2 is text`,
-`[1] \@home`. The `\` is removed. It is the only escape.
+`[1] \@home`. The `\` is removed. It is the only escape of the line
+format. In a `schema: 3` book, inline emphasis has its own escapes, read
+after that one: a verse that starts with a literal asterisk is written
+`\\*` (the first `\` is the line escape, `\*` the asterisk).
 
 Not in this version: page- or block-level `dir`/`lang` (write those in the
 JSON afterwards), paragraph blocks, comments. A `|` with a space on each
@@ -1035,6 +1289,18 @@ psalm-121.txt:4: warning: "dir: ltr" with "lang: he", a right-to-left language; 
 ```
 
 - Control characters in text give a warning; they are kept as written.
+- With `schema: 3`, each inline emphasis mistake in a verse is an error on
+  its line, with the column in the input line:
+  `book.txt:9: error: "**" at character 14 is never closed. Close it with "**", or write \*\* for literal asterisks.`
+  (also `"*" ... is never closed`, `"\" at the end of the text escapes
+nothing` and `"****" ...: use at most three asterisks`). A heading,
+  instruction or label with emphasis markers gets the warning
+  `heading is plain text: "*" is shown as written, not as emphasis.`
+- Without `schema: 3`, a verse whose asterisks would be emphasis gets the
+  warning
+  `asterisks are literal in a schema 2 book; add "schema: 3" to the header for bold and italic`.
+  The output is the same as before #186.
+- `schema` with any value other than `2` or `3` is an error.
 - Control and bidi characters in a message are shown as `\u{XXXX}`.
 - Exit codes: `0` success (warnings allowed), `1` the text has errors, `2`
   usage, read or write errors.
@@ -1269,6 +1535,21 @@ the site's data) removes the key. A stored value that is not valid is deleted.
 When storage is blocked or full, flags still work until the page is closed,
 and the sheet says they can't be saved. Flags are never sent to the sync
 server, never put in a URL and never change the page index.
+
+The theme setting (#183,
+[ADR 0036](../../docs/decisions/0036-content-schema-v3-layout-and-theme-setting.md))
+is the only other thing in `localStorage`: one key, `reader:v1:theme`,
+holding exactly `light` or `dark`. Nothing else is stored for the theme.
+The theme control in every reading header cycles **system**, **light** and
+**dark**; choosing **system** removes the key, so a reader who never picks a
+theme stores nothing and follows the device setting. The setting is
+device-wide (every book, the library and status screens), applies before the
+first paint (`/theme-init.js`, see [Trusted Types](#trusted-types)) and
+follows other open tabs. Any other stored value is deleted. When storage is
+blocked or full, the control still works until the page is closed, silently.
+The theme is never sent to the sync server, never put in a URL and never
+changes the page. To clear it, set the control to **system** or clear the
+site's data.
 
 ### End-to-end checks
 

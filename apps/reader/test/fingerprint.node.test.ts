@@ -202,3 +202,128 @@ describe('computeFingerprint with verse repeat (#124 AC2, C12)', () => {
     expect(await computeFingerprint(parsed(text))).toBe(await withRepeat(2));
   });
 });
+
+const vectorV3Text = readFileSync(
+  join(import.meta.dirname, 'fixtures', 'fingerprint-vector-v3.json'),
+  'utf8',
+);
+
+/**
+ * The documented v3 test vector (#183, ADR 0036; also in
+ * apps/reader/README.md). Invented text. Cross-checked with Python
+ * `json.dumps(sort_keys=True, separators=(',', ':'), ensure_ascii=False)` +
+ * SHA-256 (ASCII keys only).
+ */
+const VECTOR_V3_FINGERPRINT = 'e8ce6d38d7a31f7a576eb1115f0c619cb3e5125dd92081c498c25bf2c989a424';
+
+function variantV3(change: (doc: DocV2) => void): Promise<string> {
+  const doc = JSON.parse(vectorV3Text) as DocV2;
+  change(doc);
+  return computeFingerprint(parsed(JSON.stringify(doc)));
+}
+
+describe('computeFingerprint for schema v3 (#183, ADR 0036)', () => {
+  it('matches the documented v3 vector', async () => {
+    expect(await computeFingerprint(parsed(vectorV3Text))).toBe(VECTOR_V3_FINGERPRINT);
+  });
+
+  it('keeps the v1 and v2 vectors unchanged', async () => {
+    expect(await computeFingerprint(parsed(vectorText))).toBe(VECTOR_FINGERPRINT);
+    expect(await computeFingerprint(parsed(vectorV2Text))).toBe(VECTOR_V2_FINGERPRINT);
+  });
+
+  it('hashes the raw file value and the validated value the same (C3)', async () => {
+    const raw = JSON.parse(vectorV3Text) as CanonicalJsonValue;
+    const validated = parsed(vectorV3Text);
+    expect(validated).toEqual(raw);
+    expect(await computeFingerprint(validated)).toBe(await computeFingerprint(raw));
+  });
+
+  it.each<[string, (doc: DocV2) => void]>([
+    ['document layout', (d) => (d['layout'] = 'standard')],
+    ['document layout removed', (d) => delete d['layout']],
+    ['page layout', (d) => (d.pages[1]!['layout'] = 'spread')],
+    ['page layout added', (d) => (d.pages[0]!['layout'] = 'spread')],
+    ['block layout', (d) => (d.pages[1]!.blocks[0]!['layout'] = 'standard')],
+    ['block layout added', (d) => (d.pages[0]!.blocks[2]!['layout'] = 'spread')],
+  ])('changes when the %s changes', async (_what, change) => {
+    expect(await variantV3(change)).not.toBe(VECTOR_V3_FINGERPRINT);
+  });
+});
+
+const vectorV3InlineText = readFileSync(
+  join(import.meta.dirname, 'fixtures', 'fingerprint-vector-v3-inline.json'),
+  'utf8',
+);
+
+/**
+ * The v3 vector with inline emphasis (#186, ADR 0037): markers, escapes, an
+ * escaped note marker (#184 refuses a marker with no note) and asterisks in
+ * plain fields. Invented text. Cross-checked
+ * with Python `json.dumps(sort_keys=True, separators=(',', ':'),
+ * ensure_ascii=False)` + SHA-256 (ASCII keys only).
+ */
+const VECTOR_V3_INLINE_FINGERPRINT =
+  '3158949e7a93d81150c7ac44ce7bb2965f14371bf869576c31e7c27552903193';
+
+describe('computeFingerprint for inline emphasis (#186, ADR 0037)', () => {
+  it('matches the documented inline vector, hashing the raw strings', async () => {
+    const validated = parsed(vectorV3InlineText);
+    expect(validated).toEqual(JSON.parse(vectorV3InlineText));
+    expect(await computeFingerprint(validated)).toBe(VECTOR_V3_INLINE_FINGERPRINT);
+    expect(await computeFingerprint(parsed(vectorV3InlineText))).toBe(VECTOR_V3_INLINE_FINGERPRINT);
+  });
+
+  it('gives "**a**" and "a" different fingerprints', async () => {
+    const doc = (text: string) =>
+      parsed(
+        JSON.stringify({ schemaVersion: 3, contentId: 'a/b', pages: [{ blocks: [{ text }] }] }),
+      );
+    expect(await computeFingerprint(doc('**a**'))).not.toBe(await computeFingerprint(doc('a')));
+    expect(await computeFingerprint(doc('\\*a\\*'))).not.toBe(await computeFingerprint(doc('*a*')));
+  });
+
+  it('keeps the earlier vectors unchanged', async () => {
+    expect(await computeFingerprint(parsed(vectorText))).toBe(VECTOR_FINGERPRINT);
+    expect(await computeFingerprint(parsed(vectorV2Text))).toBe(VECTOR_V2_FINGERPRINT);
+    expect(await computeFingerprint(parsed(vectorV3Text))).toBe(VECTOR_V3_FINGERPRINT);
+  });
+});
+
+const vectorV3NotesText = readFileSync(
+  join(import.meta.dirname, 'fixtures', 'fingerprint-vector-v3-notes.json'),
+  'utf8',
+);
+
+/**
+ * The v3 vector with page notes (#184, ADR 0038): markers, a note
+ * referenced twice, an unreferenced note, emphasis and a line break in note
+ * text, Hebrew. Invented text. Cross-checked with Python
+ * `json.dumps(sort_keys=True, separators=(',', ':'), ensure_ascii=False)` +
+ * SHA-256 (ASCII keys only). The algorithm is unchanged.
+ */
+const VECTOR_V3_NOTES_FINGERPRINT =
+  '44b11f4095d62ed2ac0d24e1f7973f2ac4343955bb634682d3d41d9dd7e534fb';
+
+describe('computeFingerprint for page notes (#184, ADR 0038)', () => {
+  it('matches the notes vector, hashing the file as is', async () => {
+    const validated = parsed(vectorV3NotesText);
+    expect(validated).toEqual(JSON.parse(vectorV3NotesText));
+    expect(await computeFingerprint(validated)).toBe(VECTOR_V3_NOTES_FINGERPRINT);
+  });
+
+  it('changes with a note title', async () => {
+    const value = JSON.parse(vectorV3NotesText) as {
+      pages: { notes: { title: string }[] }[];
+    };
+    value.pages[0]!.notes[0]!.title = 'Drizzle';
+    const changed = await computeFingerprint(parsed(JSON.stringify(value)));
+    expect(changed).not.toBe(VECTOR_V3_NOTES_FINGERPRINT);
+  });
+
+  it('keeps the earlier vectors unchanged', async () => {
+    expect(await computeFingerprint(parsed(vectorText))).toBe(VECTOR_FINGERPRINT);
+    expect(await computeFingerprint(parsed(vectorV2Text))).toBe(VECTOR_V2_FINGERPRINT);
+    expect(await computeFingerprint(parsed(vectorV3Text))).toBe(VECTOR_V3_FINGERPRINT);
+  });
+});

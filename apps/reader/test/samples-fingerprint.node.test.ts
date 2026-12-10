@@ -50,3 +50,20 @@ describe('v2 sample fingerprints (#124 AC2)', () => {
     expect(await computeFingerprint(result.document)).toBe(expected);
   });
 });
+
+/**
+ * The #186 v3 sample with inline emphasis (ADR 0037): the fingerprint hashes
+ * the raw strings, markers included. Cross-checked with Python as above.
+ */
+const PINNED_V3_INLINE: Record<string, string> = {
+  'emphasis-mixed.json': '7132bee36ddf027603cfa16bc5ddde3cd75578fe6da0fcad315d6618512f919e',
+};
+
+describe('v3 inline emphasis sample fingerprint (#186)', () => {
+  it.each(Object.entries(PINNED_V3_INLINE))('%s has its fingerprint', async (file, expected) => {
+    const result = parseContentText(readFileSync(join(samples, file), 'utf8'));
+    if (!result.ok) throw new Error(JSON.stringify(result.error));
+    expect(result.document.schemaVersion).toBe(3);
+    expect(await computeFingerprint(result.document)).toBe(expected);
+  });
+});

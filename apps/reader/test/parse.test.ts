@@ -42,10 +42,25 @@ describe('parseContentText: schema version gate (AC3, AC16)', () => {
 
   it('refuses a too-new version before validating the rest (P2)', () => {
     const text = withChange((d) => {
-      d['schemaVersion'] = 3;
-      d['newField'] = 'v3 only';
+      d['schemaVersion'] = 4;
+      d['newField'] = 'v4 only';
     });
     expect(errorOf(text)).toEqual({
+      kind: 'schema-version-unsupported',
+      version: 4,
+      min: 1,
+      max: 3,
+    });
+  });
+
+  it('accepts schema version 3 (#183, ADR 0036)', () => {
+    const text = withChange((d) => (d['schemaVersion'] = 3));
+    expect(parseContentText(text)).toMatchObject({ ok: true, document: { schemaVersion: 3 } });
+  });
+
+  it('reports version 3 as needing a newer app for a 1..2 range (#183)', () => {
+    const text = withChange((d) => (d['schemaVersion'] = 3));
+    expect(errorOf(text, { min: 1, max: 2 })).toEqual({
       kind: 'schema-version-unsupported',
       version: 3,
       min: 1,
@@ -69,10 +84,10 @@ describe('parseContentText: schema version gate (AC3, AC16)', () => {
   });
 
   it('never falls through to a schema for a version it has none for (C2)', () => {
-    const text = withChange((d) => (d['schemaVersion'] = 3));
+    const text = withChange((d) => (d['schemaVersion'] = 4));
     expect(errorOf(text, { min: 1, max: 5 })).toEqual({
       kind: 'schema-version-unsupported',
-      version: 3,
+      version: 4,
       min: 1,
       max: 5,
     });

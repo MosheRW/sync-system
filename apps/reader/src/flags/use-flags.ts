@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { ContentDocument } from '../content/schema.js';
+import { type ContentDocument, hasV2Features } from '../content/schema.js';
 import type { Flag } from '../content/schema-v2.js';
 import type { FlagStore } from './flag-store.js';
 
@@ -20,7 +20,7 @@ const NO_FLAGS: readonly Flag[] = [];
 
 /** The flags a document declares. */
 export function declaredFlags(doc: ContentDocument): readonly Flag[] {
-  return doc.schemaVersion === 2 ? (doc.flags ?? NO_FLAGS) : NO_FLAGS;
+  return hasV2Features(doc) ? (doc.flags ?? NO_FLAGS) : NO_FLAGS;
 }
 
 interface State {

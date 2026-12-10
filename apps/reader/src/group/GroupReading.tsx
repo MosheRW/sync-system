@@ -75,11 +75,13 @@ import { useBannerSlot } from './use-banner-slot.js';
 import { useLeadershipFlow } from './use-leadership-flow.js';
 import type { LeaderError } from './leader-errors.js';
 import { usePreviewMode } from './use-preview-mode.js';
+import { useGroupNotes } from './use-group-notes.js';
 import { useGroupRepeat } from './use-group-repeat.js';
 import { usePastedLinkNotice } from './pasted-link.js';
 import { countRoster } from './roster-view.js';
 import type { Messages } from '../i18n/en.js';
 import { encodePosition } from './position.js';
+import { pageNoteCounts } from '../content/notes.js';
 import { useFollow } from './use-follow.js';
 import { useJoin } from './use-join.js';
 import { useResume } from './use-resume.js';
@@ -186,6 +188,8 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
   // The assertive channel: keep-alive appearance and run-out only (#25 U13).
   const [assertiveAnnouncement, announceAssertive] = useAnnouncer();
   const ownIndex = useRef(props.initialIndex ?? 0);
+  // The page on screen as state, for the notes (#184): resets on every move.
+  const [screenPage, setScreenPage] = useState(props.initialIndex ?? 0);
   const position = usePosition();
   const [restored] = useState(restoredPage);
   const turnedSinceLoad = useRef(false);
@@ -359,8 +363,29 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
   // The leader's repeat counts, read by every leader send (#124): set below.
   const repeatCounts = useRef<() => readonly number[] | null>(() => null);
   const leaderCounts = useCallback(() => repeatCounts.current(), []);
+  // Page notes (#184, ADR 0038 D1): a book with notes sends v3 positions.
+  const noteCounts = useMemo(() => pageNoteCounts(doc), [doc]);
+  // The leader's open notes on a page (`null`: a book without notes): set below.
+  const leaderNotes = useRef<(page: number) => readonly number[] | null>(() =>
+    noteCounts === null ? null : [],
+  );
+  /** Every leader position comes from here, so no send drops the counts or the notes. */
+  const composePosition = useCallback(
+    (page: number, counts: readonly number[] | null) =>
+      encodePosition(page, counts, leaderNotes.current(page)),
+    [],
+  );
+  const leaderPosition = useCallback(
+    (page: number) => composePosition(page, leaderCounts()),
+    [composePosition, leaderCounts],
+  );
+  // The preview is a page move: no open note (design D4).
+  const previewPosition = useCallback(
+    (page: number) => encodePosition(page, leaderCounts(), noteCounts === null ? null : []),
+    [leaderCounts, noteCounts],
+  );
   // The leader's preview (#25 architecture 7.3): routed by the core's live state.
-  const previewMode = usePreviewMode(doc.pages.length, leaderCounts);
+  const previewMode = usePreviewMode(doc.pages.length, previewPosition);
   const previewing = isLeader && previewMode.active;
   // Repeat counters (#124 architecture 3.5): solo, leader or member view.
   const repeatTable = useMemo(() => buildRepeatTable(doc), [doc]);
@@ -374,8 +399,24 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
     leaderActivity,
     announce,
     i18n,
+    compose: composePosition,
   });
   repeatCounts.current = repeat.counts;
+  // Page notes (#184 architecture 4.5): solo, leader or member state.
+  const groupNotes = useGroupNotes({
+    doc,
+    noteCounts,
+    table: repeatTable,
+    group,
+    position,
+    previewing,
+    screenPage,
+    leaderPosition,
+    leaderActivity,
+    announce,
+    i18n,
+  });
+  leaderNotes.current = groupNotes.openFor;
   const [previewError, setPreviewError] = useState<LeaderError | null>(null);
   const previewActive = previewMode.active;
   useEffect(() => {
@@ -458,6 +499,7 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
   const pageChanged = useCallback(
     (index: number, source: MoveSource) => {
       ownIndex.current = index;
+      setScreenPage(index);
       onPageChange?.(index, source);
       if (source === 'user') {
         turnedSinceLoad.current = true;
@@ -473,11 +515,12 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
       // The leader's page is the group's (AC25); only real moves are sent
       // (#25 7.3); the client throttles (trailing send).
       if (position.canUpdate && groupIndexRef.current !== index) {
-        position.updatePosition(encodePosition(index, leaderCounts()));
+        // A page move: never `keepFinished` (ADR 0038 F1).
+        position.updatePosition(leaderPosition(index));
         leaderActivity();
       }
     },
-    [onPageChange, followed, position, previewMode, leaderActivity, leaderCounts],
+    [onPageChange, followed, position, previewMode, leaderActivity, leaderPosition],
   );
 
   const startPreview = () => {
@@ -601,11 +644,7 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
     setFormError(null);
     void create
       // A counted book starts the group with the reader's own counts (#124 A2).
-      .run(
-        toGroupMetadata(content.metadata),
-        encodePosition(ownIndex.current, leaderCounts()),
-        options,
-      )
+      .run(toGroupMetadata(content.metadata), leaderPosition(ownIndex.current), options)
       .then((result) => {
         if (!result.ok) {
           setFormError(result.error);
@@ -1138,6 +1177,7 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
         {...props}
         inGroup={inGroup}
         repeat={repeat.view}
+        notes={groupNotes.view}
         onPageChange={pageChanged}
         announce={announcement}
         announceAssertive={assertiveAnnouncement}

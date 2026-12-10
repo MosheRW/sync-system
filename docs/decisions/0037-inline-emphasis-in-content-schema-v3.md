@@ -1,6 +1,7 @@
 # 0037. Inline emphasis (bold, italic) in content schema v3
 
-- Status: Proposed
+- Status: Accepted (Gate 2, 2026-12-09: user chose the recommended options
+  A1, B1, C1, D1, E1, F1)
 - Date: 2026-12-08
 - Issue: #186
 
@@ -142,17 +143,19 @@ bold.
 
 ## Decision
 
-Proposed (to be decided at Gate 2): **A1, B1, C1, D1, E1, F1**.
+Accepted at Gate 2 (user, 2026-12-09): **A1, B1, C1, D1, E1, F1**. ADR 0036
+D1 (no reader release before the top of the stack, #190) holds for this
+ADR too: v3 stays open.
 
 ### Rich-text fields (v3)
 
-| Field | Syntax |
-|---|---|
-| verse `text` | inline emphasis + note marker |
-| verse `parts[0]`, `parts[1]` | same, each half parsed on its own (no run crosses the halves) |
-| paragraph `text` (`type` absent or `"paragraph"`) | same |
-| note text (#184, ADR 0038) | same |
-| heading `text`, instruction `text`, verse `label`, `title`, flag `label` | plain text (C1) |
+| Field                                                                    | Syntax                                                        |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| verse `text`                                                             | inline emphasis + note marker                                 |
+| verse `parts[0]`, `parts[1]`                                             | same, each half parsed on its own (no run crosses the halves) |
+| paragraph `text` (`type` absent or `"paragraph"`)                        | same                                                          |
+| note text (#184, ADR 0038)                                               | same                                                          |
+| heading `text`, instruction `text`, verse `label`, `title`, flag `label` | plain text (C1)                                               |
 
 No v3 field is added, removed or retyped by this ADR. Limits are unchanged
 and count the raw string (markers and backslashes included). The
@@ -166,7 +169,7 @@ Input: one string. Output: a list of nodes
 type InlineNode =
   | { kind: 'text'; text: string }
   | { kind: 'strong'; children: InlineNode[] } // never contains 'strong'
-  | { kind: 'em'; children: InlineNode[] }     // never contains 'em'
+  | { kind: 'em'; children: InlineNode[] } // never contains 'em'
   | { kind: 'note'; id: string; source: string }; // `[^id]`, rendered by #184
 ```
 
@@ -182,9 +185,9 @@ right in one pass:
    issue `dangling-escape`.
 2. **Note marker.** `[^` + an ID (D1) + `]` is a `note` node; its `source`
    is the exact text. Anything else starting with `[` is text.
-3. **Runs.** A run is a maximal sequence of unescaped `*`. It *can open*
+3. **Runs.** A run is a maximal sequence of unescaped `*`. It _can open_
    when a character follows it and that character is not whitespace
-   (`\s`, which includes line breaks); it *can close* when a character
+   (`\s`, which includes line breaks); it _can close_ when a character
    precedes it and that one is not whitespace. An escaped asterisk counts as
    a non-whitespace neighbour.
    - Length 1 means italic, 2 bold, 3 both. Length 4 or more is literal text
@@ -229,8 +232,8 @@ never parsed.
   classes; `text` -> a React text child; `note` -> its `source` as text
   until #184 replaces it. No other element, no attribute from file text.
 - Styles (design 4.1-4.2): `<strong>` `font-weight: var(--weight-strong)`.
-  `<em>` `font-style: normal; color: var(--color-text-muted);
-  letter-spacing: var(--emphasis-tracking)`; for an `em` whose first strong
+  `<em>` `font-style: normal`, `color: var(--color-text-muted)`,
+  `letter-spacing: var(--emphasis-tracking)`; for an `em` whose first strong
   character is in a cursive joining script (Arabic blocks U+0600-06FF,
   U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF; also Syriac
   U+0700-074F, NKo U+07C0-07FF, Mandaic U+0840-085F, Adlam U+1E900-1E95F),

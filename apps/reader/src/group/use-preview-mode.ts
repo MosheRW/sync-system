@@ -1,7 +1,12 @@
-import { useConnection, usePreview, useSyncClient } from '@mosherw/sync-system-react';
+import {
+  type JsonObject,
+  useConnection,
+  usePreview,
+  useSyncClient,
+} from '@mosherw/sync-system-react';
 import { useCallback, useMemo } from 'react';
 import { type LeaderError, leaderActionError } from './leader-errors.js';
-import { decodePosition, encodePosition } from './position.js';
+import { decodePosition } from './position.js';
 
 export interface PreviewMode {
   /** Previewing now (the store's state, for rendering). */
@@ -30,12 +35,13 @@ export interface PreviewMode {
 
 /**
  * The leader's preview on the reading page (#25 architecture 7.3, AC40, AC41).
- * `counts`: the leader's repeat counts, so a counted book's preview position
- * (sent by "Bring group here") is v2 like every other leader send (#124).
+ * `compose`: the preview position of a page, with the leader's repeat counts
+ * (v2, #124) and, in a notes book, no open note (v3 `notes: []`, #184): the
+ * position "Bring group here" sends is a page move like every other.
  */
 export function usePreviewMode(
   pageCount: number,
-  counts: () => readonly number[] | null,
+  compose: (index: number) => JsonObject,
 ): PreviewMode {
   const preview = usePreview();
   const client = useSyncClient();
@@ -46,13 +52,10 @@ export function usePreviewMode(
   const { start: startPreview, move: movePreview, bringGroupHere, returnToGroup, end } = preview;
 
   const start = useCallback(
-    (index: number) => startPreview(encodePosition(index, counts())),
-    [startPreview, counts],
+    (index: number) => startPreview(compose(index)),
+    [startPreview, compose],
   );
-  const move = useCallback(
-    (index: number) => movePreview(encodePosition(index, counts())),
-    [movePreview, counts],
-  );
+  const move = useCallback((index: number) => movePreview(compose(index)), [movePreview, compose]);
   const bring = useCallback(
     (isLeader: boolean): LeaderError | null => {
       // The core ends the preview before it sends: check what fails first.

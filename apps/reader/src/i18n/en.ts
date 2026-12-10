@@ -442,6 +442,22 @@ export const en = {
   repeatResetTitle: 'Reset the counter?',
   repeatResetBody: 'Everyone in the group will see it go back to 0.',
   repeatResetConfirm: 'Reset',
+  // #183 theme control (design 5.2)
+  themeSystem: 'system',
+  themeLight: 'light',
+  themeDark: 'dark',
+  themeToggleName: 'Theme: {current}. Switch to {next}',
+  themeAnnounce: 'Theme: {theme}',
+  // #184 page notes (design 6)
+  notesHeading: 'Notes',
+  notesLeaderCaption: 'Opening or closing a note here does it for everyone.',
+  notesLocalTag: 'Only on your screen',
+  notesBack: 'Back to the text',
+  notesMarkerName: 'Note {n}: {title}',
+  notesAnnounceOpen: 'The leader opened note {n}: {title}.',
+  notesAnnounceClose: 'The leader closed note {n}: {title}.',
+  notesBanner: 'The leader opened a note: {title}',
+  notesBannerShow: 'Show',
 };
 
 export type Messages = { readonly [K in keyof typeof en]: string };
