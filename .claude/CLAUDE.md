@@ -159,17 +159,27 @@ If the plan itself turns out wrong, `engineer` returns `BLOCKED`: go back to
 
 ### 5. Validation → `qa` + `security` (mode `code`), in parallel
 First make sure the working tree is on the PR branch (`gh pr checkout <M>`),
-then invoke both agents in the same turn. `security` is read-only in this
-mode; only `qa` commits.
-- **Both PASS with no findings or advisories at all:** skip triage, go to Gate 3.
+then request Copilot's review: `gh pr edit <M> --add-reviewer @copilot`
+(see `.claude/rules/github-cli.md`; if it fails because Copilot review isn't
+enabled, tell the user in one line and continue without it). Then invoke both
+agents in the same turn. `security` is read-only in this mode; only `qa` commits.
+Copilot's review is advisory input: before triage, collect its comments
+(`gh pr view <M> --json reviews,comments` and the PR review threads). Copilot
+is asynchronous: once `qa` and `security` finish, if no Copilot review exists
+yet, check again every ~2 minutes for up to 10 minutes. If it still hasn't
+posted, continue without it and note that in `STATE.md`; comments that arrive
+later are handled by Auto-fix (see after Gate 3). It never blocks by itself.
+- **Both PASS with no findings or advisories at all, and Copilot left no
+  comments:** skip triage, go to Gate 3.
 - **Otherwise:** go to 5b. A reviewer FAIL no longer sends `engineer` back by
   itself; triage decides.
 - If `security` reports a committed secret, stop and tell the user right away:
   the secret must be rotated, since it stays in git history.
 
 ### 5b. Triage → `triage` (always Opus)
-Run after both reviewers finish, passing both review comments, the round
-number, and issue/branch/PR. It verifies each finding against the code and
+Run after both reviewers finish, passing both review comments **and Copilot's
+comments (as a third source, flagged as such)**, the round number, and
+issue/branch/PR. It verifies each finding against the code and
 gives it a disposition (`FIX-NOW`, `FOLLOW-UP-NOW`, `FOLLOW-UP-LATER`,
 `ACCEPT`, `DISMISS`, `ASK-USER`) in `docs/issues/<N>/triage.md`.
 - **FAIL** (any `FIX-NOW`): send `engineer` (on Opus) in fix mode with **only
@@ -196,6 +206,16 @@ commit, then the parent PR. With **linked issues** in other repos, list them.
 The human merges. You and all agents never run `gh pr merge` and never
 approve PRs. `Closes #<N>` in the PR body closes the issue on merge; after the
 user confirms the merge, move the card to `Done`.
+
+**Auto-fix:** only after Gate 2 approval, once `engineer` has marked the PR
+ready, turn on the app's PR monitoring for it (`get_status`, `bind_pr` if
+needed, then offer Auto-fix). Never before: the architect's draft PR exists
+earlier, and no product code may be written before approval. It handles CI
+failures, merge conflicts and later human or Copilot review comments, and
+wakes you on them. Route any such fix through `engineer` in fix mode (Opus),
+and through `triage` first when the comments are review findings. Every
+auto-fix push re-enters step 5 (`qa` ∥ `security`, then `triage`) and counts
+toward the 2-round triage limit. Never poll CI yourself.
 
 ### Fast path
 `pm` (issue + short spec, Gate 1 only if something is unclear) →
