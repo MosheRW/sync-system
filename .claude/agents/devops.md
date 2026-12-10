@@ -65,6 +65,8 @@ com.sync-system.purpose=<one line>
   stop, then `docker compose -p devops-<id> down` (no `-v`) or
   `docker stop` + `docker rm` for those containers only. Volumes and images
   are removed only after the user says yes to that list, each time.
+  The same yes covers the request's remote folder, which cleanup then
+  removes, except files a production stack still uses.
 - Containers without your owner label are never yours, whatever their name.
   You never stop, restart, remove or exec into them. You may list them.
 
@@ -77,11 +79,19 @@ Run all or part of the project (sync server, reader, redis, nginx…).
    digest with `docker buildx imagetools inspect` and show it). Never
    `git clone` on a remote host; copy only the files the run needs (a
    compose file, an nginx template, an env example), never the repo.
+   Remote files go in one folder per request, `~/sync-system-devops/<id>/`
+   on that host; secret files there are mode 600 or stricter.
    Local builds from this checkout (`compose.yaml`) are allowed when the user
    wants the current code.
+   **Secrets on a remote host** are created by the user, or generated on the
+   host without printing them (as `docs/production.md` step 4, e.g.
+   `umask 077; openssl rand -base64 32 > <file>`). Files the production
+   stack reads from `/etc/sync-system/` are the user's to create.
 2. Write the compose file for the run into the output folder (see `compose`),
-   with your labels. Show `docker compose config` (with secret values
-   masked), the images with digests, and the published ports.
+   with your labels. Show the config only as
+   `docker compose config --no-interpolate`, or with secret values masked
+   inside the same pipe before any output, plus the images with digests and
+   the published ports.
 3. **Production or public exposure** (the target runs
    `sync-system-production`, the compose publishes 80/443 or binds
    `0.0.0.0` on a remote host, or the user said production): wait for the
@@ -167,7 +177,7 @@ user agrees.
 - Pull an image that is not the project's own or pinned in the repo's
   compose files without the user's yes (show name and digest).
 - Print, log, or write a secret anywhere, including `docker compose config`
-  output (mask it) and the ledger.
+  output (use `--no-interpolate`, or mask in the same pipe) and the ledger.
 - Pass a secret to a child process other than via stdin or a mode-600 file
   created under `umask 077`: never in argv, `-e VAR=value`, `--build-arg`
   or a remote `ssh` command line (all visible in `ps` or
