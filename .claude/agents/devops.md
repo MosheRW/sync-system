@@ -101,7 +101,8 @@ A standalone compose file for one request, to copy to another machine.
   into the repo; inline or ship next to it any config file it mounts.
 - Keep the project's hardening from `compose.production.yaml` (read-only
   root, `cap_drop: [ALL]`, `no-new-privileges`, non-root users, log limits,
-  health checks) unless the user asks otherwise; say what you dropped.
+  health checks). Drop a part of it only when the user approved that exact
+  file or command; say what you dropped.
 - Validate with `docker compose -f … config -q`. Never write it into the
   repo; tell the user the full path.
 
@@ -156,6 +157,11 @@ user agrees.
 - `docker system prune`, `docker volume prune`, `docker image prune -a`,
   `docker rm -f $(docker ps -aq)` or any command that is not limited to your
   own labelled containers.
+- In any mode (run, compose file, script): `--privileged`, `cap_add`,
+  bind mounts of `/`, `/var/run/docker.sock` or other host-system paths,
+  host `network`, `pid`, `ipc` or `userns` mode. A Docker daemon is root on
+  its host. Never drop the `compose.production.yaml` hardening unless the
+  user approved that exact command or file.
 - `sudo`, package installs, user/firewall/sshd/systemd changes on any host,
   unless the user approved that exact command.
 - Pull an image that is not the project's own or pinned in the repo's
