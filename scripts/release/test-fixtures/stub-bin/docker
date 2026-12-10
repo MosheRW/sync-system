@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Test stub for docker (scripts/release/release-sh.test.ts only, never on a
+# release PATH): logs its argv to STUB_LOG and answers with fixtures. It runs
+# nothing, so no container, login or push ever happens.
+set -u
+printf 'docker %s\n' "$*" >>"${STUB_LOG:?}"
+if [ -n "${STUB_ENV_DUMP:-}" ]; then env >>"$STUB_ENV_DUMP"; fi
+if [ -n "${STUB_FAIL:-}" ] && [[ "docker $*" =~ $STUB_FAIL ]]; then exit 1; fi
+stdin_to() {
+  cat >>"$1"
+  printf '\n' >>"$1"
+}
+args="$*"
+case "${1:-}" in
+  cp)
+    if [ "${2:-}" = sync-release-build:/out ]; then
+      mkdir -p "$3" && printf '%s\n' "${STUB_INTEGRITY:?}" >"$3/INTEGRITY.txt"
+    fi
+    ;;
+  exec)
+    case "$args" in
+      *' -i '*) stdin_to "${STUB_STDIN:?}" ;;
+      *'ls -A /release'*)
+        printf 'INTEGRITY.txt\nmosherw-sync-system-client-%s.tgz\nmosherw-sync-system-protocol-%s.tgz\nmosherw-sync-system-react-%s.tgz\n' \
+          "${STUB_V:?}" "$STUB_V" "$STUB_V"
+        ;;
+      *createHash*) printf '%s\n' "$STUB_INTEGRITY" ;;
+      *'npm whoami'*) echo moshe-winberg ;;
+      *'npm view'*) exit 1 ;;
+      *sync-reader-health*'/health'*) printf '{"status":"ok","version":"%s"}\n' "${STUB_RV:?}" ;;
+      *'/health'*) printf '{"status":"ok","version":"%s"}\n' "$STUB_V" ;;
+      *'id -u'*) echo 1000 ;;
+    esac
+    ;;
+  inspect)
+    case "$args" in
+      *org.opencontainers.image.revision*) echo "${STUB_REVISION:-}" ;;
+      *.Config.Image*) echo "${STUB_BUILDKIT:-}" ;;
+      *) echo '{}' ;;
+    esac
+    ;;
+  context) echo default ;;
+  buildx)
+    case "$args" in
+      *'imagetools inspect'*--format*) echo "\"${STUB_DIGEST:-}\"" ;;
+      *'imagetools inspect'*) printf 'Name: x\nMediaType: application/vnd.oci.image.index.v1+json\nDigest: %s\n' "${STUB_DIGEST:-}" ;;
+      'buildx inspect'*)
+        printf 'Name:          sync-release\nDriver:        docker-container\n\nNodes:\nName:      sync-release0\nEndpoint:  unix:///var/run/docker.sock\n'
+        ;;
+    esac
+    ;;
+  login) stdin_to "${STUB_STDIN:?}" ;;
+esac
+exit 0

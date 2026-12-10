@@ -162,7 +162,13 @@ function run(
  * terminal, live and type-ahead checks are overridden after sourcing
  * (test-only, never through the environment).
  */
-function harness(sources: string[], body: string, env: NodeJS.ProcessEnv, input = ''): Result {
+function harness(
+  sources: string[],
+  body: string,
+  env: NodeJS.ProcessEnv,
+  input = '',
+  cwd = repoRoot,
+): Result {
   const lines = [
     'set -euo pipefail',
     'shopt -s inherit_errexit',
@@ -177,7 +183,7 @@ function harness(sources: string[], body: string, env: NodeJS.ProcessEnv, input 
     body,
   ];
   const result = spawnSync('bash', ['-c', lines.join('\n')], {
-    cwd: repoRoot,
+    cwd,
     env,
     input,
     encoding: 'utf8',
@@ -211,7 +217,7 @@ const stubLog = (log: string): string => (existsSync(log) ? readFileSync(log, 'u
  * A clone of this repo's HEAD with the working copy's release scripts on top,
  * committed when `commit` (so the tests check the code under review, not HEAD).
  */
-function cloneWithScripts(dest: string, commit: boolean): void {
+function cloneWithScripts(dest: string, commit: boolean, extra: Record<string, string> = {}): void {
   execFileSync('git', ['clone', '--quiet', posix(repoRoot), posix(dest)]);
   const target = join(dest, 'scripts', 'release');
   mkdirSync(join(target, 'sh'), { recursive: true });
@@ -219,11 +225,14 @@ function cloneWithScripts(dest: string, commit: boolean): void {
   for (const name of readdirSync(SH_DIR)) {
     writeFileSync(join(target, 'sh', name), readFileSync(join(SH_DIR, name)));
   }
+  for (const [path, text] of Object.entries(extra)) writeFileSync(join(dest, path), text);
   if (!commit) return;
   const git = (...args: string[]): void => {
     execFileSync('git', ['-C', posix(dest), ...args], { stdio: 'ignore' });
   };
-  git('add', '--', 'scripts/release');
+  // a named branch, also when the source checkout is a detached tag (the build container)
+  git('switch', '--quiet', '-c', 'release-sh-test');
+  git('add', '--', 'scripts/release', ...Object.keys(extra));
   git(
     '-c',
     'user.name=release-sh test',
@@ -503,7 +512,7 @@ describe('errexit-safe calls and explicit guards (S7, C1, M4)', () => {
       seen += 1;
       assert.match(line, /\|\| (die\b|\{)/, line);
     }
-    assert.ok(seen >= 5, `${seen} guarded commands`);
+    assert.ok(seen >= 15, `${seen} guarded commands`);
     assert.match(fn('die', 'brace').text, /\n\s*exit 1\n\}$/);
   });
 });
@@ -1020,3 +1029,835 @@ echo GUARD-OK`,
     }
   });
 });
+
+// --- S2, S3, S6: credentials, forbidden commands, host code -----------------
+
+/** A line with the quoted message of say/skip/die/confirm/ask_info blanked. */
+const withoutMessages = (line: string): string =>
+  line.replace(
+    /\b(say|skip|die|confirm|ask_info|usage_error)\s+("(?:[^"\\]|\\.)*"|'[^']*')/g,
+    '$1 MSG',
+  );
+
+/** The functions written over several lines (fn() reads those; one-liners hold no command here). */
+const multiLineFunctions = (): string[] =>
+  [...script.matchAll(/^([a-z_][a-z0-9_]*)\(\) [({](\s*#.*)?$/gm)].map((m) => m[1] ?? '');
+
+const FORBIDDEN: [string, RegExp, string[]][] = [
+  ['git tag -a', /\bgit tag -a\b/, ['tag_and_push']],
+  ['git push', /\bgit push\b/, ['tag_and_push', 'phase_a_push']],
+  ['docker login', /\bdocker login\b/, ['push_image']],
+  ['--push', /\s--push\b/, ['push_image']],
+  ['npm publish', /\bnpm publish\b/, ['step_4_publish']],
+  ['gh release create', /\bgh release create\b/, ['step_7_release', 'r5_release']],
+  ['docker buildx create', /\bdocker buildx create\b/, ['ensure_release_builder']],
+  ['docker buildx rm', /\bdocker buildx rm\b/, ['ensure_release_builder']],
+];
+
+/** Code lines of a function with messages blanked, as [index in fn.lines, text]. */
+const fnCode = (f: Fn): [number, string][] =>
+  f.lines
+    .map((line, i): [number, string] => [i, withoutMessages(line)])
+    .filter(([, line]) => !/^\s*#/.test(line));
+
+describe('token handling (S2, C2, C4, C12)', () => {
+  const credential = ['step_4_publish', 'push_image'];
+  const tokenOf: Record<string, string> = { step_4_publish: 'NPM_TOKEN', push_image: 'T' };
+
+  it('reads a token with read -rs only in step_4_publish and push_image', () => {
+    const readers = multiLineFunctions().filter((name) =>
+      fn(name).lines.some((l) => /^\s*read -rs\b/.test(l)),
+    );
+    assert.deepEqual(readers.sort(), [...credential].sort());
+  });
+
+  for (const name of credential) {
+    it(`${name}: subshell, require_live first, unset + local, trap, flush_input and PROMPTED=1 before each prompt`, () => {
+      const f = fn(name, 'subshell');
+      const token = tokenOf[name] as string;
+      assert.equal(f.lines[1]?.trim(), 'require_live');
+      const unsetAt = f.lines.findIndex((l) => new RegExp(`^\\s*unset (.* )?${token}\\b`).test(l));
+      const localAt = f.lines.findIndex((l) => new RegExp(`^\\s*local (.* )?${token}=''`).test(l));
+      const trapAt = f.lines.findIndex((l) => /^\s*trap '/.test(l));
+      const reads = f.lines.flatMap((l, i) => (/^\s*read -rs\b/.test(l) ? [i] : []));
+      assert.ok(unsetAt > 0 && localAt > unsetAt, `${name}: unset then local ${token}`);
+      assert.ok(trapAt > localAt, `${name}: trap after the locals`);
+      assert.ok(
+        reads.length > 0 && trapAt < (reads[0] as number),
+        `${name}: trap before the prompt`,
+      );
+      const trap = f.lines[trapAt] ?? '';
+      assert.ok(trap.includes(`unset ${token}`) && trap.includes('token_reminder'), trap);
+      const promptedAt = f.lines.findIndex((l) => l.trim() === 'PROMPTED=1');
+      assert.ok(promptedAt > trapAt && promptedAt < (reads[0] as number), `${name}: PROMPTED=1`);
+      for (const at of reads) {
+        const before = f.lines.slice(at - 2, at).map((l) => l.trim());
+        assert.ok(before.includes('flush_input'), `${name}: flush_input right before line ${at}`);
+        assert.ok(new RegExp(`read -rs -p '[^']*' ${token}; echo$`).test(f.lines[at] ?? ''));
+      }
+      // the token key is written before the first prompt (C4)
+      const requestedAt = f.lines.findIndex((l) => /state_set \S+ requested/.test(l));
+      assert.ok(
+        requestedAt > trapAt && requestedAt < (reads[0] as number),
+        `${name}: requested first`,
+      );
+    });
+
+    it(`${name}: the token only in the allow-listed line shapes`, () => {
+      const f = fn(name);
+      const token = tokenOf[name] as string;
+      const use = new RegExp(`\\$\\{?${token}\\b`);
+      const shapes = [
+        new RegExp(`^\\s*read -rs -p '[^']*' ${token}; echo$`),
+        new RegExp(`^\\s*\\[ -n "\\$(\\{${token}:-\\}|${token})" \\] \\|\\| die '[^']*'$`),
+        new RegExp(`^\\s*case "\\$${token}" in [a-z]+_\\*\\) ;; \\*\\) die '[^']*' ;; esac$`),
+        new RegExp(
+          `^\\s*printf '[^']*' "\\$${token}" \\| docker (exec -i "\\$C" sh -c '[^']*'|login [a-z.]+ -u [a-z]+ --password-stdin) \\|\\| die '[^']*'$`,
+        ),
+        new RegExp(
+          `^\\s*S="\\$\\(printf '[^']*' "\\$${token}" \\| curl -q -fsS -D - -H @- https://api\\.github\\.com/user \\|`,
+        ),
+      ];
+      const uses = f.lines.filter((l) => !/^\s*#/.test(l) && use.test(l));
+      assert.ok(uses.length >= 3, `${name}: ${uses.length} uses`);
+      for (const line of uses) {
+        assert.ok(
+          shapes.some((shape) => shape.test(line)),
+          `${name}: the token in an unexpected line: ${line.trim()}`,
+        );
+      }
+    });
+  }
+
+  it('never exports the token names, passes them as a prefix, writes them to state or echoes them', () => {
+    for (const line of codeLines(script)) {
+      assert.ok(
+        !/\b(export|declare -x|declare -gx)\b[^#]*\b(NPM_TOKEN|T)\b(?!\w)/.test(line),
+        line,
+      );
+      assert.ok(!/(^|[;&|]\s*)(NPM_TOKEN|T)=\S*\s+[a-z]/.test(line.trim()), line);
+      assert.ok(!/\bstate_set\b.*\$\{?(NPM_TOKEN|T)\b/.test(line), line);
+      assert.ok(!/\becho\b.*\$\{?(NPM_TOKEN|T)\b/.test(line), line);
+    }
+    // only the two credential functions touch the values
+    for (const name of multiLineFunctions()) {
+      if (name === 'step_4_publish' || name === 'push_image') continue;
+      assert.ok(!/\$\{?(NPM_TOKEN|T)\b/.test(fn(name).text), name);
+    }
+  });
+
+  it('prints the revoke reminder from the trap, naming the token, never a value (C4)', () => {
+    const r = fn('token_reminder', 'brace');
+    assert.ok(r.text.includes('"${PROMPTED:-0}" = 1'), r.text);
+    assert.ok(!/\$\{?(NPM_TOKEN|T)\b/.test(r.text));
+    const revoke = fn('revoke_pending_tokens', 'brace');
+    assert.ok(
+      revoke.text.includes(
+        "confirm 'Revoked every token created for this release, and the token pages list none?' yes || die",
+      ),
+    );
+  });
+});
+
+describe('changes only after a y/N, never in a dry run (S3, C5, C8, C10)', () => {
+  it('runs each forbidden command only in its allow-listed function, after require_live and a confirm', () => {
+    for (const [label, pattern, allowed] of FORBIDDEN) {
+      const users = multiLineFunctions().filter((name) =>
+        fnCode(fn(name)).some(([, line]) => pattern.test(line)),
+      );
+      assert.deepEqual(users.sort(), [...allowed].sort(), label);
+      for (const name of allowed) {
+        const f = fn(name);
+        const code = fnCode(f);
+        assert.equal(f.lines[1]?.trim(), 'require_live', `${name} starts with require_live`);
+        const first = code.find(([, line]) => pattern.test(line))?.[0] ?? -1;
+        const confirmAt = code.find(([, line]) => /\bconfirm\b/.test(line))?.[0] ?? -1;
+        assert.ok(confirmAt > 0 && confirmAt < first, `${label} in ${name}: a confirm comes first`);
+      }
+    }
+    // release.sh itself runs none of them
+    for (const line of codeLines(fileText('release.sh')).map(withoutMessages)) {
+      for (const [label, pattern] of FORBIDDEN) assert.ok(!pattern.test(line), `${label}: ${line}`);
+    }
+  });
+
+  it('removes folders with rm -rf only behind a folder guard or on its own mktemp config', () => {
+    const users = multiLineFunctions().filter((name) =>
+      fnCode(fn(name)).some(([, line]) => /\brm -rf\b/.test(line)),
+    );
+    assert.deepEqual(users.sort(), [
+      'build_container',
+      'dry_cleanup',
+      'push_image',
+      'r3_check_image',
+      'r6_anonymous_pull',
+      'remove_release_dir',
+      'step_6_check_image',
+    ]);
+    for (const name of users) {
+      const f = fn(name);
+      for (const [, line] of fnCode(f).filter(([, l]) => /\brm -rf\b/.test(l))) {
+        const onConfig = /rm -rf "\$DOCKER_CONFIG"/.test(line);
+        assert.ok(
+          onConfig || /\b(release_dir_guard|dry_dir_guard)\b/.test(f.text),
+          `${name}: ${line}`,
+        );
+        assert.ok(!line.includes('*'), `${name}: no glob in ${line}`);
+      }
+    }
+    assert.ok(fn('remove_release_dir').text.includes('confirm'));
+  });
+
+  it('never merges, approves, reviews or closes on GitHub', () => {
+    assert.ok(!/\bgh (pr (merge|review|close)|issue close)\b/.test(script));
+  });
+
+  it('require_live checks the mode and the terminal; confirm dies in a dry run', () => {
+    const live = fn('require_live', 'brace').text;
+    assert.ok(live.includes('"${DRY_RUN:-1}" = 0') && live.includes('require_tty'), live);
+    assert.ok(fn('require_tty', 'brace').text.includes('[ -t 0 ]'));
+    const confirm = fn('confirm', 'brace');
+    const dies = lineOf(confirm.lines, "die 'confirm reached in a dry run'");
+    assert.ok(dies > 0 && dies < lineOf(confirm.lines, 'read -r'), confirm.text);
+  });
+
+  it('keeps image_bump_build free of any forbidden command and token prompt', () => {
+    const bump = fnCode(fn('image_bump_build'));
+    for (const [label, pattern] of FORBIDDEN) {
+      assert.ok(!bump.some(([, line]) => pattern.test(line)), label);
+    }
+    assert.ok(!bump.some(([, line]) => /\bread -rs\b|\bpush_image\b/.test(line)));
+  });
+
+  it('push_image: a fixed case on server|reader with *) die, and the check marker before the prompt (C8)', () => {
+    const push = fn('push_image', 'subshell');
+    const caseAt = lineOf(push.lines, 'case "${1:-}" in');
+    assert.ok(caseAt > 0);
+    assert.ok(push.lines.some((l) => l.trim() === 'server)'));
+    assert.ok(push.lines.some((l) => l.trim() === 'reader)'));
+    assert.ok(push.lines.some((l) => /^\s*\*\) die /.test(l)));
+    const checkedAt = lineOf(push.lines, '"$D/checked"');
+    assert.ok(checkedAt > caseAt && checkedAt < lineOf(push.lines, 'read -rs'));
+    assert.equal(push.lines.filter((l) => /\s--push\b/.test(l)).length, 1, 'one --push');
+  });
+
+  it('starts every curl with -q (no .curlrc, C10)', () => {
+    const curls = codeLines(script)
+      .map(withoutMessages)
+      .filter((l) => /(^|[|;(&]\s*)curl\b/.test(l.trim()));
+    assert.ok(curls.length > 0);
+    for (const line of curls) assert.ok(/\bcurl -q\b/.test(line), line);
+  });
+});
+
+describe('the host runs no project code (S6, C11)', () => {
+  /** The lines that run on the host: not part of a docker run|exec|create. */
+  function hostLines(text: string): string[] {
+    const out: string[] = [];
+    let docker = false;
+    let quoteOpen = false;
+    let continued = false;
+    for (const raw of codeLines(text)) {
+      const line = withoutMessages(raw);
+      const inCommand = docker && (continued || quoteOpen);
+      if (!inCommand) docker = /\bdocker (run|exec|create)\b/.test(line);
+      if (!docker) out.push(line);
+      const quotes = (line.replace(/"[^"']*"/g, '').match(/'/g) ?? []).length;
+      if (docker && quotes % 2 === 1) quoteOpen = !quoteOpen;
+      continued = /\\$/.test(line);
+    }
+    return out;
+  }
+  const projectCode =
+    /(^|[\s;|&(])(node|pnpm|npx|corepack|yarn|bun|tsx)(\s|$)|node_modules\/\.bin|\S+\.ts(\s|$)/;
+
+  for (const file of ['sh/common.sh', 'sh/phase-b.sh', 'sh/reader.sh', 'release.sh']) {
+    it(`${file}: no node, pnpm, npx, corepack, yarn, bun, tsx or *.ts outside docker`, () => {
+      for (const line of hostLines(fileText(file))) {
+        assert.ok(!projectCode.test(line), `${file}: ${line.trim()}`);
+      }
+    });
+  }
+
+  it('sh/phase-a.sh: only pnpm changeset on the host', () => {
+    for (const line of hostLines(fileText('sh/phase-a.sh'))) {
+      const stripped = line.replace(/\bpnpm changeset\b|node_modules\/\.bin\/changeset\b/g, '');
+      assert.ok(!projectCode.test(stripped), line.trim());
+    }
+  });
+});
+
+// --- behavioural: credentials, failures, dry runs ----------------------------
+
+const STUB_BIN = join(RELEASE_DIR, 'test-fixtures', 'stub-bin');
+/** Bash lines that put the fixture stubs first on PATH (the real git behind them). */
+const STUBS_ON_PATH = [
+  'export STUB_REAL_GIT="$(command -v git)"',
+  `PATH="$(cd ${q(posix(STUB_BIN))} && pwd):$PATH"`,
+  'export PATH',
+].join('\n');
+const HEX = (c: string): string => c.repeat(40);
+const DIGEST = `sha256:${'d'.repeat(64)}`;
+const pkgVersion = (path: string): string =>
+  (JSON.parse(readFileSync(join(repoRoot, path, 'package.json'), 'utf8')) as { version: string })
+    .version;
+const BUILDKIT = /^BUILDKIT_IMAGE='([^']+)'$/m.exec(fileText('sh/pins.sh'))?.[1] ?? '';
+const integrity = (v: string): string =>
+  ['protocol', 'client', 'react']
+    .map((p) => `mosherw-sync-system-${p}-${v}.tgz sha512-${p}${'x'.repeat(20)}`)
+    .join('\n');
+const readIf = (path: string): string => (existsSync(path) ? readFileSync(path, 'utf8') : '');
+
+interface StubRun {
+  root: string;
+  home: string;
+  tmp: string;
+  log: string;
+  stdin: string;
+  envDump: string;
+  env: (extra?: Record<string, string>) => NodeJS.ProcessEnv;
+}
+
+/** A temp root whose stubs log argv, stdin and their environment to files there. */
+function stubRun(prefix: string): StubRun {
+  const t = tempRoot(prefix);
+  const log = join(t.root, 'argv.log');
+  const stdin = join(t.root, 'stdin.log');
+  const envDump = join(t.root, 'env.log');
+  return {
+    ...t,
+    log,
+    stdin,
+    envDump,
+    env: (extra = {}) =>
+      cleanEnv(t.home, t.tmp, {
+        STUB_LOG: posix(log),
+        STUB_STDIN: posix(stdin),
+        STUB_ENV_DUMP: posix(envDump),
+        ...extra,
+      }),
+  };
+}
+
+/** A throwaway repo with one commit (and the tag `tag`); returns its HEAD. */
+function throwawayRepo(dir: string, tag?: string): string {
+  mkdirSync(dir, { recursive: true });
+  const git = (...args: string[]): string =>
+    execFileSync('git', ['-C', posix(dir), ...args], { encoding: 'utf8' }).trim();
+  git('init', '--quiet');
+  writeFileSync(join(dir, 'README.md'), 'throwaway\n');
+  git('add', 'README.md');
+  git(
+    '-c',
+    'user.name=release-sh test',
+    '-c',
+    'user.email=test@example.invalid',
+    '-c',
+    'commit.gpgsign=false',
+    'commit',
+    '--quiet',
+    '-m',
+    'throwaway',
+  );
+  if (tag !== undefined) git('tag', tag);
+  return git('rev-parse', 'HEAD');
+}
+
+const envNames = (dump: string): string[] =>
+  dump.split(/\r?\n/).map((line) => line.split('=')[0] ?? '');
+
+describe('credential functions with stubs (B8, B10, C2, C4, L7)', { skip: !runBash }, () => {
+  const V = pkgVersion('packages/protocol');
+
+  /** step_4_publish in the harness, after the release folder and tarballs exist. */
+  function publish(s: StubRun, input: string, extra: Record<string, string> = {}): Result {
+    const rel = join(s.home, `sync-release-${V}`);
+    mkdirSync(join(rel, 'out'), { recursive: true });
+    writeFileSync(join(rel, 'out', 'INTEGRITY.txt'), `${integrity(V)}\n`);
+    return harness(
+      ['pins', 'common', 'phase-b'],
+      `${STUBS_ON_PATH}
+V=${V}; REL="$HOME/sync-release-$V"; IMG="$REL/image"; STATE_KIND=server
+step_4_publish
+echo STEP-DONE`,
+      s.env({
+        NPM_TOKEN: 'inherited-npm',
+        T: 'inherited-t',
+        STUB_INTEGRITY: integrity(V),
+        STUB_V: V,
+        ...extra,
+      }),
+      input,
+    );
+  }
+
+  /** push_image reader in the harness, after R3's marker and clone exist. */
+  function pushReader(s: StubRun, input: string, extra: Record<string, string> = {}): Result {
+    const rel = join(s.home, 'sync-release-reader-1.0.0');
+    const src = join(rel, 'image', 'src');
+    const rm = existsSync(src)
+      ? execFileSync('git', ['-C', posix(src), 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+      : throwawayRepo(src);
+    writeFileSync(join(rel, 'image', 'checked'), `${rm}\n`);
+    return harness(
+      ['pins', 'common', 'reader'],
+      `${STUBS_ON_PATH}
+RV=1.0.0; RM=${rm}; REL="$HOME/sync-release-reader-$RV"; IMG="$REL/image"; STATE_KIND=reader
+push_image reader
+echo STEP-DONE`,
+      s.env({
+        NPM_TOKEN: 'inherited-npm',
+        T: 'inherited-t',
+        STUB_BUILDKIT: BUILDKIT,
+        STUB_DIGEST: DIGEST,
+        ...extra,
+      }),
+      input,
+    );
+  }
+
+  it('B8: step_4_publish hands the npm token to docker exec -i on stdin only, never in argv or env', () => {
+    const s = stubRun('release-sh-b8a-');
+    try {
+      const r = publish(s, 'yes\ny\nnpm_faketoken123\n');
+      assert.equal(r.status, 0, r.out);
+      assert.ok(r.stdout.includes('STEP-DONE'), r.out);
+      const argv = readIf(s.log);
+      assert.ok(/docker exec -i sync-release-publish sh -c/.test(argv), argv);
+      assert.ok(argv.includes('npm publish /release/mosherw-sync-system-protocol-'), argv);
+      // L7: the stub got the token, on its stdin
+      assert.ok(
+        readIf(s.stdin).includes('//registry.npmjs.org/:_authToken=npm_faketoken123'),
+        readIf(s.stdin),
+      );
+      const dump = readIf(s.envDump);
+      assert.ok(dump.length > 0, 'the docker stub dumped its environment');
+      // the function's own token name never reaches a child (release.sh unsets the other, L9)
+      assert.ok(!envNames(dump).includes('NPM_TOKEN'), 'NPM_TOKEN in a child environment');
+      for (const text of [argv, dump, r.out]) assert.ok(!text.includes('npm_faketoken123'));
+      const state = readFileSync(join(s.home, `sync-release-${V}`, 'state'), 'utf8');
+      assert.ok(state.includes('step4_token=requested'), state);
+    } finally {
+      rmSync(s.root, { recursive: true, force: true });
+    }
+  });
+
+  it('B8: push_image reader gives both registry tokens to curl and docker login on stdin only', () => {
+    const s = stubRun('release-sh-b8b-');
+    try {
+      const r = pushReader(s, 'y\nghp_fakeghcr123\ndckr_fakehub456\n');
+      assert.equal(r.status, 0, r.out);
+      assert.ok(r.stdout.includes('STEP-DONE'), r.out);
+      const argv = readIf(s.log);
+      assert.ok(argv.includes('curl -q -fsS -D - -H @- https://api.github.com/user'), argv);
+      assert.ok(argv.includes('docker login ghcr.io -u mosherw --password-stdin'), argv);
+      assert.ok(argv.includes('docker login docker.io -u moshewin --password-stdin'), argv);
+      assert.equal(argv.split('\n').filter((l) => / --push( |$)/.test(l)).length, 1, argv);
+      // L7: the stubs got the tokens, on their stdin
+      const stdin = readIf(s.stdin);
+      assert.ok(stdin.includes('Authorization: token ghp_fakeghcr123'), stdin);
+      assert.ok(stdin.includes('dckr_fakehub456'), stdin);
+      const dump = readIf(s.envDump);
+      assert.ok(dump.length > 0);
+      assert.ok(!envNames(dump).includes('T'), 'T in a child environment');
+      for (const text of [argv, dump, r.out]) {
+        assert.ok(!text.includes('ghp_fakeghcr123') && !text.includes('dckr_fakehub456'));
+      }
+      const state = readFileSync(join(s.home, 'sync-release-reader-1.0.0', 'state'), 'utf8');
+      assert.ok(state.includes('r4_token=requested'), state);
+      assert.ok(state.includes(`image_digest=${DIGEST}`), state);
+    } finally {
+      rmSync(s.root, { recursive: true, force: true });
+    }
+  });
+
+  it('B8: push_image refuses without the check marker or with another name, before any prompt (C8)', () => {
+    const s = stubRun('release-sh-b8c-');
+    try {
+      const rel = join(s.home, 'sync-release-reader-1.0.0');
+      throwawayRepo(join(rel, 'image', 'src'));
+      const r = harness(
+        ['pins', 'common', 'reader'],
+        `${STUBS_ON_PATH}
+RV=1.0.0; RM=${HEX('a')}; REL="$HOME/sync-release-reader-$RV"; IMG="$REL/image"; STATE_KIND=reader
+push_image reader`,
+        s.env(),
+        'y\nghp_x\n',
+      );
+      assert.equal(r.status, 1, r.out);
+      assert.ok(r.stderr.includes('the image check has not passed'), r.out);
+      assert.ok(!readIf(s.log).includes('login'), readIf(s.log));
+      const other = harness(['pins', 'common'], `${STUBS_ON_PATH}\npush_image other`, s.env());
+      assert.equal(other.status, 1, other.out);
+      assert.ok(other.stderr.includes('push_image needs server or reader'), other.out);
+    } finally {
+      rmSync(s.root, { recursive: true, force: true });
+    }
+  });
+
+  it('B10: a token left at requested is revoked first; anything but yes keeps it requested (C4)', () => {
+    const s = stubRun('release-sh-b10a-');
+    try {
+      const rel = join(s.home, `sync-release-${V}`);
+      mkdirSync(rel);
+      const state = `commit=${HEX('b')}\nkind=server\npr=7\nstep0=done\nstep4_token=requested\nversion=${V}\n`;
+      const open = (input: string): Result => {
+        writeFileSync(join(rel, 'state'), state);
+        return harness(
+          ['pins', 'common'],
+          `V=${V}; REL="$HOME/sync-release-$V"; IMG="$REL/image"
+state_open server "$V" ${HEX('b')} 7
+echo OPENED`,
+          s.env(),
+          input,
+        );
+      };
+      for (const answer of ['no\n', 'y\n', 'YES\n', '']) {
+        const r = open(answer);
+        assert.equal(r.status, 1, `${JSON.stringify(answer)}: ${r.out}`);
+        assert.ok(r.stderr.includes('step4_token stays requested'), r.out);
+        assert.ok(!r.stdout.includes('Found'), r.out);
+        assert.ok(readFileSync(join(rel, 'state'), 'utf8').includes('step4_token=requested'));
+      }
+      const ok = open('yes\ny\n');
+      assert.equal(ok.status, 0, ok.out);
+      assert.ok(ok.stdout.indexOf('(step4_token)') < ok.stdout.indexOf('Found'), ok.out);
+      assert.ok(ok.stdout.includes('OPENED'));
+      assert.ok(readFileSync(join(rel, 'state'), 'utf8').includes('step4_token=revoked'));
+    } finally {
+      rmSync(s.root, { recursive: true, force: true });
+    }
+  });
+
+  it('B10: a credential step that fails after the prompt prints the revoke reminder, never the value', () => {
+    const s = stubRun('release-sh-b10b-');
+    try {
+      const npm = publish(s, 'yes\ny\nnpm_faketoken789\n', { STUB_FAIL: '^docker exec -i' });
+      assert.equal(npm.status, 1, npm.out);
+      assert.ok(npm.stderr.includes(`revoke sync-system-release-v${V} on npmjs.com now`), npm.out);
+      assert.ok(!npm.out.includes('npm_faketoken789'));
+      assert.ok(readIf(s.log).includes('docker rm -f sync-release-publish'), 'the trap cleaned up');
+      // stopped before the prompt: no reminder
+      const before = publish(s, 'yes\nn\n');
+      assert.equal(before.status, 1, before.out);
+      assert.ok(!before.stderr.includes('a token was entered'), before.out);
+      rmSync(s.log, { force: true });
+      const registry = pushReader(s, 'y\nghp_fakeghcr999\n', { STUB_FAIL: '^curl' });
+      assert.equal(registry.status, 1, registry.out);
+      assert.ok(registry.stderr.includes('revoke both registry tokens now'), registry.out);
+      assert.ok(!registry.out.includes('ghp_fakeghcr999'));
+      assert.ok(!readIf(s.log).includes('docker login'), readIf(s.log));
+    } finally {
+      rmSync(s.root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe(
+  'failing commands stop the step through the dispatcher (B7, C1, M4)',
+  { skip: !runBash },
+  () => {
+    it('B7a: docker start failing in R2 stops the reader run before R3; also when wrapped in if', () => {
+      const s = stubRun('release-sh-b7a-');
+      try {
+        const repo = join(s.root, 'repo');
+        const rm = throwawayRepo(repo, 'reader-v1.0.0');
+        const rel = join(s.home, 'sync-release-reader-1.0.0');
+        mkdirSync(rel);
+        writeFileSync(
+          join(rel, 'state'),
+          `commit=${rm}\nkind=reader\nr0=done\nr1=done\nversion=1.0.0\n`,
+        );
+        const env = s.env({ STUB_FAIL: '^docker start' });
+        const setup = `${STUBS_ON_PATH}
+RV=1.0.0; RM=${rm}; REL="$HOME/sync-release-reader-$RV"; IMG="$REL/image"; STATE_KIND=reader
+state_load`;
+        const r = harness(['pins', 'common', 'reader'], `${setup}\nreader_steps`, env, '', repo);
+        assert.equal(r.status, 1, r.out);
+        assert.ok(r.stderr.includes('the build container failed (MODE=check)'), r.out);
+        assert.ok(!readFileSync(join(rel, 'state'), 'utf8').includes('r2=done'));
+        const argv = readIf(s.log);
+        assert.ok(argv.includes('docker start -a sync-release-build'), argv);
+        assert.ok(!argv.includes('buildx') && !argv.includes('--push'), argv);
+        // the explicit guard, not errexit, stops build_container (M4)
+        rmSync(s.log, { force: true });
+        const wrapped = harness(
+          ['pins', 'common', 'reader'],
+          `${setup}\nMODE=check; REF=reader-v1.0.0; M="$RM"\nif build_container; then echo RETURNED-0; fi\necho AFTER-WRAPPER`,
+          env,
+          '',
+          repo,
+        );
+        assert.ok(wrapped.stdout.includes('AFTER-WRAPPER'), wrapped.out);
+        assert.ok(!wrapped.stdout.includes('RETURNED-0'), wrapped.out);
+        assert.ok(!wrapped.stdout.includes('nothing to keep'), wrapped.out);
+        assert.ok(readIf(s.log).includes('docker start -a sync-release-build'), readIf(s.log));
+      } finally {
+        rmSync(s.root, { recursive: true, force: true });
+      }
+    });
+
+    it('B7b: git merge-base failing in step 1 records nothing and never tags or pushes', () => {
+      const s = stubRun('release-sh-b7b-');
+      try {
+        const repo = join(s.root, 'repo');
+        const m = throwawayRepo(repo);
+        const V = pkgVersion('packages/protocol');
+        const rel = join(s.home, `sync-release-${V}`);
+        mkdirSync(rel);
+        writeFileSync(
+          join(rel, 'state'),
+          `commit=${m}\nkind=server\npr=7\nstep0=done\nversion=${V}\n`,
+        );
+        const env = s.env({ STUB_FAIL: '^git merge-base', STUB_M: m });
+        const setup = `${STUBS_ON_PATH}
+V=${V}; PR=7; M=${m}; REL="$HOME/sync-release-$V"; IMG="$REL/image"; STATE_KIND=server
+state_load`;
+        const r = harness(
+          ['pins', 'common', 'phase-b'],
+          `${setup}\nphase_b_steps`,
+          env,
+          'y\n',
+          repo,
+        );
+        assert.equal(r.status, 1, r.out);
+        assert.ok(r.stderr.includes('M is not on origin/main'), r.out);
+        assert.ok(!readFileSync(join(rel, 'state'), 'utf8').includes('step1=done'));
+        const argv = readIf(s.log);
+        assert.ok(argv.includes('git merge-base --is-ancestor'), argv);
+        assert.ok(!/git (tag|push|show)\b/.test(argv), argv);
+        rmSync(s.log, { force: true });
+        const wrapped = harness(
+          ['pins', 'common', 'phase-b'],
+          `${setup}\nif step_1_tag; then echo RETURNED-0; fi\necho AFTER-WRAPPER`,
+          env,
+          'y\n',
+          repo,
+        );
+        assert.ok(wrapped.stdout.includes('AFTER-WRAPPER'), wrapped.out);
+        assert.ok(!wrapped.stdout.includes('RETURNED-0'), wrapped.out);
+        assert.ok(readIf(s.log).includes('git merge-base --is-ancestor'), readIf(s.log));
+        assert.ok(!/git (tag|push|show)\b/.test(readIf(s.log)), readIf(s.log));
+      } finally {
+        rmSync(s.root, { recursive: true, force: true });
+      }
+    });
+
+    it('B7c: git bundle create and docker cp failures stop build_container, also when wrapped in if', () => {
+      const s = stubRun('release-sh-b7c-');
+      try {
+        const repo = join(s.root, 'repo');
+        const rm = throwawayRepo(repo, 'reader-v1.0.0');
+        mkdirSync(join(s.home, 'sync-release-reader-1.0.0'));
+        const setup = `${STUBS_ON_PATH}
+RV=1.0.0; RM=${rm}; M=${rm}; MODE=check; REF=reader-v1.0.0
+REL="$HOME/sync-release-reader-$RV"; IMG="$REL/image"`;
+        const cases: [string, string, string][] = [
+          ['^git bundle create', 'git bundle create failed', 'docker network create'],
+          ['^docker cp .*release\\.bundle', 'docker cp of the bundle failed', 'docker start'],
+        ];
+        for (const [fail, message, never] of cases) {
+          for (const call of [
+            'build_container\necho NOT-REACHED',
+            'if build_container; then echo RETURNED-0; fi',
+          ]) {
+            rmSync(s.log, { force: true });
+            const r = harness(
+              ['pins', 'common'],
+              `${setup}\n${call}`,
+              s.env({ STUB_FAIL: fail }),
+              '',
+              repo,
+            );
+            assert.ok(r.stderr.includes(message), `${fail}: ${r.out}`);
+            assert.ok(!r.stdout.includes('NOT-REACHED') && !r.stdout.includes('RETURNED-0'), r.out);
+            assert.ok(!readIf(s.log).includes(never), `${fail}: ${readIf(s.log)}`);
+          }
+        }
+      } finally {
+        rmSync(s.root, { recursive: true, force: true });
+      }
+    });
+  },
+);
+
+describe('the dry runs with stubs (B6, C5, ADR 0036)', { skip: !runBash }, () => {
+  const V = pkgVersion('packages/protocol');
+  const RV = pkgVersion('apps/reader');
+
+  /** release.sh in a throwaway clone with the stubs first on PATH; stdin is not a terminal. */
+  function dryRun(
+    s: StubRun,
+    clone: string,
+    args: string[],
+    extra: Record<string, string>,
+  ): Result {
+    const result = spawnSync(
+      'bash',
+      ['-c', `${STUBS_ON_PATH}\nexec bash scripts/release/release.sh "$@"`, 'release-sh', ...args],
+      { cwd: clone, env: s.env(extra), input: '', encoding: 'utf8' },
+    );
+    return {
+      status: result.status,
+      stdout: result.stdout,
+      stderr: result.stderr,
+      out: `${result.stdout}${result.stderr}`,
+    };
+  }
+
+  it('B6: phase-b, reader and phase-a dry runs pass, skip every change and leave live folders alone', () => {
+    const s = stubRun('release-sh-b6-');
+    try {
+      const clone = join(s.root, 'clone');
+      cloneWithScripts(clone, true, {
+        'apps/reader/tools/smoke/mounted-resources.sh':
+          '#!/usr/bin/env bash\necho SMOKE-STUB-PASS\n',
+      });
+      const head = execFileSync('git', ['-C', posix(clone), 'rev-parse', 'HEAD'], {
+        encoding: 'utf8',
+      }).trim();
+      // live folders with a state file: never touched, never offered for resume (C5)
+      const liveState = `commit=${HEX('c')}\nkind=server\npr=7\nstep0=done\nversion=${V}\n`;
+      const readerState = `commit=${HEX('c')}\nkind=reader\nr0=done\nversion=${RV}\n`;
+      mkdirSync(join(s.home, `sync-release-${V}`));
+      mkdirSync(join(s.home, `sync-release-reader-${RV}`));
+      writeFileSync(join(s.home, `sync-release-${V}`, 'state'), liveState);
+      writeFileSync(join(s.home, `sync-release-reader-${RV}`, 'state'), readerState);
+      const stubs = {
+        STUB_INTEGRITY: integrity(V),
+        STUB_V: V,
+        STUB_RV: RV,
+        STUB_REVISION: head,
+        STUB_DIGEST: DIGEST,
+        STUB_BUILDKIT: BUILDKIT,
+      };
+
+      const b = dryRun(s, clone, ['phase-b', '--dry-run'], stubs);
+      assert.equal(b.status, 0, b.out);
+      for (const step of [
+        'step 0',
+        'step 1',
+        'step 3',
+        'step 4',
+        'step 5',
+        'step 6',
+        'step 7',
+        'step 8',
+      ]) {
+        assert.ok(b.stdout.includes(`[dry run] skipped: ${step}`), `${step}: ${b.out}`);
+      }
+      assert.ok(
+        b.stdout.includes(
+          '[dry run] auto-answered: Are these the three lines you kept from step 2? -> yes',
+        ),
+        b.out,
+      );
+      assert.ok(b.stdout.includes('Phase B dry run passed.'), b.out);
+
+      const r = dryRun(s, clone, ['reader', '--dry-run'], stubs);
+      assert.equal(r.status, 0, r.out);
+      for (const step of ['R0', 'R1', 'R4', 'R5', 'R6']) {
+        assert.ok(r.stdout.includes(`[dry run] skipped: ${step}`), `${step}: ${r.out}`);
+      }
+      assert.ok(r.stdout.includes('SMOKE-STUB-PASS'), r.out);
+      assert.ok(r.stdout.includes('Reader dry run passed.'), r.out);
+
+      const a = dryRun(s, clone, ['phase-a', '--dry-run'], { ...stubs, STUB_GH_AUTH: '0' });
+      assert.equal(a.status, 0, a.out);
+      assert.ok(a.stdout.includes('[dry run] skipped: pnpm changeset version'), a.out);
+      assert.ok(a.stdout.includes('Phase A dry run done.'), a.out);
+
+      for (const result of [b, r, a]) {
+        assert.ok(!result.out.includes('paste the token now'), result.out);
+        assert.ok(!/Found .*state|Resume at the next step/.test(result.out), result.out);
+      }
+      const argv = readIf(s.log);
+      for (const bad of [/\bpush\b/, /\blogin\b/, /\btag -a\b/, /npm publish/, /release create/]) {
+        assert.ok(!bad.test(argv), `${bad.source} in the argv log:\n${argv}`);
+      }
+      assert.equal(readIf(s.stdin), '', 'no token hand-off ran');
+      // every mktemp folder is gone; the live state files are byte-for-byte the same
+      assert.deepEqual(readdirSync(s.tmp), []);
+      assert.equal(readFileSync(join(s.home, `sync-release-${V}`, 'state'), 'utf8'), liveState);
+      assert.equal(
+        readFileSync(join(s.home, `sync-release-reader-${RV}`, 'state'), 'utf8'),
+        readerState,
+      );
+      assert.deepEqual(readdirSync(join(s.home, `sync-release-${V}`)), ['state']);
+      assert.deepEqual(readdirSync(join(s.home, `sync-release-reader-${RV}`)), ['state']);
+    } finally {
+      rmSync(s.root, { recursive: true, force: true });
+    }
+  });
+
+  it('B6: confirm reached in a dry run stops the run (C5)', () => {
+    const s = stubRun('release-sh-b6c-');
+    try {
+      const r = harness(
+        ['pins', 'common'],
+        "confirm 'Change something?'\necho NOT-REACHED",
+        s.env({ HARNESS_DRY_RUN: '1' }),
+        'y\n',
+      );
+      assert.equal(r.status, 1, r.out);
+      assert.ok(r.stderr.includes('confirm reached in a dry run'), r.out);
+      assert.ok(!r.stdout.includes('NOT-REACHED'));
+    } finally {
+      rmSync(s.root, { recursive: true, force: true });
+    }
+  });
+
+  it('B3: --accept-unfixed must name a blocker in READER_BLOCKERS (exit 2, C6)', () => {
+    const s = stubRun('release-sh-b3m-');
+    try {
+      const r = run(['reader', '--version', RV, '--accept-unfixed', '99', '--dry-run'], s.env());
+      assert.equal(r.status, 2, r.out);
+      assert.deepEqual(readdirSync(s.home), []);
+      assert.deepEqual(readdirSync(s.tmp), []);
+    } finally {
+      rmSync(s.root, { recursive: true, force: true });
+    }
+  });
+});
+
+// --- D1: the real dry runs on Docker (opt-in, Gate 2 Q1) ----------------------
+
+const dockerDryRun = process.env.RELEASE_DRY_RUN_DOCKER === '1';
+
+describe(
+  'the dry runs on Docker (D1, opt-in: RELEASE_DRY_RUN_DOCKER=1)',
+  {
+    skip: !dockerDryRun || !runBash,
+  },
+  () => {
+    it('D1: reader --dry-run and phase-b --dry-run pass on a throwaway clone of HEAD', (t) => {
+      const info = spawnSync('docker', ['info'], { encoding: 'utf8' });
+      if (info.status !== 0) {
+        t.skip('docker info failed: no Docker here');
+        return;
+      }
+      const s = stubRun('release-sh-d1-');
+      try {
+        const clone = join(s.root, 'clone');
+        cloneWithScripts(clone, true);
+        const env = cleanEnv(s.home, s.tmp);
+        if (process.env.DOCKER_CONFIG !== undefined) env.DOCKER_CONFIG = process.env.DOCKER_CONFIG;
+        for (const args of [
+          ['reader', '--dry-run'],
+          ['phase-b', '--dry-run'],
+        ]) {
+          const result = spawnSync('bash', ['scripts/release/release.sh', ...args], {
+            cwd: clone,
+            env,
+            input: '',
+            encoding: 'utf8',
+          });
+          assert.equal(result.status, 0, `${args.join(' ')}:\n${result.stdout}${result.stderr}`);
+        }
+        assert.deepEqual(readdirSync(s.tmp), []);
+      } finally {
+        rmSync(s.root, { recursive: true, force: true });
+      }
+    });
+  },
+);
