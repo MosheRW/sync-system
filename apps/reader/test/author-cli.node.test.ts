@@ -485,3 +485,45 @@ describe('page notes (#194, AC10, AC11)', () => {
     });
   });
 });
+
+describe('counted sections (#195, AC14)', () => {
+  it('exits 1 for a section mistake and writes nothing', async () => {
+    write('in.txt', 'contentId: a/b\nschema: 3\n\nA\n::: x2\nB\n');
+    const { code, stderr } = await run(['in.txt']);
+    expect(code).toBe(EXIT_INVALID);
+    expect(stderr).toBe('in.txt:5: error: section is never closed with ":::"\n');
+    expect(existsSync(file('in.json'))).toBe(false);
+  });
+
+  it('exits 1 for a reader refusal on the opening line and writes nothing', async () => {
+    write('in.txt', 'contentId: a/b\nschema: 3\n\n::: x2 @nope\nB\n:::\n');
+    const { code, stderr } = await run(['in.txt']);
+    expect(code).toBe(EXIT_INVALID);
+    expect(stderr).toBe('in.txt:4: error: unknown flag "nope"\n');
+    expect(existsSync(file('in.json'))).toBe(false);
+  });
+
+  it('exits 0 for a label warning only, with the warning on stderr', async () => {
+    write('in.txt', 'contentId: a/b\nschema: 3\n\n::: x2 | *Round*\nB\n:::\n');
+    const { code, stderr } = await run(['in.txt']);
+    expect(code).toBe(EXIT_OK);
+    expect(stderr.split('\n')[0]).toBe(
+      'in.txt:4: warning: section label is plain text: "*" is shown as written, not as emphasis.',
+    );
+    expect(JSON.parse(read('in.json'))).toMatchObject({
+      schemaVersion: 3,
+      pages: [{ blocks: [{ type: 'section', repeat: 2, label: '*Round*' }] }],
+    });
+  });
+
+  it('lists 100 section errors, then "and N more errors"', async () => {
+    write('in.txt', `contentId: a/b\nschema: 3\n\nA\n${':::\n'.repeat(120)}`);
+    const { code, stderr } = await run(['in.txt']);
+    expect(code).toBe(EXIT_INVALID);
+    const lines = stderr.trimEnd().split('\n');
+    expect(lines).toHaveLength(101);
+    expect(lines[0]).toBe('in.txt:5: error: ":::" closes no section');
+    expect(lines[100]).toContain('and 20 more errors');
+    expect(existsSync(file('in.json'))).toBe(false);
+  });
+});
