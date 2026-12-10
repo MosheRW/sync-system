@@ -6,7 +6,7 @@
 - Plan approved by user: yes (Gate 2, 2026-12-09)
 - Security-sensitive: yes (parses and renders untrusted content strings; Trusted Types CSP must hold)
 - Review rounds: 1
-- Last updated by: qa
+- Last updated by: engineer
 - QA verdict (round 1): PASS (13/13 AC met; lint, typecheck, build, audit, unit, e2e green locally)
 - Stack: #183 (bottom) → #186 → #184; merge bottom-up. Stacked on #183
   (origin/feat/183-reader-hanukca-display merged in twice, merge commits, no rebase).
@@ -17,6 +17,7 @@
 - engineer implement: opus (Implementer model) → stopped after chunk 3 on the usage limit (no partial work lost)
 - engineer continue: opus (rule) → DONE (chunks 4-7, checks green)
 - qa validation round 1: Claude Opus 5.5 → PASS
+- engineer fix round 1: opus (rule) → DONE (S1, Q1 from triage.md)
 ## Gate 1 decisions (user, 2026-12-08)
 - All acceptance criteria approved; spec recommendations accepted.
 - Syntax applies in verse text, prose, `parts` halves and note text (not
@@ -38,6 +39,16 @@
 - ADR 0036 D1 holds: v3 stays open, no reader release until #190 merges.
 - Security controls E1-E10 required; L1-L3 addressed (scaling-ratio timing
   test, slice-based text leaves, no echo of the `schema` value).
+## Fix round 1 (engineer, 2026-12-10)
+- Merged origin/feat/183-reader-hanukca-display (its round 1 fixes S1, S2).
+- S1: `checkRichText` counts an inline issue as dropped once the error
+  list holds `MAX_DIAGNOSTICS`, without computing its code-point column.
+  Test `author-syntax-cap.node.test.ts`: 150 issues on one line give 100
+  errors plus "and 50 more errors", and the column helper runs 100 times.
+- Q1 (test only): the inline scaling check now compares 50 000 and
+  200 000 characters, each timed as the median of five batches whose size
+  is calibrated to ~10 ms, with a ratio bound of 8 (linear ~4, quadratic
+  ~16). The 20 000-character absolute bound stays. Five local runs green.
 ## Open questions
 - none
 ## Deviations from plan

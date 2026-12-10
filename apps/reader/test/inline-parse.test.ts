@@ -340,28 +340,42 @@ describe('linear time on adversarial input (E4, L1)', () => {
     ['* a**', (n) => '* a**'.repeat(n / 5)],
   ];
 
-  /** The fastest of several runs, after a warm-up: the least noisy estimate. */
-  function fastest(text: string): number {
-    parseInline(text);
-    let best = Infinity;
-    for (let run = 0; run < 7; run++) {
-      const start = performance.now();
-      parseInline(text);
-      best = Math.min(best, performance.now() - start);
-    }
-    return best;
+  /** One timed batch: `reps` parses of `text`, in milliseconds. */
+  function batch(text: string, reps: number): number {
+    const start = performance.now();
+    for (let rep = 0; rep < reps; rep++) parseInline(text);
+    return performance.now() - start;
+  }
+
+  /** The median of five batches, after a warm-up: robust to a GC pause. */
+  function median(text: string, reps: number): number {
+    batch(text, 1);
+    const times = Array.from({ length: 5 }, () => batch(text, reps)).sort((a, b) => a - b);
+    return times[2]!;
+  }
+
+  /** Enough repetitions for a batch of `text` to take ~10 ms (far above timer noise). */
+  function repsFor(text: string): number {
+    let reps = 1;
+    while (reps < 4096 && batch(text, reps) < 10) reps *= 2;
+    return reps;
   }
 
   it.each(inputs)(
     '%s: 20 000 characters stay fast and 4x the size stays ~4x the time',
     (_, make) => {
-      const tSmall = fastest(make(20_000));
-      const tLarge = fastest(make(80_000));
-      // Loose absolute bound; the ratio is what catches quadratic work:
-      // linear gives about 4, quadratic about 16 (L1). The floor keeps a
-      // sub-millisecond base from turning timer noise into a failure.
-      expect(tSmall).toBeLessThan(200);
-      expect(tLarge / Math.max(tSmall, 1)).toBeLessThan(10);
+      const small = make(50_000);
+      const large = make(200_000);
+      // The same batch size for both, calibrated on the small input, so each
+      // timing is well above the timer's resolution.
+      const reps = repsFor(small);
+      const tSmall = median(small, reps);
+      const tLarge = median(large, reps);
+      // Loose absolute bound at the schema's 20 000 limit; the ratio is what
+      // catches quadratic work: linear gives about 4, quadratic about 16 (L1).
+      // 8 is the geometric midpoint, so noise on either side has 2x margin.
+      expect(batch(make(20_000), 1)).toBeLessThan(200);
+      expect(tLarge / tSmall).toBeLessThan(8);
     },
   );
 });
