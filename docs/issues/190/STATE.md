@@ -1,12 +1,12 @@
 # State: #190 feat(reader): repeat counter for a whole section, not only a verse
 - Path: full
-- Phase: validation
+- Phase: merged (571ff1c)
 - Branch: feat/190-reader-section-repeat
 - PR: #193 (ready for review, base `feat/184-reader-linked-notes`)
 - Plan approved by user: yes (Gate 2, 2026-12-09)
 - Security-sensitive: yes (new nested `section` structure in untrusted v3 content; position decoder length now covers sections; see architecture.md 11)
 - Review rounds: 2
-- Last updated by: qa
+- Last updated by: pm
 - Stack: #183 (bottom) → #186 → #184 → #190; merge bottom-up. Stacked on #184.
 ## Model log
 - pm grooming: sonnet (default) → DONE

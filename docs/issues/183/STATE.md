@@ -1,12 +1,12 @@
 # State: #183 feat(reader): display verses with the hadlakat-nerot spacing and layout
 - Path: full
-- Phase: validation
+- Phase: merged (571ff1c)
 - Branch: feat/183-reader-hanukca-display
 - PR: #189
 - Plan approved by user: yes
 - Security-sensitive: yes
 - Review rounds: 2
-- Last updated by: qa
+- Last updated by: pm
 - Stack: #183 (bottom) → #186 (PR #191) → #184 (PR #192) → #190 (PR #193); merge bottom-up.
 ## Model log
 - pm grooming: sonnet (default) → DONE

@@ -1,12 +1,12 @@
 # State: #186 feat(reader): bold and italic inline emphasis in book content
 - Path: full
-- Phase: validation
+- Phase: merged (571ff1c)
 - Branch: feat/186-reader-inline-emphasis
 - PR: #191 (base feat/183-reader-hanukca-display)
 - Plan approved by user: yes (Gate 2, 2026-12-09)
 - Security-sensitive: yes (parses and renders untrusted content strings; Trusted Types CSP must hold)
 - Review rounds: 2
-- Last updated by: qa
+- Last updated by: pm
 - QA verdict (round 1): PASS (13/13 AC met; lint, typecheck, build, audit, unit, e2e green locally)
 - Stack: #183 (bottom) → #186 → #184; merge bottom-up. Stacked on #183
   (origin/feat/183-reader-hanukca-display merged in twice, merge commits, no rebase).
