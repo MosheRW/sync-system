@@ -83,12 +83,16 @@ describe('buildLibraryIndex (AC38, AC39, ADR 0005 D1)', () => {
   it('validates the bundled samples (AC20)', () => {
     const { entries } = buildLibraryIndex(samples);
     expect(entries.map((e) => e.contentId)).toEqual([
+      'samples/emphasis-mixed',
+      'samples/layout-mixed',
       'samples/mixed-en-he',
       'samples/mixed-he-en',
+      'samples/notes-mixed',
       'samples/pointed-he',
       'samples/pride-and-prejudice-en',
       'samples/psalms-he',
       'samples/repeat-he',
+      'samples/sections-mixed',
       'samples/untitled',
       'samples/verses-he',
     ]);

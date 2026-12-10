@@ -435,7 +435,23 @@ exists: it renders all text as React text children, never renders a
 `<script>` element and never uses `dangerouslySetInnerHTML` (ESLint bans
 it), and zod runs in `jitless` mode (`src/content/zod.ts`, `buildJitless` in
 `@mosherw/sync-system-protocol`) so it never probes `Function`. Keep it that way.
-Browsers without Trusted Types support ignore both directives.
+Browsers without Trusted Types support ignore both directives. Inline
+emphasis (#186) needs no policy either: the parsed text becomes React text
+children and constant `<strong>`/`<em>` elements, never an HTML string. Notes
+(#184) are the same: titles and texts are React text, and a marker is a
+constant `<a href="#note-...">` whose fragment is built from the checked note
+ID.
+
+One classic (non-module) script runs before the app: `/theme-init.js`
+(`public/theme-init.js`, #183,
+[ADR 0036](../../docs/decisions/0036-content-schema-v3-layout-and-theme-setting.md)
+F1). It is a static same-origin file loaded by
+`<script src="/theme-init.js"></script>` first in `<head>`, so `script-src
+'self'` allows it with no CSP change, no inline script, hash or nonce. It
+reads the saved theme and sets `data-theme` on `<html>` before the first
+paint, so a dark choice never flashes light. It uses no sink (no HTML, no
+`eval`, no network) and writes nothing; `test/build-output.node.test.ts`
+pins the exact tag, its place, its bytes and its size.
 
 To add a policy anyway (say a new dependency needs one): name it in the
 CSP (`trusted-types <name>`; never `*`, `default` or `'allow-duplicates'`),
@@ -525,7 +541,7 @@ each starting and ending with a letter or digit, no `..` anywhere; namespace
 
 ### Schema-version policy
 
-The app declares the schema versions it can render: currently **1 to 2**. The
+The app declares the schema versions it can render: currently **1 to 3**. The
 version is checked before anything else in the file:
 
 | `schemaVersion`                         | Result                                  |
@@ -677,6 +693,327 @@ too many). Files without `repeat` keep their fingerprints. The verse `label` and
 (U+061C, U+200E, U+200F, U+202A-U+202E, U+2066-U+2069), so two labels can't
 look alike or show in a misleading order; body text keeps them.
 
+## Content schema version 3
+
+Version 3 ([ADR 0036](../../docs/decisions/0036-content-schema-v3-layout-and-theme-setting.md),
+#183) is version 2 plus one optional field, `layout`, that turns on the
+**spread** reading layout for a book, a page or a block. Every version 2
+field, rule and limit applies unchanged, and there are no new limits. A
+version 1 or 2 file that uses `layout` is refused (unknown field); a version 2
+file keeps its meaning and its fingerprint.
+
+```ts
+type Layout = 'standard' | 'spread';
+interface ContentDocumentV3 extends Omit<ContentDocumentV2, 'schemaVersion' | 'pages'> {
+  schemaVersion: 3;
+  layout?: Layout; // the header and the column, and the default for pages and blocks
+  pages: PageV3[];
+}
+interface PageV3 extends Omit<PageV2, 'blocks'> {
+  layout?: Layout; // the gap between this page's blocks, and the default for its blocks
+  blocks: BlockV3[];
+}
+// `layout?: Layout` is allowed on paragraph, heading and verse blocks; on an
+// instruction it is refused as an unknown field.
+```
+
+`layout` follows the placement rule of the display options: the block's own
+value, else its page's, else the document's, else `"standard"`. A
+`"standard"` at a lower level switches an inherited `"spread"` off. What each
+level controls:
+
+| Level                    | Controls                                                                                                                                                                                                          |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Document `layout`        | The header becomes a centred banner (book title over the page's first visible heading; no heading, no second line) and the reading column is 567px (35.4375rem) wide with 4vw padding at every width.             |
+| Effective page `layout`  | The gap between the page's blocks is `clamp(0.5rem, 3vh, 3rem)`; a verse run (verse after verse or after an instruction) gets a third of it.                                                                      |
+| Effective block `layout` | Verse and paragraph text is fully justified, last line included, with 0.5vmin extra word spacing; verse, paragraph and heading text is 150% from 430px wide up (100% below); a two-part verse spreads its halves. |
+
+In a spread block, full justify is **on by default**; an explicit
+`"justify": false` on the verse, its page or the document turns it off
+(closest wins). A last line shorter than half the line stays at the start
+side instead of being stretched. Headings and instruction lines are never
+justified, and instructions and repeat counters keep their size. A two-part
+verse puts its first half (with its label and the dash) at the start edge
+and its second half at the end edge, and wraps the second half under the
+first when both don't fit. The light/dark theme control is not part of the
+layout: every book has it (see
+[Reloads, phone locks and storage](#reloads-phone-locks-and-storage)).
+
+Example (invented text; `samples/layout-mixed.json` is a longer one):
+
+```json
+{
+  "schemaVersion": 3,
+  "contentId": "acme/walk",
+  "title": "A walk",
+  "lang": "en",
+  "layout": "spread",
+  "pages": [
+    {
+      "blocks": [
+        { "type": "heading", "text": "Morning" },
+        { "type": "verse", "parts": ["The sky is clear", "and the road is long"] },
+        { "type": "verse", "text": "Rain on the stones.", "justify": false }
+      ]
+    },
+    { "layout": "standard", "blocks": [{ "text": "This page keeps the standard layout." }] }
+  ]
+}
+```
+
+Version 3 is still open: #186 and #184 add their fields to it in the same
+release. No reader release is cut until the whole stack (up to #190) has
+merged; after that release version 3 is frozen and any further change means
+version 4. Readers up to version 2 refuse a version 3 file with "This text
+needs a newer app". The authoring aid writes version 2 unless its header says
+`schema: 3` (see [Authoring aid](#authoring-aid)).
+
+### Inline emphasis
+
+In a version 3 book, words can be **bold** or _italic_ inside the rich-text
+fields (#186,
+[ADR 0037](../../docs/decisions/0037-inline-emphasis-in-content-schema-v3.md)).
+No field is added; the asterisks are part of the string. Version 1 and 2
+books never read them: their asterisks stay literal text, and their
+fingerprints don't change.
+
+| Field                                                                    | Emphasis                                                         |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| verse `text`                                                             | yes                                                              |
+| verse `parts` (each half)                                                | yes, each half on its own: a marker never runs across the halves |
+| paragraph `text`                                                         | yes                                                              |
+| heading `text`, instruction `text`, verse `label`, `title`, flag `label` | no: plain text, `*` is shown as written                          |
+
+| Write                   | Shows                     |
+| ----------------------- | ------------------------- |
+| `**word**`              | bold                      |
+| `*word*`                | italic                    |
+| `***word***`            | bold and italic           |
+| `**bold *and italic***` | italic inside bold        |
+| `\*`                    | a literal `*`             |
+| `\\`                    | a literal `\`             |
+| `\[`                    | a literal `[`             |
+| `[^n1]`                 | a note marker (see below) |
+
+The rules, in author terms:
+
+- A run of one, two or three asterisks opens when the next character is not
+  a space or line break, and closes when the previous character is not one.
+  So `2 * 3`, `* *` and a lone `a*` stay as written, and emphasis inside a
+  word works (`ab*cd*ef`). Hebrew geresh and gershayim count as letters:
+  `*ת״א*` is italic.
+- Bold can't open inside bold, nor italic inside italic. Mixing them works
+  in either order; for `***` the first closer decides which one is inside.
+- Four or more asterisks in a row, an opener that is never closed, and a `\`
+  at the very end of a string are mistakes. A version 3 book with one is
+  **refused** with the invalid-content screen, naming the page, the block,
+  the field and the position, for example
+  `Page 3, block 2: text: "**" at character 12 is never closed. Close it with "**", or write \*\* for literal asterisks.`
+  (code `invalid-text`). The message never quotes the book's text. The app
+  still renders any string literally if it ever gets one, and never fails
+  on it.
+- A `\` before any other character is an ordinary backslash.
+- `[^id]` (an ID of 1 to 32 characters `a-z`, `0-9` and `-`, starting and
+  ending with a letter or digit, the flag-ID shape) is a marker that links
+  to one of the page's [notes](#notes). Anything else after `[^` is plain
+  text; write `\[` to keep a `[^id]` from being read as a note.
+- Length limits and the fingerprint count the raw string, markers and
+  backslashes included: `**a**` and `a` fingerprint differently.
+
+How it looks: bold is the real 700 weight in every script. Italic never
+slants (the bundled fonts have no italic, and a faked slant reads badly in
+Hebrew): it is upright, in the muted text colour, with 0.05em extra letter
+spacing (`--emphasis-tracking`). In Arabic and the other cursive scripts
+(Syriac, NKo, Mandaic, Adlam) letter spacing would break the joins, so
+italic there is the muted colour only. The script is the italic run's first
+letter, or the block's language when the run has no letter (digits in an
+`ar` block). Inside a highlighted first word the emphasis keeps its element
+but takes the first word's colour. The same styles apply with every
+`READER_FONTS` mode. Copying text copies the words without the markers.
+
+Example (invented text; `samples/emphasis-mixed.json` is a longer one):
+
+```json
+{
+  "schemaVersion": 3,
+  "contentId": "acme/rain",
+  "lang": "en",
+  "pages": [
+    {
+      "blocks": [
+        { "type": "heading", "text": "Rain *" },
+        { "type": "verse", "text": "The **wind** blows *between* the trees." },
+        { "type": "verse", "parts": ["***The sky***", "is \\*not\\* clear"] },
+        { "text": "We sat under a tree and ate **bread**." }
+      ]
+    }
+  ]
+}
+```
+
+### Notes
+
+A page of a version 3 book can carry **notes**
+([ADR 0038](../../docs/decisions/0038-page-notes-in-schema-v3-and-on-the-group-position.md),
+#184): short explanations listed under the page's text, each with a title
+the reader taps to open or close it. The text links to a note with a marker,
+`[^id]`, in any field that takes inline emphasis (verse text, each verse
+half, paragraph text). The marker shows as the note's number; selecting it
+opens the note and moves focus to it, and the note's "Back to the text"
+button returns to the marker used.
+
+```ts
+interface NoteV3 {
+  id: string; // the flag-ID shape, unique on its page
+  title: string; // plain text, one line
+  text: string; // inline emphasis allowed, no markers
+}
+interface PageV3 {
+  // ...as above, plus:
+  notes?: NoteV3[]; // 1 to 20 notes; leave the field out for none
+}
+```
+
+| Field   | Limit                                                                                                                                    |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `notes` | 1 to 20 per page (an empty list is refused: leave the field out)                                                                         |
+| `id`    | 1 to 32 characters `a-z`, `0-9` and `-`, starting and ending with a letter or digit (the flag-ID shape); no two notes of a page share it |
+| `title` | 1 to 80 characters, plain text (`*` is shown as written), one line, no bidi controls                                                     |
+| `text`  | 1 to 2000 characters, bold and italic allowed, line breaks allowed, no `[^id]` markers                                                   |
+
+- **Numbering** is per page, 1 upwards, in the order of the first marker of
+  each note in the page's text (blocks in order, the halves of a verse in
+  order), counting blocks a flag hides, so the numbers never change when a
+  flag is turned on or off. Notes no marker points to come after, in the
+  order they are listed. Several markers may point to the same note.
+- A marker must point to a note of **its own page**: a version 3 book with a
+  marker to a missing note, or with a marker inside a note's text, is
+  **refused** with the invalid-content screen naming the page, the block and
+  the field, for example `Page 2, block 3: text: note "rain" is not in this page's notes`
+  (code `invalid-text`; a note's own problems name it as `note 2`). The app
+  still shows any other `[^...]` as written if it ever gets one. Write `\[`
+  for a literal `[^id]`.
+- A note no marker points to is allowed (a note for the whole page). It is
+  listed without a "Back to the text" button, as is a note whose only
+  markers are in blocks a flag hides.
+- Notes start collapsed on every page, and turning the page closes them.
+  Opening one never closes another. On your own, open notes are kept in
+  memory only (see [Reloads, phone locks and storage](#reloads-phone-locks-and-storage)
+  for a group).
+- Length limits and the fingerprint count the raw strings, markers included.
+
+Example (invented text; `samples/notes-mixed.json` is a longer one):
+
+```json
+{
+  "schemaVersion": 3,
+  "contentId": "acme/garden",
+  "lang": "en",
+  "pages": [
+    {
+      "blocks": [
+        { "type": "heading", "text": "The garden" },
+        { "type": "verse", "text": "The pear tree[^pear] leans over the wall." },
+        { "text": "Beyond the gate[^gate] the path runs down to the pond[^pear]." }
+      ],
+      "notes": [
+        { "id": "pear", "title": "The pear tree", "text": "Its fruit is *small* and sweet." },
+        { "id": "gate", "title": "The gate", "text": "Painted **green** every spring." },
+        { "id": "plan", "title": "A plan of the garden", "text": "Wall, tree, gate, pond." }
+      ]
+    }
+  ]
+}
+```
+
+### Counted sections
+
+A version 3 page can group several blocks into a **counted section**
+([ADR 0040](../../docs/decisions/0040-counted-sections-in-schema-v3.md),
+#190): a passage recited a number of times as a whole, with one repeat
+counter at its end. It works like a verse `repeat` (see
+[Repeat counters in a group](#repeat-counters-in-a-group)), for a passage
+instead of one verse.
+
+```ts
+interface SectionBlockV3 {
+  type: 'section';
+  repeat: number; // 2 to 1000
+  blocks: ChildBlockV3[]; // 1 or more: paragraph, heading, verse or instruction
+  label?: string; // 1 to 80 characters, never shown: the counter's name only
+  when?: string; // a declared flag: the whole section is shown only while it is on
+}
+```
+
+| Field    | Rule                                                                                                                         |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `repeat` | Required, a whole number from 2 to 1000                                                                                      |
+| `blocks` | Required, 1 or more blocks of any type but `section`; the page's blocks, counting the ones inside sections, are at most 1000 |
+| `label`  | 1 to 80 characters, the short-label rules (no bidi controls); a verse `label` stays 1 to 32                                  |
+| `when`   | A declared flag ID, as on any block                                                                                          |
+
+- A section takes only these five fields. `dir`, `lang`, `layout`, `text`
+  and the display options are refused on it (unknown field); its blocks
+  inherit them from the page as if the section weren't there, and may set
+  their own.
+- Not allowed, each refused with its page, block and inner block, for
+  example `Page 2, block 3, inner block 1`:
+  - a section inside a section: `a section cannot contain another section`;
+  - a verse with its own `repeat` inside a section: `a verse inside a counted section cannot have its own repeat`;
+  - a `when` on a block inside a section: `a block inside a section cannot have its own condition; put "when" on the section`;
+  - `blocks` on any block but a section: `unknown field "blocks"`;
+  - more than 1000 blocks on a page, counting the blocks inside sections:
+    `has more than 1000 blocks, counting the blocks inside sections`.
+- Every other rule applies to a section's blocks as to any block: their
+  fields, lengths, `layout`, bold and italic, and note markers.
+- **Name.** The counter is named by the section's `label`; else by its first
+  heading whose text isn't blank, anywhere in the section (cut to 80
+  characters); else "section n" ("קטע n"), where n counts the page's
+  sections in the file, hidden ones included.
+- **Hidden.** A section whose flag is off shows nothing (no blocks, no line,
+  no counter) and keeps its count.
+- **One shared cap.** Verses with `repeat` and sections share one cap of 256
+  counted items per book: `has more than 256 counted verses and sections`.
+- On screen, a thin line in the margin marks the section's extent (accent
+  coloured once the count is done) and the counter sits in its own row after
+  the section's last block, at the end of the line. Before the first count
+  the place of Reset is kept free, so the counter doesn't move under your
+  finger.
+
+Example (invented text, two passages recited 7 times each;
+`samples/sections-mixed.json` is a longer one):
+
+```json
+{
+  "schemaVersion": 3,
+  "contentId": "acme/two-passages",
+  "lang": "en",
+  "pages": [
+    {
+      "blocks": [
+        {
+          "type": "section",
+          "repeat": 7,
+          "blocks": [
+            { "type": "heading", "text": "Passage A" },
+            { "text": "The kettle hums on the stove." }
+          ]
+        },
+        {
+          "type": "section",
+          "repeat": 7,
+          "label": "Garden lines",
+          "blocks": [
+            { "type": "verse", "text": "The gate is open." },
+            { "type": "verse", "text": "The path is wet." }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
 ## Fingerprint
 
 The app computes the fingerprint of every text it loads; a file never declares
@@ -764,6 +1101,182 @@ the fingerprint covers the whole file, whatever the reader shows. Test vector
 
 Fingerprint: `0c6a8c82af2b61e57f36061c1e250e4d0084abcd6b08279ccdeeb3ce9ec9b126`
 
+Version 3 uses the same algorithm; `layout` counts like every other field,
+so adding, removing or changing it changes the fingerprint. Test vector
+(`test/fixtures/fingerprint-vector-v3.json`, invented text):
+
+```json
+{
+  "schemaVersion": 3,
+  "contentId": "acme/fingerprint-vector-v3",
+  "title": "טיול בגשם",
+  "dir": "rtl",
+  "lang": "he",
+  "layout": "spread",
+  "flags": [{ "id": "evening", "label": "ערב" }],
+  "pages": [
+    {
+      "quoteMarks": true,
+      "blocks": [
+        { "type": "heading", "text": "בוקר" },
+        { "type": "instruction", "text": "קוראים לאט:", "when": "evening" },
+        { "type": "verse", "label": "א", "text": "הרוח נושבת בין העצים" },
+        { "type": "verse", "parts": ["השמים בהירים", "והדרך ארוכה"], "justify": false }
+      ]
+    },
+    {
+      "dir": "ltr",
+      "lang": "en",
+      "layout": "standard",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "text": "The path turns left at the old bridge.",
+          "layout": "spread"
+        },
+        { "type": "verse", "label": "1", "text": "Rain falls softly on the stones.", "repeat": 3 }
+      ]
+    }
+  ]
+}
+```
+
+Fingerprint: `e8ce6d38d7a31f7a576eb1115f0c619cb3e5125dd92081c498c25bf2c989a424`
+
+Inline emphasis changes nothing in the algorithm: the strings are hashed as
+written, markers and backslashes included. Test vector
+(`test/fixtures/fingerprint-vector-v3-inline.json`, invented text):
+
+```json
+{
+  "schemaVersion": 3,
+  "contentId": "acme/fingerprint-vector-v3-inline",
+  "title": "*טיול* בגשם",
+  "dir": "rtl",
+  "lang": "he",
+  "pages": [
+    {
+      "firstWordEmphasis": true,
+      "blocks": [
+        { "type": "heading", "text": "**בוקר**" },
+        { "type": "verse", "label": "*1", "text": "**הרוח** נושבת *בין* העצים" },
+        { "type": "verse", "parts": ["***השמים*** בהירים", "והדרך \\* ארוכה\\[^n1]"] }
+      ]
+    },
+    {
+      "dir": "ltr",
+      "lang": "en",
+      "blocks": [
+        { "type": "paragraph", "text": "The path turns *left* at the \\\\ old **bridge**." },
+        { "type": "verse", "text": "Rain falls \\[softly] on 2 * 3 stones." }
+      ]
+    }
+  ]
+}
+```
+
+Fingerprint: `3158949e7a93d81150c7ac44ce7bb2965f14371bf869576c31e7c27552903193`
+
+Notes change nothing either: `notes` is one more page field, hashed like the
+others. Test vector (`test/fixtures/fingerprint-vector-v3-notes.json`,
+invented text):
+
+```json
+{
+  "schemaVersion": 3,
+  "contentId": "acme/fingerprint-vector-v3-notes",
+  "title": "Notes on a walk",
+  "lang": "en",
+  "pages": [
+    {
+      "blocks": [
+        { "type": "heading", "text": "Morning" },
+        { "type": "verse", "text": "The oak[^oak] stands by the **gate**." },
+        { "type": "verse", "parts": ["Rain[^rain] on the road", "and the oak[^oak] again"] }
+      ],
+      "notes": [
+        { "id": "rain", "title": "Rain", "text": "It fell *softly*, then stopped." },
+        { "id": "oak", "title": "The old oak", "text": "Planted long ago.\nStill green." },
+        { "id": "map", "title": "A map", "text": "The path turns **left**." }
+      ]
+    },
+    {
+      "dir": "rtl",
+      "lang": "he",
+      "blocks": [{ "type": "paragraph", "text": "המטבח[^pot] חם." }],
+      "notes": [{ "id": "pot", "title": "הסיר", "text": "מרק **ירקות**." }]
+    }
+  ]
+}
+```
+
+Fingerprint: `44b11f4095d62ed2ac0d24e1f7973f2ac4343955bb634682d3d41d9dd7e534fb`
+
+Counted sections change nothing either: a section and its `blocks` are
+hashed like any block. Test vector
+(`test/fixtures/fingerprint-vector-v3-sections.json`, invented text):
+
+```json
+{
+  "schemaVersion": 3,
+  "contentId": "acme/fingerprint-vector-v3-sections",
+  "title": "Two passages",
+  "lang": "en",
+  "flags": [{ "id": "extra", "label": "Extra lines" }],
+  "pages": [
+    {
+      "blocks": [
+        { "type": "heading", "text": "A quiet morning" },
+        {
+          "type": "section",
+          "repeat": 7,
+          "blocks": [
+            { "type": "heading", "text": "Passage A" },
+            { "type": "paragraph", "text": "The kettle hums on the *stove*[^tea]." }
+          ]
+        },
+        {
+          "type": "section",
+          "repeat": 7,
+          "label": "Garden lines",
+          "blocks": [
+            { "type": "verse", "label": "1", "text": "The gate is open." },
+            { "type": "verse", "parts": ["The path is wet", "and the grass is long."] },
+            { "type": "instruction", "text": "Pause here." }
+          ]
+        },
+        { "type": "verse", "text": "A bird on the fence.", "repeat": 3 },
+        {
+          "type": "section",
+          "repeat": 2,
+          "when": "extra",
+          "blocks": [{ "type": "paragraph", "text": "One more line." }]
+        }
+      ],
+      "notes": [{ "id": "tea", "title": "Tea", "text": "Mint, **no** sugar." }]
+    },
+    {
+      "dir": "rtl",
+      "lang": "he",
+      "layout": "spread",
+      "blocks": [
+        {
+          "type": "section",
+          "repeat": 7,
+          "blocks": [
+            { "type": "heading", "text": "קטע הגשם" },
+            { "type": "verse", "text": "הגשם יורד על הגג." },
+            { "type": "verse", "text": "והרוח עוברת בחלון." }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+Fingerprint: `f80630a2b9c43ad82fd22c166567289b930a864daa99a781261f63a65cef57df`
+
 ### Group metadata and comparison
 
 A loaded text exposes `{ contentId, fingerprint, schemaVersion }`, the metadata
@@ -849,8 +1362,9 @@ To write a version 2 book from plain text instead of JSON, use the
 ## Authoring aid
 
 A local command that turns verse text in a simple line format into a schema
-version 2 file (#125). It checks the result with the reader's own parser, so
-it never writes a file the app would refuse.
+version 2 file (#125), or version 3 with a `schema: 3` header line (#186).
+It checks the result with the reader's own parser, so it never writes a
+file the app would refuse.
 
 ```sh
 pnpm --filter @mosherw/sync-system-reader author psalm-121.txt              # writes psalm-121.json next to it
@@ -959,8 +1473,10 @@ readable.
 
 The file is UTF-8 text, one item per line (`\n`, `\r\n` or `\r`). Spaces and
 tabs at both ends of a line and of each value are removed; nothing else is
-changed. There is no HTML, markdown or escaping inside text: `<b>`, `&amp;`,
-`*`, quotes and backslashes are kept as written.
+changed. There is no HTML or markdown inside text: `<b>`, `&amp;`, quotes
+and backslashes are kept as written. With `schema: 3`, verse text and halves
+may use [inline emphasis](#inline-emphasis); the text is still written to the
+JSON exactly as typed.
 
 **Header**, from the first line to the first blank line:
 
@@ -971,6 +1487,7 @@ changed. There is no HTML, markdown or escaping inside text: `<b>`, `&amp;`,
 | `lang: he`              | `lang`                                                       |
 | `dir: rtl`              | `dir`                                                        |
 | `flag: <id> = <label>`  | one entry of `flags`, in file order                          |
+| `schema: 3`             | `schemaVersion` 3 (`2`, the default, writes version 2)       |
 | `!quotes`, `!justify`.. | book-level display options (below)                           |
 
 Each key except `flag` may appear once; keys are case-sensitive. `dir` and
@@ -1005,7 +1522,16 @@ order, each at most once:
 
 **Escape:** a verse that starts with `#`, `>`, `@`, `[`, `!`, `x` and a
 digit, `---` or `\` needs a `\` in front: `\# 1`, `\x2 is text`,
-`[1] \@home`. The `\` is removed. It is the only escape.
+`[1] \@home`. The `\` is removed. It is the only escape of the line
+format. In a `schema: 3` book, inline emphasis has its own escapes, read
+after that one: a verse that starts with a literal asterisk is written
+`\\*` (the first `\` is the line escape, `\*` the asterisk).
+
+The line format has no notes syntax yet: a `[^id]` in a `schema: 3` verse is
+refused like in the reader (`note "id" is not in this page's notes`); write
+`\[^id]` for the literal text, or add `notes` to the JSON afterwards.
+It has no section syntax yet either: add counted sections to the JSON
+afterwards.
 
 Not in this version: page- or block-level `dir`/`lang` (write those in the
 JSON afterwards), paragraph blocks, comments. A `|` with a space on each
@@ -1035,6 +1561,18 @@ psalm-121.txt:4: warning: "dir: ltr" with "lang: he", a right-to-left language; 
 ```
 
 - Control characters in text give a warning; they are kept as written.
+- With `schema: 3`, each inline emphasis mistake in a verse is an error on
+  its line, with the column in the input line:
+  `book.txt:9: error: "**" at character 14 is never closed. Close it with "**", or write \*\* for literal asterisks.`
+  (also `"*" ... is never closed`, `"\" at the end of the text escapes
+nothing` and `"****" ...: use at most three asterisks`). A heading,
+  instruction or label with emphasis markers gets the warning
+  `heading is plain text: "*" is shown as written, not as emphasis.`
+- Without `schema: 3`, a verse whose asterisks would be emphasis gets the
+  warning
+  `asterisks are literal in a schema 2 book; add "schema: 3" to the header for bold and italic`.
+  The output is the same as before #186.
+- `schema` with any value other than `2` or `3` is an error.
 - Control and bidi characters in a message are shown as `\u{XXXX}`.
 - Exit codes: `0` success (warnings allowed), `1` the text has errors, `2`
   usage, read or write errors.
@@ -1131,34 +1669,46 @@ different version asks first.
 
 #### Group position format
 
-The leader sends one of two versions; which one is chosen by the book
-([ADR 0032](../../docs/decisions/0032-verse-repeat-counts-on-the-group-position.md)):
+The leader sends one of three versions; which one is chosen by the book
+([ADR 0032](../../docs/decisions/0032-verse-repeat-counts-on-the-group-position.md),
+[ADR 0038](../../docs/decisions/0038-page-notes-in-schema-v3-and-on-the-group-position.md)):
 
 ```
-v1  { "v": 1, "pageIndex": 3 }                       books without repeat
-v2  { "v": 2, "pageIndex": 3, "counts": [2, 0, 7] }  books with repeat
+v1  { "v": 1, "pageIndex": 3 }                                    books without repeat or notes
+v2  { "v": 2, "pageIndex": 3, "counts": [2, 0, 7] }               books with repeat, without notes
+v3  { "v": 3, "pageIndex": 3, "notes": [0, 2] }                   books with notes, without repeat
+v3  { "v": 3, "pageIndex": 3, "counts": [2, 0, 7], "notes": [] }  books with notes and repeat
 ```
+
+`notes` lists the leader's open notes on that page, as zero-based indexes in
+number order (note 1 is `0`), strictly increasing, at most 20. A book with
+notes always sends v3, also on a page move (`"notes": []`); books without
+notes send v1 or v2 exactly as before.
 
 `pageIndex` is the zero-based page of the loaded book. `counts[k]` is the
-count of the k-th verse with `repeat` in the whole file, in document order
-(pages in order, blocks in order), including verses a flag hides. A book
+count of the k-th counted item in the whole file: a verse with `repeat` or a
+counted section (#190, one shared list), in document order (pages in order,
+blocks in order), including items a flag hides. A book
 without `repeat` always sends exactly v1, byte for byte as before, so nothing
 changes for existing books or older readers. A book with `repeat` always
-sends v2. This reader accepts both.
+sends v2. This reader accepts all three.
 
 A received position is checked in two steps. First its shape: a plain object
 with exactly the keys of its version, `v` 1 or 2, a page inside the book, and
 for v2 a real array of 1 to 256 whole numbers from 0 to 1000. Anything else is
 ignored: no move, no prompt. Then the counts against the book: as many as the
-book's verses with `repeat`, and none above that verse's `N`. If they don't
+book's counted verses and sections, and none above that item's `N`. If they don't
 fit (a different version of the book) the page is still followed and the
-counts are ignored; the last good counts stay. A v1 position for a book with
+counts are ignored; the last good counts stay. The same goes for `notes`:
+each index must be below that page's note count in the member's book, or the
+notes are ignored and the page is still followed. A v1 position for a book with
 `repeat` moves the page and leaves the counts as they were. A change of the
 format bumps `v`. This is the readers' contract with each other; the sync
 server never reads it.
 
-The largest v2 position (page 4999, 256 counts of 1000) is 1315 bytes, so a
-book with `repeat` needs the app's `maxMessageBytes` to be **at least 1400**
+The largest v2 position (page 4999, 256 counts of 1000) is 1315 bytes and
+the largest v3 (the same plus 20 open notes) is 1375 bytes, so a book with
+`repeat`, counted sections or notes needs the app's `maxMessageBytes` to be **at least 1400**
 on the sync server (the default is 4096). Below that every position of such a
 book is refused: starting a group says the text's group data is too large for
 the group service, and a leader's counts stay "not sent yet".
@@ -1182,7 +1732,35 @@ the group service, and a leader's counts stay "not sent yet".
 - While previewing, the leader's badges are read-only and nothing is sent;
   Bring group here sends the page with the current counts.
 - Changes made by the leader are announced to members at most once a second
-  (a completion is never dropped), only for verses on the page they view.
+  (a completion is never dropped), only for verses and sections on the page
+  they view.
+- A counted section's counter behaves exactly like a verse's, on your own and
+  in a group (leader only, late joiners, offline counts, Reset). A count or a
+  Reset is an update of the same page, so it keeps members' "Finished"
+  marks.
+
+#### Notes in a group
+
+- The leader's notes are the group's: opening or closing a note on the
+  leader's screen opens or closes it for every member on that page (the
+  leader sees "Opening or closing a note here does it for everyone." under
+  the notes heading).
+- A member may open or close a note on their own screen; it is tagged "Only
+  on your screen" and stays that way until the leader next opens or closes
+  that same note, which wins. The leader's changes to other notes leave it
+  alone.
+- A late joiner, a member who reconnects or reloads, and a member coming
+  back from browsing get the leader's open notes with the page; their own
+  changes are kept only while they stay on that page.
+- A page change closes every note, for everyone.
+- When the leader opens a note a member can't see, the member gets a short
+  "The leader opened a note: <title>" notice with a "Show" button that
+  scrolls to the note and focuses it. Screen readers hear at most one note
+  change a second.
+- While previewing, the leader's notes are local and nothing is sent; Bring
+  group here sends the page with every note closed.
+- A note change does not clear a member's "Finished" mark: it is an update
+  of the same page.
 
 ### Leader views and lifecycle prompts
 
@@ -1255,6 +1833,10 @@ leader's tab, removed with the group (leave, end, expiry). This is the one
 place counts touch the device, accepted at Gate 2 of #124
 ([ADR 0032](../../docs/decisions/0032-verse-repeat-counts-on-the-group-position.md)).
 On your own, counts are in memory only and a reload starts again from 0.
+For a book with notes the same stored position also lists the leader's open
+notes on that page (note indexes only, no IDs or text, #184,
+[ADR 0038](../../docs/decisions/0038-page-notes-in-schema-v3-and-on-the-group-position.md));
+the reader itself never stores notes.
 
 The flags a reader turns on (schema version 2) are the one thing kept in
 `localStorage`
@@ -1269,6 +1851,21 @@ the site's data) removes the key. A stored value that is not valid is deleted.
 When storage is blocked or full, flags still work until the page is closed,
 and the sheet says they can't be saved. Flags are never sent to the sync
 server, never put in a URL and never change the page index.
+
+The theme setting (#183,
+[ADR 0036](../../docs/decisions/0036-content-schema-v3-layout-and-theme-setting.md))
+is the only other thing in `localStorage`: one key, `reader:v1:theme`,
+holding exactly `light` or `dark`. Nothing else is stored for the theme.
+The theme control in every reading header cycles **system**, **light** and
+**dark**; choosing **system** removes the key, so a reader who never picks a
+theme stores nothing and follows the device setting. The setting is
+device-wide (every book, the library and status screens), applies before the
+first paint (`/theme-init.js`, see [Trusted Types](#trusted-types)) and
+follows other open tabs. Any other stored value is deleted. When storage is
+blocked or full, the control still works until the page is closed, silently.
+The theme is never sent to the sync server, never put in a URL and never
+changes the page. To clear it, set the control to **system** or clear the
+site's data.
 
 ### End-to-end checks
 

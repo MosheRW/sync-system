@@ -425,3 +425,139 @@ describe('repeat count (#124, ADR 0032)', () => {
     expect(result.errors[0]!.message).toContain(message);
   });
 });
+
+describe('schema header and inline emphasis (#186, ADR 0037 E1)', () => {
+  const V3 = 'contentId: samples/test\nlang: en\nschema: 3\n\n';
+  const v3 = (text: string) => parseVerseText(V3 + text);
+  const SCHEMA_2 =
+    'asterisks are literal in a schema 2 book; add "schema: 3" to the header for bold and italic';
+
+  it('writes schema 2 without the header, and with "schema: 2"', () => {
+    expect(body('a').document.schemaVersion).toBe(2);
+    expect(parseVerseText('contentId: a/b\nschema: 2\n\na').document.schemaVersion).toBe(2);
+  });
+
+  it('writes schema 3 with "schema: 3"', () => {
+    const result = v3('**a** b');
+    expect(result.errors).toEqual([]);
+    expect(result.document.schemaVersion).toBe(3);
+    expect(Object.keys(result.document)[0]).toBe('schemaVersion');
+  });
+
+  it.each(['4', '1', 'three', '3.0', '03'])('refuses "schema: %s" without echoing it', (value) => {
+    const result = parseVerseText(`contentId: a/b\nschema: ${value}\n\na`);
+    expect(result.errors).toEqual([{ line: 2, message: 'header "schema" must be 2 or 3' }]);
+  });
+
+  it('refuses a schema header set twice', () => {
+    const result = parseVerseText('contentId: a/b\nschema: 3\nschema: 3\n\na');
+    expect(result.errors).toEqual([{ line: 3, message: 'header "schema" is set twice' }]);
+  });
+
+  it('names schema in the unknown-key message', () => {
+    expect(errorsOf('nope: x\n\na')[0]!.message).toBe(
+      'unknown header key "nope" (use contentId, title, lang, dir, flag or schema)',
+    );
+  });
+
+  it.each<[string, string, string]>([
+    [
+      'unclosed bold',
+      'The **wind',
+      '"**" at character 5 is never closed. Close it with "**", or write \\*\\* for literal asterisks.',
+    ],
+    [
+      'unclosed italic',
+      'The *wind',
+      '"*" at character 5 is never closed. Close it with "*", or write \\* for a literal asterisk.',
+    ],
+    [
+      'dangling escape',
+      'The wind\\',
+      '"\\" at the end of the text escapes nothing. Remove it, or write \\* for a literal asterisk.',
+    ],
+    [
+      'long run',
+      'a****b',
+      '"****" at character 2: use at most three asterisks, or write \\* for each literal one.',
+    ],
+  ])('reports %s on its line and column', (_what, line, message) => {
+    expect(v3(line).errors).toEqual([{ line: 5, message }]);
+  });
+
+  it('counts the column in the input line, after modifiers and indentation', () => {
+    // `  [1] @f x3 !quotes The *wind`: the `*` is the 25th character.
+    const result = parseVerseText(
+      'contentId: a/b\nschema: 3\nflag: f = F\n\n  [1] @f x3 !quotes The *wind',
+    );
+    expect(result.errors[0]!.message).toMatch(/^"\*" at character 25 /);
+  });
+
+  it('counts the column in code points', () => {
+    expect(v3('\u{1F600} *x').errors[0]!.message).toMatch(/^"\*" at character 3 /);
+  });
+
+  it('adds the start of the second half to its column', () => {
+    expect(v3('**a** b  |  c *d').errors).toEqual([
+      {
+        line: 5,
+        message:
+          '"*" at character 15 is never closed. Close it with "*", or write \\* for a literal asterisk.',
+      },
+    ]);
+  });
+
+  it('never lets a run cross the halves', () => {
+    expect(v3('*a | b*').errors).toHaveLength(1);
+    expect(v3('*a | b*').errors[0]!.message).toMatch(/^"\*" at character 1 /);
+  });
+
+  it('reports every issue of a line', () => {
+    expect(v3('**a | *b').errors.map((e) => e.message.slice(0, 20))).toEqual([
+      '"**" at character 1 ',
+      '"*" at character 7 i',
+    ]);
+  });
+
+  it('keeps the text exactly as written', () => {
+    const [verse] = v3('**a** \\*b\\* [^n1]').document.pages[0]!.blocks;
+    expect(verse!.text).toBe('**a** \\*b\\* [^n1]');
+  });
+
+  it('consumes the line-start escape as today: "\\\\*" starts with a literal asterisk', () => {
+    const result = v3('\\\\*star* text');
+    expect(result.errors).toEqual([]);
+    expect(result.document.pages[0]!.blocks[0]!.text).toBe('\\*star* text');
+  });
+
+  it.each<[string, string]>([
+    ['# **Morning**', 'heading'],
+    ['> read *slowly*', 'instruction'],
+    ['[*a*] text', 'label'],
+  ])('warns that %j is a plain field', (line, field) => {
+    const result = v3(line);
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([
+      { line: 5, message: `${field} is plain text: "*" is shown as written, not as emphasis.` },
+    ]);
+  });
+
+  it('does not warn for a literal asterisk in a plain field', () => {
+    expect(v3('# 2 * 3\n[*1] text').warnings).toEqual([]);
+  });
+
+  it('warns in a schema 2 book when a verse would be emphasis', () => {
+    const result = body('**a** b\nplain 2 * 3\nx | *y*');
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([
+      { line: 5, message: SCHEMA_2 },
+      { line: 7, message: SCHEMA_2 },
+    ]);
+  });
+
+  it('accepts broken markers in a schema 2 book as text', () => {
+    const result = body('**never closed\na\\');
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+  });
+});

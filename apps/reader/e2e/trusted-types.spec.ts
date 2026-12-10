@@ -11,12 +11,16 @@ import { BOOK_PATH, expect, readerUrl, startGroup, test } from './helpers/fixtur
 const TRUSTED_TYPES = ["require-trusted-types-for 'script'", "trusted-types 'none'"];
 
 const BOOKS: readonly { id: string; pages: number }[] = [
+  { id: 'samples/emphasis-mixed', pages: 3 },
   { id: 'samples/mixed-en-he', pages: 2 },
   { id: 'samples/mixed-he-en', pages: 2 },
+  { id: 'samples/notes-mixed', pages: 4 },
+  { id: 'samples/layout-mixed', pages: 5 },
   { id: 'samples/pointed-he', pages: 2 },
   { id: 'samples/pride-and-prejudice-en', pages: 3 },
   { id: 'samples/psalms-he', pages: 3 },
   { id: 'samples/repeat-he', pages: 2 },
+  { id: 'samples/sections-mixed', pages: 3 },
   { id: 'samples/untitled', pages: 1 },
   { id: 'samples/verses-he', pages: 6 },
 ];
