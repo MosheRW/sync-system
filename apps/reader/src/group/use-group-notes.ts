@@ -51,6 +51,8 @@ export interface GroupNotesOptions {
 
 export interface GroupNotes {
   readonly view: NotesView;
+  /** The banner's "Show": the page opens, scrolls to and focuses the note. */
+  readonly reveal: (pageIndex: number, noteIndex: number) => void;
   /**
    * The leader's open notes for a page, read by every leader send (the
    * composer): `null` for a book without notes (it keeps v1/v2), `[]` for a
@@ -325,6 +327,15 @@ export function useGroupNotes(options: GroupNotesOptions): GroupNotes {
     }
   }, [changes, watching, tableFor, format, t.notesAnnounceOpen, t.notesAnnounceClose]);
 
+  const [revealRequest, setRevealRequest] = useState<{
+    pageIndex: number;
+    noteIndex: number;
+    id: number;
+  } | null>(null);
+  const reveal = useCallback((pageIndex: number, noteIndex: number) => {
+    setRevealRequest((prev) => ({ pageIndex, noteIndex, id: (prev?.id ?? 0) + 1 }));
+  }, []);
+
   const view = useMemo((): NotesView => {
     const onScreen = (page: number) => page === screenPage;
     if (kind === 'member') {
@@ -336,6 +347,7 @@ export function useGroupNotes(options: GroupNotesOptions): GroupNotes {
         open: (page, index) => change(page, index, 'open'),
         role: 'member',
         previewing: false,
+        reveal: revealRequest,
       };
     }
     const set = kind === 'leader' && previewing ? previewSet : mine;
@@ -347,8 +359,9 @@ export function useGroupNotes(options: GroupNotesOptions): GroupNotes {
       open: (page, index) => change(page, index, 'open'),
       role: kind,
       previewing: kind === 'leader' && previewing,
+      reveal: revealRequest,
     };
-  }, [kind, state, glow, change, previewing, previewSet, mine, screenPage]);
+  }, [kind, state, glow, change, previewing, previewSet, mine, screenPage, revealRequest]);
 
   const openFor = useCallback(
     (page: number): readonly number[] | null => {
@@ -359,5 +372,5 @@ export function useGroupNotes(options: GroupNotesOptions): GroupNotes {
     [noteCounts],
   );
 
-  return { view, openFor };
+  return { view, openFor, reveal };
 }

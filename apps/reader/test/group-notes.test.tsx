@@ -227,3 +227,60 @@ describe('member (ADR 0038 E1, design F3, F4)', () => {
     expect(within(section()).queryByText(/does it for everyone/)).toBeNull();
   });
 });
+
+describe('member: the note banner (design 4.4, D5)', () => {
+  /** Every note row lies below the viewport; everything else has no layout (as in jsdom). */
+  function rowsOffScreen() {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      return this.hasAttribute('data-note-index')
+        ? DOMRect.fromRect({ x: 0, y: window.innerHeight + 100, width: 300, height: 40 })
+        : DOMRect.fromRect();
+    });
+  }
+  /** The note banner: the status bar with an action button (not the live region). */
+  const noteBanner = () =>
+    screen
+      .queryAllByRole('status')
+      .find((el) => el.querySelector('button') !== null && el.textContent?.includes('a note')) ??
+    null;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('shows a banner for an open out of view; "Show" opens, scrolls and focuses', async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      const { client } = await asMember();
+      rowsOffScreen();
+      setGroupPosition(client, 0, [2]);
+      const status = noteBanner()!;
+      expect(status.querySelector('bdi')!.textContent).toBe('The rain');
+      expect(live()).toBe('The leader opened a note: The rain');
+      expect(scroll).not.toHaveBeenCalled();
+      fireEvent.click(within(status).getByRole('button', { name: 'Show' }));
+      expect(document.activeElement).toBe(title(/The rain/));
+      expect(scroll).toHaveBeenCalled();
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
+  it('removes the banner when the leader closes that note', async () => {
+    const { client } = await asMember();
+    rowsOffScreen();
+    setGroupPosition(client, 0, [2]);
+    expect(noteBanner()).not.toBeNull();
+    setGroupPosition(client, 0, []);
+    expect(noteBanner()).toBeNull();
+  });
+
+  it('shows no banner for a row in view', async () => {
+    const { client } = await asMember();
+    setGroupPosition(client, 0, [2]);
+    expect(noteBanner()).toBeNull();
+  });
+});

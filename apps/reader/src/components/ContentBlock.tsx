@@ -296,6 +296,15 @@ function usePageNotes(
     [behavior, pageRef],
   );
 
+  // "Show" on the banner: the marker path without a marker (scroll + focus).
+  const revealRequest = notes?.reveal ?? null;
+  const handledReveal = useRef(revealRequest?.id ?? 0);
+  useEffect(() => {
+    if (revealRequest === null || revealRequest.id === handledReveal.current) return;
+    handledReveal.current = revealRequest.id;
+    if (revealRequest.pageIndex === pageIndex) reveal(revealRequest.noteIndex, null);
+  }, [revealRequest, pageIndex, reveal]);
+
   if (table === null || notes === undefined) return null;
   const renderNote: RenderNote = (node, key) => {
     const index = table.indexOf(node.id);
