@@ -33,6 +33,7 @@ import { InstructionBlock } from './InstructionBlock.js';
 import { NoteMarker } from './NoteMarker.js';
 import { NotesSection, noteBaseId, noteTitleId } from './NotesSection.js';
 import styles from './ReadingScreen.module.css';
+import { RepeatSection } from './RepeatSection.js';
 import { VerseBlock } from './VerseBlock.js';
 
 /** `\r\n` and lone `\r` are line breaks like `\n` (AC33, design.md section 7). */
@@ -69,8 +70,21 @@ export function ContentBlock({
   repeat,
   renderNote,
 }: ContentBlockProps) {
-  // A counted section (#190) gets its own component; until then nothing.
-  if (block.type === 'section') return null;
+  // A counted section (#190): its own component, which renders its children
+  // through this one in child mode (security S9).
+  if (block.type === 'section') {
+    return (
+      <RepeatSection
+        doc={doc}
+        page={page}
+        section={block}
+        index={index}
+        pageIndex={pageIndex}
+        repeat={repeat}
+        renderNote={renderNote}
+      />
+    );
+  }
   const dir = blockDir(doc, page, block);
   const lang = block.lang ?? page.lang;
   // Schema v3 rich text (#186, ADR 0037): read once here. v1/v2 strings are

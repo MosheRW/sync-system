@@ -6,7 +6,7 @@ import type { I18n } from '../i18n/index.js';
 import { type RemoteAnnouncer, createRemoteAnnouncer } from '../repeat/announce-throttle.js';
 import { type Counts, reset as resetCount, sameCounts, tap, zeros } from '../repeat/counts.js';
 import { useRepeatCounts } from '../repeat/use-repeat-counts.js';
-import { type RepeatView, countInfo } from '../repeat/view.js';
+import { type RepeatView, countInfo, itemAt } from '../repeat/view.js';
 import { decodeGroupPosition } from './position.js';
 import { sendSamePage } from './same-page.js';
 
@@ -304,6 +304,7 @@ export function useGroupRepeat(options: GroupRepeatOptions): GroupRepeat {
   const view = useMemo(
     (): RepeatView => ({
       countFor: (pageIndex, blockIndex) => countInfo(table, shown, pageIndex, blockIndex),
+      itemAt: (pageIndex, blockIndex) => itemAt(table, pageIndex, blockIndex),
       mode: interactive ? 'interactive' : 'readonly',
       pending,
       onCount: interactive ? onCount : undefined,

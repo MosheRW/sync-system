@@ -35,6 +35,11 @@ export interface RepeatView {
    * counted or while the counts are unknown (no badge).
    */
   countFor(pageIndex: number, blockIndex: number): CountInfo | null;
+  /**
+   * The counted item at this page and top-level block, known before the
+   * counts are (a section's group name, #190); `undefined` if none.
+   */
+  itemAt(pageIndex: number, blockIndex: number): CountedItem | undefined;
   readonly mode: 'interactive' | 'readonly';
   /** The leader has counts not yet handed to a connected client (design 5.1). */
   readonly pending: boolean;
@@ -42,4 +47,14 @@ export interface RepeatView {
   /** Gets the badge, so focus can go back to it (design 8.3). */
   readonly onReset?:
     ((pageIndex: number, blockIndex: number, badge: HTMLButtonElement | null) => void) | undefined;
+}
+
+/** The counted item at a page and top-level block, from the table. */
+export function itemAt(
+  table: RepeatTable,
+  pageIndex: number,
+  blockIndex: number,
+): CountedItem | undefined {
+  const k = table.ordinalOf(pageIndex, blockIndex);
+  return k === undefined ? undefined : table.items[k];
 }

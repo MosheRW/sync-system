@@ -17,6 +17,12 @@ export interface RepeatCounterProps {
   onCount?: (() => void) | undefined;
   /** Gets the badge, so focus can go back to it when Reset goes (design 8.3). */
   onReset?: ((badge: HTMLButtonElement | null) => void) | undefined;
+  /**
+   * Keep Reset's place while it isn't shown (#190 design 4.3), so the badge
+   * never moves on the first tap: an empty, hidden box, never focusable and
+   * not in the accessibility tree. Sections only; verses pass nothing.
+   */
+  reserveReset?: boolean | undefined;
 }
 
 function PlusIcon() {
@@ -78,6 +84,7 @@ export function RepeatCounter({
   itemName: verse,
   onCount,
   onReset,
+  reserveReset = false,
 }: RepeatCounterProps) {
   const { t, format, lang, dir } = useI18n();
   const badgeRef = useRef<HTMLButtonElement>(null);
@@ -144,6 +151,8 @@ export function RepeatCounter({
         >
           <ResetIcon />
         </button>
+      ) : reserveReset && onReset !== undefined ? (
+        <span className={styles.resetSlot} aria-hidden="true" data-reset-slot="" />
       ) : null}
     </div>
   );

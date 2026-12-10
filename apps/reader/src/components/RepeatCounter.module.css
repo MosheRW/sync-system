@@ -115,6 +115,16 @@ button.done:hover {
   background: var(--color-surface-2);
 }
 
+/* A section's reserved Reset place at 0 (#190 design 4.3): Reset's box,
+   invisible, so the badge does not move when Reset appears. */
+.resetSlot {
+  flex: none;
+  box-sizing: border-box;
+  min-block-size: var(--size-target);
+  min-inline-size: var(--size-target);
+  visibility: hidden;
+}
+
 /* The counter-clockwise arrow reads as "back" in both directions (design 9). */
 .cluster:dir(rtl) .resetIcon {
   transform: scaleX(-1);

@@ -20,7 +20,7 @@ import { useSoloNotes } from '../notes/use-solo-notes.js';
 import type { NotesView } from '../notes/view.js';
 import { countedName } from '../repeat/name.js';
 import { useRepeatCounts } from '../repeat/use-repeat-counts.js';
-import { type RepeatView, countInfo } from '../repeat/view.js';
+import { type RepeatView, countInfo, itemAt } from '../repeat/view.js';
 import { AllHiddenNotice, pageFlags } from './AllHiddenNotice.js';
 import { PageView, visibleBlocks } from './ContentBlock.js';
 import { LiveAnnouncer } from './LiveAnnouncer.js';
@@ -196,6 +196,7 @@ export function ReadingScreen({
     };
     const view: RepeatView = repeat ?? {
       countFor: (pageIndex, blockIndex) => countInfo(table, soloCounts, pageIndex, blockIndex),
+      itemAt: (pageIndex, blockIndex) => itemAt(table, pageIndex, blockIndex),
       mode: 'interactive',
       pending: false,
       onCount: (pageIndex, blockIndex) => {

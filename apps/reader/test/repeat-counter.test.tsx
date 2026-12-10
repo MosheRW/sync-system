@@ -99,9 +99,15 @@ describe('repeat counter badge (#124 AC3, AC17)', () => {
     );
   });
 
-  it('has no Reset at 0', () => {
-    renderCounter({ count: 0 });
+  it('has no Reset at 0, and no reserved place unless asked (#190 design 4.3)', () => {
+    const { container, unmount } = renderCounter({ count: 0 });
     expect(screen.queryByRole('button', { name: /Reset counter/ })).toBeNull();
+    expect(container.querySelector('[data-reset-slot]')).toBeNull();
+    unmount();
+    const reserved = renderCounter({ count: 0, reserveReset: true });
+    const slot = reserved.container.querySelector('[data-reset-slot]')!;
+    expect(slot.getAttribute('aria-hidden')).toBe('true');
+    expect(slot.textContent).toBe('');
   });
 
   it('keeps page keys to itself (design 8.3)', () => {
