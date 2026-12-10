@@ -52,6 +52,10 @@
   release after #190). Design defaults as in design.md.
 ## Open questions
 - Follow-up #194 (not in #184): notes syntax for the authoring aid.
+- Triage round 1, Q3 (ASK-USER): on reconnect, should a note the leader
+  changed while the member was away glow and be announced (as built,
+  architecture 4.5, recommended) or apply silently (design F6.1)? See
+  `docs/issues/184/triage.md`.
 ## Deviations from plan
 - #186's fixtures and sample used `[^n1]` as a placeholder with no note,
   which B1 refuses: escaped to `\[^n1]` in `content/samples/emphasis-mixed.json`,
