@@ -1,17 +1,18 @@
 # State: #194 feat(reader): notes syntax in the authoring aid
 - Path: full
-- Phase: implementation
+- Phase: validation
 - Branch: feat/194-author-notes-syntax
 - PR: #196 (draft, base feat/190-reader-section-repeat)
 - Plan approved by user: yes (Gate 2, 2026-12-09)
 - Security-sensitive: no (local offline CLI; output still strictly validated by the reader)
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
 - Stacked on #193 (feat/190-reader-section-repeat), merge bottom-up (#193 -> #192 -> #191 -> #189)
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: opus (NEXT_MODEL from pm) → DONE
 - engineer implement: opus (rule: architect Implementer model) → DONE
+- qa review: sonnet (NEXT_MODEL from engineer) → PASS
 ## Gate 1 decisions (user, 2026-12-09)
 - Q1: option A, `^<id> <title> | <text>`, one line per note, anywhere on its page, file order; `\^` escapes a leading `^` under schema 3 only.
 - Q2: unreferenced note = warning with line number, output still written.
@@ -27,3 +28,5 @@
 - The #186 inline helper is the existing `Parser.checkRichText` / `checkPlainField`; `plainFieldWarning` gained the field `note title`.
 - The README had no "#184: authoring aid has no notes syntax yet" sentence to remove; the convert test that asserted the reader's refusal of a marker now asserts the aid's own error.
 - AC4 byte-identity is pinned by SHA-256 of each existing fixture's output, taken from the pre-#194 aid (a4a9a5f) and verified identical (output, warnings and source map) before pinning.
+## QA verdict (round 1)
+- PASS: 15\/15 acceptance criteria met; reader tests, typecheck, build green; root lint fails only on ADR 0040 (stack A, #190). Details in the PR #196 review comment.
