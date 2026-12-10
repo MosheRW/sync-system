@@ -62,6 +62,8 @@ export interface ReadingScreenProps {
    * counts, in memory only (solo, D3). Own taps are announced here either way.
    */
   repeat?: RepeatView;
+  /** A row in the page navigation bar, above the buttons (#185 design 3). */
+  navExtra?: ReactNode;
 }
 
 /** No storage: choices last until the page closes. */
@@ -93,6 +95,7 @@ export function ReadingScreen({
   flagStore = null,
   inGroup = false,
   repeat,
+  navExtra = null,
 }: ReadingScreenProps) {
   const { t, format } = useI18n();
   const { document: doc } = content;
@@ -321,7 +324,13 @@ export function ReadingScreen({
         </article>
         <div className={styles.overlay}>{overlay}</div>
       </main>
-      <PageNav docDir={docDir} index={nav.index} total={total} onAction={nav.perform} />
+      <PageNav
+        docDir={docDir}
+        index={nav.index}
+        total={total}
+        onAction={nav.perform}
+        extra={navExtra}
+      />
     </>
   );
 

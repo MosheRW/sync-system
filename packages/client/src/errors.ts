@@ -75,7 +75,10 @@ export type RequestKind =
   | 'member.remove'
   | 'leader.activity'
   | 'keepalive.ack'
-  | 'leader.takeBack';
+  | 'leader.takeBack'
+  | 'finished.set'
+  | 'finished.enable'
+  | 'finished.disable';
 
 interface KnownDetails {
   PROTOCOL_TOO_OLD: { minProtocolVersion?: number };
@@ -191,6 +194,9 @@ export const ACTION_MESSAGES: {
     'leader.activity': 'Too many leader activity signals',
     'keepalive.ack': 'Too many keep-alive answers',
     'leader.takeBack': 'Too many take-backs',
+    'finished.set': 'Too many finished presses; try again in a moment',
+    'finished.enable': 'Too many times turning on the finished button',
+    'finished.disable': 'Too many times turning off the finished button',
   },
   NOT_LEADER: {
     'position.update': 'Only the leader can update the position',
@@ -207,6 +213,8 @@ export const ACTION_MESSAGES: {
     'member.remove': 'Only the leader can remove members',
     'leader.activity': 'Only the leader can send leader activity',
     'keepalive.ack': 'Only the leader can answer the keep-alive',
+    'finished.enable': 'Only the leader can turn on the finished button',
+    'finished.disable': 'Only the leader can turn off the finished button',
   },
 };
 

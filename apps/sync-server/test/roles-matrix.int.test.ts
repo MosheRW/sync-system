@@ -39,6 +39,8 @@ const ACTIONS: Array<[string, Record<string, unknown>]> = [
   ['member.remove', { type: 'member.remove', participantId: PID }],
   ['leader.activity', { type: 'leader.activity' }],
   ['keepalive.ack', { type: 'keepalive.ack' }],
+  ['finished.enable', { type: 'finished.enable' }],
+  ['finished.disable', { type: 'finished.disable' }],
 ];
 
 /** The next frame of `type`, skipping any other frame in between. */

@@ -442,6 +442,20 @@ export const en = {
   repeatResetTitle: 'Reset the counter?',
   repeatResetBody: 'Everyone in the group will see it go back to 0.',
   repeatResetConfirm: 'Reset',
+  // #185 finished button (design 7)
+  finishedButton: 'Finished',
+  finishedCount: '{finished}/{total} finished',
+  finishedCountSpoken: '{finished} of {total} finished',
+  finishedTooFast: 'Too fast. Try again in a moment.',
+  finishedSwitchLabel: 'Finished button for members',
+  finishedSwitchHint:
+    'Members can tell you quietly when they have finished a page. You only see a count.',
+  finishedOn: 'On',
+  finishedOff: 'Off',
+  announceFinishedOn: 'Finished button is on for members.',
+  announceFinishedOff: 'Finished button is off for members.',
+  announceFinishedAll: 'Everyone has finished this page.',
+  announceFinishedMemberOff: 'The leader turned off the finished button.',
 };
 
 export type Messages = { readonly [K in keyof typeof en]: string };

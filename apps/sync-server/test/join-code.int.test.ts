@@ -235,6 +235,7 @@ describe('join by group code and door code (#10 AC14, AC15)', () => {
       metadata: { c: 1 },
       token: expect.any(String) as string,
       leaderOnline: true,
+      finished: { enabled: true, round: 0 },
       hasPosition: false,
     });
     const claims = decodeTokenClaims((reply as { token: string }).token);

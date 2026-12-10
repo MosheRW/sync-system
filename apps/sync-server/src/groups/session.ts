@@ -22,6 +22,9 @@ import type {
   LeaderActivityMessage,
   KeepAliveAckMessage,
   LeaderTakeBackMessage,
+  FinishedSetMessage,
+  FinishedEnableMessage,
+  FinishedDisableMessage,
 } from '@mosherw/sync-system-protocol';
 import type { AppConfig } from '../apps/app-registry.js';
 
@@ -138,6 +141,13 @@ export interface GroupActions {
   ): Promise<ServerMessage>;
   /** The leader displaced by the last handoff takes the lead back (#13 AC24, #32). */
   takeBack(session: Session, message: LeaderTakeBackMessage): Promise<ServerMessage>;
+  /** A member sets or clears its own finished flag (#185). */
+  setFinished(session: Session, message: FinishedSetMessage): Promise<ServerMessage>;
+  /** The leader turns the finished button on or off (#185). */
+  setFinishedEnabled(
+    session: Session,
+    message: FinishedEnableMessage | FinishedDisableMessage,
+  ): Promise<ServerMessage>;
   /** Runs the disconnect rules (member removal, group end). */
   disconnect(session: Session): Promise<void>;
 }

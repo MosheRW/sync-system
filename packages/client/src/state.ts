@@ -98,6 +98,11 @@ export type GroupState =
       readonly leader: LeaderLifecycle;
       /** This member is the displaced leader and may take the lead back (#13 AC24). */
       readonly takeBackAvailable: boolean;
+      /**
+       * The finished button (#185); `null` when the server does not support
+       * it, so the app shows nothing.
+       */
+      readonly finished: FinishedState | null;
     }
   | {
       /** Dropped; resuming with the stored token after the reconnect. */
@@ -298,6 +303,8 @@ export interface SyncClientEvents {
   viceChanged: ViceChangedEvent;
   /** The group was locked or unlocked (#13 AC29). */
   lockChanged: LockChangedEvent;
+  /** The leader turned the finished button on or off (#185). */
+  finishedEnabledChanged: FinishedEnabledChangedEvent;
   /** Leader: the keep-alive prompt (#13 AC16). */
   keepAlive: KeepAliveEvent;
   /** Leader: an activity answered the prompt (#13 AC16). */
@@ -352,6 +359,37 @@ export interface ViceChangedEvent {
 export interface LockChangedEvent {
   readonly groupId: string;
   readonly locked: boolean;
+}
+
+/** The finished button of the active group (#185). */
+export interface FinishedState {
+  /** The leader's switch: members have the button only while it is on. */
+  readonly enabled: boolean;
+  /**
+   * Member: the own flag as last confirmed by the server, or the value of a
+   * press still in flight (optimistic). Always false for a leader.
+   */
+  readonly pressed: boolean;
+  /**
+   * Leader: how many connected members have finished the current page, of
+   * how many (the leader excluded); null until a count arrives, while off,
+   * and always for a member.
+   */
+  readonly count: { readonly finished: number; readonly total: number } | null;
+}
+
+export interface FinishedEnabledChangedEvent {
+  readonly groupId: string;
+  readonly enabled: boolean;
+}
+
+/** Options of `updatePosition()` (#185). */
+export interface UpdatePositionOptions {
+  /**
+   * The update stays on the same page: members' finished flags are kept.
+   * Omit it for a page move, which clears them.
+   */
+  readonly keepFinished?: boolean;
 }
 
 export interface RemovedEvent {
