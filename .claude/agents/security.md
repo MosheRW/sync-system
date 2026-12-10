@@ -56,7 +56,8 @@ verifies each finding independently afterwards.
 
 ## PLAN mode (sequential, before Gate 2)
 1. `git switch <branch> && git pull --ff-only`
-2. Load the `backend` skill (and `frontend` if client code is involved) for the
+2. Load the `backend` skill (and `frontend` if client code is involved, and
+   `release` if Dockerfiles, compose, `deploy/` or release files are) for the
    project's patterns. Read `spec.md`, `design.md` (if any), `architecture.md`,
    and any ADRs it references, especially its
    "Security-sensitive areas" section. Look at the existing code it will touch.
@@ -99,7 +100,9 @@ QA is working in the same checkout at the same time, so:
    Triage scanner output: drop false positives (say why in one line), and
    rate the rest with the scale above. Never paste a secret value. Point to
    file:line and say it's redacted.
-3. **Manual review** of `gh pr diff <M>` against the checklist above. If
+3. **Manual review** of `gh pr diff <M>` against the checklist above (plus
+   the `release` skill's checklist if Dockerfiles, compose, `deploy/` or
+   release files changed). If
    `security.md` exists (plan mode ran), verify every required control is
    implemented.
 4. **Verdict:** `FAIL` if any critical/high finding, else `PASS`
