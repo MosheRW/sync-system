@@ -18,6 +18,7 @@ import { useScrollAnchor } from '../navigation/use-scroll-anchor.js';
 import { useRepeatCounts } from '../repeat/use-repeat-counts.js';
 import { type RepeatView, countInfo } from '../repeat/view.js';
 import { AllHiddenNotice, pageFlags } from './AllHiddenNotice.js';
+import { bannerText } from './banner-text.js';
 import { PageView, visibleBlocks } from './ContentBlock.js';
 import { LiveAnnouncer } from './LiveAnnouncer.js';
 import { PageNav } from './PageNav.js';
@@ -87,7 +88,7 @@ function bannerSection(
 ): BannerSection | null {
   const heading = shown.find(({ block }) => (block.type ?? 'paragraph') === 'heading')?.block;
   if (heading === undefined) return null;
-  const text = (heading.text ?? '').replace(/\s*[\r\n]+\s*/g, ' ');
+  const text = bannerText(heading.text ?? '');
   return { text, dir: blockDir(doc, page, heading), lang: effectiveLang(doc, page, heading) };
 }
 
@@ -225,8 +226,12 @@ export function ReadingScreen({
   );
   const shown = visibleBlocks(page, flags.on);
   const allHidden = shown.length === 0;
-  // Banner line 2 (#183 design 5.1): the page's first visible heading.
-  const section = spreadDoc ? bannerSection(doc, page, shown) : null;
+  // Banner line 2 (#183 design 5.1): the page's first visible heading, kept
+  // across re-renders (count taps, announcements) of the same page.
+  const section = useMemo(
+    () => (spreadDoc ? bannerSection(doc, page, visibleBlocks(page, flags.on)) : null),
+    [spreadDoc, doc, page, flags.on],
+  );
   const allHiddenRef = useRef(allHidden);
   allHiddenRef.current = allHidden;
   const screenRef = useRef<HTMLDivElement>(null);
