@@ -1,0 +1,106 @@
+/* Finished button (#185 design 3-5): the nav row, the member's button, the
+   leader's count, and the switch row in the leader controls. Tokens only. */
+
+/* ---- Nav row: rendered only when it has content ---- */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--size-target);
+  max-inline-size: calc(var(--measure-text) + 2 * var(--space-8));
+  margin-inline: auto;
+  padding-block: var(--space-1);
+  padding-inline: var(--space-2);
+}
+
+.note {
+  flex-basis: 100%;
+  margin: 0;
+  text-align: center;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+
+/* ---- Member button (5) ---- */
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: var(--size-target);
+  padding-inline: var(--space-6);
+  border: var(--hairline) solid var(--color-accent);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  font-weight: var(--weight-strong);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--easing);
+}
+
+.button:hover {
+  background: var(--color-accent-subtle);
+}
+
+.button[aria-pressed='true'] {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.button:focus-visible {
+  outline: var(--focus-ring) solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* Not connected: muted and unpressed, still focusable. */
+.offline,
+.offline:hover {
+  border-color: var(--color-border);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+/* The check's space is kept so the width doesn't jump. */
+.check {
+  flex: none;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  visibility: hidden;
+}
+
+.button[aria-pressed='true'] .check,
+.all .check {
+  visibility: visible;
+}
+
+/* ---- Leader count (5) ---- */
+.count {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm-lh);
+}
+
+.all {
+  color: var(--color-positive);
+  font-weight: var(--weight-strong);
+}
+
+/* The second count, in the Group sheet's stack. */
+.sheetCount {
+  justify-content: flex-start;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button {
+    transition: none;
+  }
+}

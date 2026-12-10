@@ -50,6 +50,8 @@ export interface LifecycleHost {
   codesPayload(record: GroupRecord): JoinCodesPayload;
   /** The whole roster for the leader. */
   rosterSnapshot(record: GroupRecord): ServerMessage;
+  /** The finished count for a new leader, after its frames (#185). */
+  finishedLeadGained(leader: Target, record: GroupRecord): void;
   /** Re-sends pending approval requests and a running door pause to a new leader. */
   onLeaderReturn(leader: Target, record: GroupRecord): Promise<void>;
   /** Restarts the leader-token refresh where the new leader `pid` is attached. */
@@ -430,6 +432,7 @@ export class LifecycleService {
     if (leader !== undefined) {
       if (reason !== 'take_back') this.host.deliverLater(leader, granted);
       this.host.deliverLater(leader, this.host.rosterSnapshot(record));
+      this.host.finishedLeadGained(leader, record);
       await this.host.onLeaderReturn(leader, record);
     }
     if (oldSession !== undefined) {

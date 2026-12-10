@@ -8,10 +8,11 @@ import {
   effectiveOption,
 } from '../direction/effective.js';
 import { useI18n } from '../i18n/index.js';
-import type { RepeatView } from '../repeat/view.js';
+import type { CountInfo, RepeatView } from '../repeat/view.js';
 import readingStyles from './ReadingScreen.module.css';
 import { InlineText, type RenderNote, useFirstWordSplit, useRichText } from './InlineText.js';
-import { RepeatCounter, verseName } from './RepeatCounter.js';
+import { countedName } from '../repeat/name.js';
+import { RepeatCounter } from './RepeatCounter.js';
 import styles from './Verses.module.css';
 
 /**
@@ -237,13 +238,7 @@ export function VerseBlock({
   return (
     <div className={styles.verseRow}>
       {verse}
-      <Counter
-        info={info}
-        label={block.label}
-        view={repeat!}
-        pageIndex={pageIndex!}
-        blockIndex={index!}
-      />
+      <Counter info={info} view={repeat!} pageIndex={pageIndex!} blockIndex={index!} />
     </div>
   );
 }
@@ -309,13 +304,11 @@ function SpreadParts({
 
 function Counter({
   info,
-  label,
   view,
   pageIndex,
   blockIndex,
 }: {
-  info: { count: number; total: number; verseNumber: number };
-  label: string | undefined;
+  info: CountInfo;
   view: RepeatView;
   pageIndex: number;
   blockIndex: number;
@@ -328,7 +321,7 @@ function Counter({
       total={info.total}
       mode={view.mode}
       pending={view.pending}
-      verseName={verseName(label, info.verseNumber, t, format)}
+      itemName={countedName(info.item, t, format)}
       onCount={
         view.mode === 'interactive' && onCount !== undefined
           ? () => onCount(pageIndex, blockIndex)

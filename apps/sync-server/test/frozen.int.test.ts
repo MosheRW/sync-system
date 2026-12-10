@@ -133,6 +133,7 @@ describe('member resume into a frozen group (#7 A3)', () => {
       type: 'position.updated',
       groupId: group.groupId,
       position: { page: 4 },
+      finishedRound: expect.any(Number) as number,
     });
   });
 });

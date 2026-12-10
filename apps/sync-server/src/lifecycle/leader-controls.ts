@@ -4,6 +4,8 @@ import {
   type GroupLockMessage,
   type GroupUnlockMessage,
   type ErrorMessage,
+  type FinishedDisableMessage,
+  type FinishedEnableMessage,
   type KeepAliveAckMessage,
   type LeaderActivityMessage,
   type LeaderTakeBackMessage,
@@ -20,6 +22,7 @@ import type { AppConfig } from '../apps/app-registry.js';
 import type { GroupCodes } from '../joins/codes.js';
 import {
   LEADER_ACTIVITY_PER_GROUP_PER_MINUTE,
+  FINISHED_TOGGLES_PER_GROUP_PER_MINUTE,
   LEADER_CONTROL_WINDOW_MS,
   LOCK_CHANGES_PER_GROUP_PER_MINUTE,
   MEMBER_REMOVALS_PER_GROUP_PER_MINUTE,
@@ -86,6 +89,8 @@ export interface LeaderControlsHost {
   ): Promise<ServerMessage>;
   /** Swaps the lead to the requester (6.6 take-back); returns `leader.granted`. */
   takeBackFor(session: Session, record: GroupRecord, pid: string): Promise<ServerMessage>;
+  /** The leader's finished count may have changed in this task (#185). */
+  finishedCountChanged(record: GroupRecord): void;
   now(): number;
 }
 
@@ -113,6 +118,8 @@ export class LeaderControls {
   private readonly activityLimiter: SlidingWindowRateLimiter;
   /** leader.takeBack per group (#13 8.2). */
   private readonly takeBackLimiter: SlidingWindowRateLimiter;
+  /** finished.enable / finished.disable per group (#185). */
+  private readonly finishedLimiter: SlidingWindowRateLimiter;
 
   constructor(
     private readonly host: LeaderControlsHost,
@@ -124,6 +131,7 @@ export class LeaderControls {
     this.removeLimiter = new SlidingWindowRateLimiter(now, LEADER_CONTROL_WINDOW_MS);
     this.activityLimiter = new SlidingWindowRateLimiter(now, LEADER_CONTROL_WINDOW_MS);
     this.takeBackLimiter = new SlidingWindowRateLimiter(now, LEADER_CONTROL_WINDOW_MS);
+    this.finishedLimiter = new SlidingWindowRateLimiter(now, LEADER_CONTROL_WINDOW_MS);
   }
 
   /**
@@ -277,6 +285,58 @@ export class LeaderControls {
   }
 
   /**
+   * finished.enable / finished.disable (#185, security C5): like the lock,
+   * idempotent, the per-group limiter inside the locked task. A change
+   * clears every flag, raises the round and tells every member; switched
+   * on, the leader then gets the count (0 of the members). The reply and
+   * the member event carry only `enabled` and `round` (C6).
+   */
+  setFinishedEnabled(
+    session: Session,
+    message: FinishedEnableMessage | FinishedDisableMessage,
+  ): Promise<ServerMessage> {
+    const enabled = message.type === 'finished.enable';
+    return this.host.asLeader(session, message.type, async (record) => {
+      const rate = this.finishedLimiter.tryAcquire(
+        groupKey(record),
+        FINISHED_TOGGLES_PER_GROUP_PER_MINUTE,
+      );
+      if (!rate.ok) {
+        return actionErrorMessage(ErrorCode.RATE_LIMITED, message.type, {
+          details: { retryAfterMs: rate.retryAfterMs },
+        });
+      }
+      let current = record;
+      if (record.finished.enabled !== enabled) {
+        current = await this.host.patch(record, {
+          finished: { enabled, round: record.finished.round + 1, pids: [] },
+        });
+        this.host.toMembers(current, {
+          type: 'finished.changed',
+          groupId: current.id,
+          enabled,
+          round: current.finished.round,
+        });
+        if (enabled) this.host.finishedCountChanged(current);
+        this.logger.info(
+          {
+            event: enabled ? 'finished_enabled' : 'finished_disabled',
+            namespace: record.appNamespace,
+            groupRef: groupRef(record.id),
+          },
+          enabled ? 'finished button on' : 'finished button off',
+        );
+      }
+      return {
+        type: 'finished.changed',
+        groupId: current.id,
+        enabled: current.finished.enabled,
+        round: current.finished.round,
+      };
+    });
+  }
+
+  /**
    * vice.set (#13 AC10, Q3.4): the target must be on the roster, connected,
    * not the leader and not blocked. One vice at most: a new one replaces the
    * old one. Only the old and the new vice are told (Q3.3).
@@ -357,6 +417,7 @@ export class LeaderControls {
     this.removeLimiter.forget(`${namespace}:${groupId}`);
     this.activityLimiter.forget(`${namespace}:${groupId}`);
     this.takeBackLimiter.forget(`${namespace}:${groupId}`);
+    this.finishedLimiter.forget(`${namespace}:${groupId}`);
   }
 
   /** Server shutdown (#13 RC2). */
@@ -366,6 +427,7 @@ export class LeaderControls {
     this.removeLimiter.clear();
     this.activityLimiter.clear();
     this.takeBackLimiter.clear();
+    this.finishedLimiter.clear();
   }
 
   /** Number of tracked limiter keys. For tests only. */
@@ -375,7 +437,8 @@ export class LeaderControls {
       this.lockLimiter.size +
       this.removeLimiter.size +
       this.activityLimiter.size +
-      this.takeBackLimiter.size
+      this.takeBackLimiter.size +
+      this.finishedLimiter.size
     );
   }
 }

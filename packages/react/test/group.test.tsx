@@ -47,6 +47,20 @@ describe('usePosition (AC23)', () => {
     expect(values.at(-1)).toMatchObject({ hasPosition: true, position: { page: 3 }, error: null });
   });
 
+  it('passes keepFinished through to the core (#185)', () => {
+    const client = new FakeSyncClient();
+    const values = track(usePosition, client);
+    act(() => client.lead('g-1'));
+    act(() => {
+      values.at(-1)!.updatePosition({ page: 3 });
+      values.at(-1)!.updatePosition({ page: 3, repeat: 2 }, { keepFinished: true });
+    });
+    expect(client.calls.get('updatePosition')).toEqual([
+      [{ page: 3 }],
+      [{ page: 3, repeat: 2 }, { keepFinished: true }],
+    ]);
+  });
+
   it('a member gets a typed NOT_LEADER result, not a throw', () => {
     const client = new FakeSyncClient();
     const values = track(usePosition, client);

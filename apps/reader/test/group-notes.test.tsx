@@ -95,6 +95,8 @@ describe('leader (ADR 0038 E1 "Leader")', () => {
     expect(sent(client).at(-1)).toEqual({ v: 3, pageIndex: 0, notes: [0, 1] });
     fireEvent.click(title(/The wind/));
     expect(sent(client).at(-1)).toEqual({ v: 3, pageIndex: 0, notes: [0] });
+    // A same-page update keeps the members' finished flags (#185, F1).
+    expect(client.args('updatePosition')[1]).toEqual({ keepFinished: true });
   });
 
   it('a marker opens the note for everyone', async () => {
@@ -108,6 +110,7 @@ describe('leader (ADR 0038 E1 "Leader")', () => {
     fireEvent.click(title(/The oak/));
     fireEvent.keyDown(document, { key: 'ArrowRight' });
     expect(sent(client).at(-1)).toEqual({ v: 3, pageIndex: 1, notes: [] });
+    expect(client.args('updatePosition')[1]).toEqual({ keepFinished: false });
     fireEvent.keyDown(document, { key: 'ArrowLeft' });
     expect(sent(client).at(-1)).toEqual({ v: 3, pageIndex: 0, notes: [] });
     expect(expanded()).toEqual([false, false, false, false]);

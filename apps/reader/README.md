@@ -926,6 +926,94 @@ Example (invented text; `samples/notes-mixed.json` is a longer one):
 }
 ```
 
+### Counted sections
+
+A version 3 page can group several blocks into a **counted section**
+([ADR 0040](../../docs/decisions/0040-counted-sections-in-schema-v3.md),
+#190): a passage recited a number of times as a whole, with one repeat
+counter at its end. It works like a verse `repeat` (see
+[Repeat counters in a group](#repeat-counters-in-a-group)), for a passage
+instead of one verse.
+
+```ts
+interface SectionBlockV3 {
+  type: 'section';
+  repeat: number; // 2 to 1000
+  blocks: ChildBlockV3[]; // 1 or more: paragraph, heading, verse or instruction
+  label?: string; // 1 to 80 characters, never shown: the counter's name only
+  when?: string; // a declared flag: the whole section is shown only while it is on
+}
+```
+
+| Field    | Rule                                                                                                                         |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `repeat` | Required, a whole number from 2 to 1000                                                                                      |
+| `blocks` | Required, 1 or more blocks of any type but `section`; the page's blocks, counting the ones inside sections, are at most 1000 |
+| `label`  | 1 to 80 characters, the short-label rules (no bidi controls); a verse `label` stays 1 to 32                                  |
+| `when`   | A declared flag ID, as on any block                                                                                          |
+
+- A section takes only these five fields. `dir`, `lang`, `layout`, `text`
+  and the display options are refused on it (unknown field); its blocks
+  inherit them from the page as if the section weren't there, and may set
+  their own.
+- Not allowed, each refused with its page, block and inner block, for
+  example `Page 2, block 3, inner block 1`:
+  - a section inside a section: `a section cannot contain another section`;
+  - a verse with its own `repeat` inside a section: `a verse inside a counted section cannot have its own repeat`;
+  - a `when` on a block inside a section: `a block inside a section cannot have its own condition; put "when" on the section`;
+  - `blocks` on any block but a section: `unknown field "blocks"`;
+  - more than 1000 blocks on a page, counting the blocks inside sections:
+    `has more than 1000 blocks, counting the blocks inside sections`.
+- Every other rule applies to a section's blocks as to any block: their
+  fields, lengths, `layout`, bold and italic, and note markers.
+- **Name.** The counter is named by the section's `label`; else by its first
+  heading whose text isn't blank, anywhere in the section (cut to 80
+  characters); else "section n" ("קטע n"), where n counts the page's
+  sections in the file, hidden ones included.
+- **Hidden.** A section whose flag is off shows nothing (no blocks, no line,
+  no counter) and keeps its count.
+- **One shared cap.** Verses with `repeat` and sections share one cap of 256
+  counted items per book: `has more than 256 counted verses and sections`.
+- On screen, a thin line in the margin marks the section's extent (accent
+  coloured once the count is done) and the counter sits in its own row after
+  the section's last block, at the end of the line. Before the first count
+  the place of Reset is kept free, so the counter doesn't move under your
+  finger.
+
+Example (invented text, two passages recited 7 times each;
+`samples/sections-mixed.json` is a longer one):
+
+```json
+{
+  "schemaVersion": 3,
+  "contentId": "acme/two-passages",
+  "lang": "en",
+  "pages": [
+    {
+      "blocks": [
+        {
+          "type": "section",
+          "repeat": 7,
+          "blocks": [
+            { "type": "heading", "text": "Passage A" },
+            { "text": "The kettle hums on the stove." }
+          ]
+        },
+        {
+          "type": "section",
+          "repeat": 7,
+          "label": "Garden lines",
+          "blocks": [
+            { "type": "verse", "text": "The gate is open." },
+            { "type": "verse", "text": "The path is wet." }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
 ## Fingerprint
 
 The app computes the fingerprint of every text it loads; a file never declares
@@ -1123,6 +1211,71 @@ invented text):
 ```
 
 Fingerprint: `44b11f4095d62ed2ac0d24e1f7973f2ac4343955bb634682d3d41d9dd7e534fb`
+
+Counted sections change nothing either: a section and its `blocks` are
+hashed like any block. Test vector
+(`test/fixtures/fingerprint-vector-v3-sections.json`, invented text):
+
+```json
+{
+  "schemaVersion": 3,
+  "contentId": "acme/fingerprint-vector-v3-sections",
+  "title": "Two passages",
+  "lang": "en",
+  "flags": [{ "id": "extra", "label": "Extra lines" }],
+  "pages": [
+    {
+      "blocks": [
+        { "type": "heading", "text": "A quiet morning" },
+        {
+          "type": "section",
+          "repeat": 7,
+          "blocks": [
+            { "type": "heading", "text": "Passage A" },
+            { "type": "paragraph", "text": "The kettle hums on the *stove*[^tea]." }
+          ]
+        },
+        {
+          "type": "section",
+          "repeat": 7,
+          "label": "Garden lines",
+          "blocks": [
+            { "type": "verse", "label": "1", "text": "The gate is open." },
+            { "type": "verse", "parts": ["The path is wet", "and the grass is long."] },
+            { "type": "instruction", "text": "Pause here." }
+          ]
+        },
+        { "type": "verse", "text": "A bird on the fence.", "repeat": 3 },
+        {
+          "type": "section",
+          "repeat": 2,
+          "when": "extra",
+          "blocks": [{ "type": "paragraph", "text": "One more line." }]
+        }
+      ],
+      "notes": [{ "id": "tea", "title": "Tea", "text": "Mint, **no** sugar." }]
+    },
+    {
+      "dir": "rtl",
+      "lang": "he",
+      "layout": "spread",
+      "blocks": [
+        {
+          "type": "section",
+          "repeat": 7,
+          "blocks": [
+            { "type": "heading", "text": "קטע הגשם" },
+            { "type": "verse", "text": "הגשם יורד על הגג." },
+            { "type": "verse", "text": "והרוח עוברת בחלון." }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+Fingerprint: `f80630a2b9c43ad82fd22c166567289b930a864daa99a781261f63a65cef57df`
 
 ### Group metadata and comparison
 
@@ -1408,6 +1561,9 @@ The path[^path] turns left | at the bridge[^bridge] by the mill
 - Without `schema: 3`, lines starting with `^` stay verses as before,
   except one in the exact note shape, which is an error.
 
+The line format has no section syntax yet: add counted sections to the JSON
+afterwards.
+
 Not in this version: page- or block-level `dir`/`lang` (write those in the
 JSON afterwards), paragraph blocks, comments. A `|` with a space on each
 side can't be written inside a verse's text; `|` without spaces is ordinary
@@ -1583,8 +1739,9 @@ notes always sends v3, also on a page move (`"notes": []`); books without
 notes send v1 or v2 exactly as before.
 
 `pageIndex` is the zero-based page of the loaded book. `counts[k]` is the
-count of the k-th verse with `repeat` in the whole file, in document order
-(pages in order, blocks in order), including verses a flag hides. A book
+count of the k-th counted item in the whole file: a verse with `repeat` or a
+counted section (#190, one shared list), in document order (pages in order,
+blocks in order), including items a flag hides. A book
 without `repeat` always sends exactly v1, byte for byte as before, so nothing
 changes for existing books or older readers. A book with `repeat` always
 sends v2. This reader accepts all three.
@@ -1593,7 +1750,7 @@ A received position is checked in two steps. First its shape: a plain object
 with exactly the keys of its version, `v` 1 or 2, a page inside the book, and
 for v2 a real array of 1 to 256 whole numbers from 0 to 1000. Anything else is
 ignored: no move, no prompt. Then the counts against the book: as many as the
-book's verses with `repeat`, and none above that verse's `N`. If they don't
+book's counted verses and sections, and none above that item's `N`. If they don't
 fit (a different version of the book) the page is still followed and the
 counts are ignored; the last good counts stay. The same goes for `notes`:
 each index must be below that page's note count in the member's book, or the
@@ -1604,7 +1761,7 @@ server never reads it.
 
 The largest v2 position (page 4999, 256 counts of 1000) is 1315 bytes and
 the largest v3 (the same plus 20 open notes) is 1375 bytes, so a book with
-`repeat` or notes needs the app's `maxMessageBytes` to be **at least 1400**
+`repeat`, counted sections or notes needs the app's `maxMessageBytes` to be **at least 1400**
 on the sync server (the default is 4096). Below that every position of such a
 book is refused: starting a group says the text's group data is too large for
 the group service, and a leader's counts stay "not sent yet".
@@ -1628,7 +1785,12 @@ the group service, and a leader's counts stay "not sent yet".
 - While previewing, the leader's badges are read-only and nothing is sent;
   Bring group here sends the page with the current counts.
 - Changes made by the leader are announced to members at most once a second
-  (a completion is never dropped), only for verses on the page they view.
+  (a completion is never dropped), only for verses and sections on the page
+  they view.
+- A counted section's counter behaves exactly like a verse's, on your own and
+  in a group (leader only, late joiners, offline counts, Reset). A count or a
+  Reset is an update of the same page, so it keeps members' "Finished"
+  marks.
 
 #### Notes in a group
 

@@ -47,6 +47,7 @@ const leader: GroupState = {
   locked: false,
   leader: { status: 'online' },
   takeBackAvailable: false,
+  finished: null,
 };
 const member: GroupState = { ...leader, role: 'member' };
 const memberLeaderOffline: GroupState = { ...leader, role: 'member', leaderOnline: false };

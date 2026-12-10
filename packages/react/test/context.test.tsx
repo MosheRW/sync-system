@@ -35,6 +35,7 @@ const PUBLIC_HOOKS: Record<string, () => unknown> = {
   useRoster: () => api.useRoster(),
   useViceLeader: () => api.useViceLeader(),
   useGroupLock: () => api.useGroupLock(),
+  useFinished: () => api.useFinished(),
   useMemberRemoval: () => api.useMemberRemoval(),
   useKeepAlive: () => api.useKeepAlive(),
   useHandoffMode: () => api.useHandoffMode(),

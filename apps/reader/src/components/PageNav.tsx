@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { Direction } from '../content/schema.js';
 import { useI18n } from '../i18n/index.js';
 import { type NavAction, buttonSides } from '../navigation/input-map.js';
@@ -8,6 +9,8 @@ export interface PageNavProps {
   index: number;
   total: number;
   onAction: (action: NavAction) => void;
+  /** A row between the progress bar and the buttons (#185: the finished button or count). */
+  extra?: ReactNode;
 }
 
 function Chevron({ points }: { points: 'left' | 'right' }) {
@@ -26,7 +29,7 @@ function Chevron({ points }: { points: 'left' | 'right' }) {
 }
 
 /** Thin progress bar; fills from the document's start side (design.md section 5). */
-export function PageProgress({ docDir, index, total }: Omit<PageNavProps, 'onAction'>) {
+export function PageProgress({ docDir, index, total }: Omit<PageNavProps, 'onAction' | 'extra'>) {
   return (
     <progress
       className={styles.progress}
@@ -46,7 +49,7 @@ export function PageProgress({ docDir, index, total }: Omit<PageNavProps, 'onAct
  * physical direction of travel. At the ends a button stays focusable with
  * `aria-disabled` and does nothing.
  */
-export function PageNav({ docDir, index, total, onAction }: PageNavProps) {
+export function PageNav({ docDir, index, total, onAction, extra = null }: PageNavProps) {
   const { t, dir: uiDir } = useI18n();
   const sides = buttonSides(docDir);
 
@@ -76,6 +79,7 @@ export function PageNav({ docDir, index, total, onAction }: PageNavProps) {
   return (
     <nav className={styles.nav} aria-label={t.pagesNav}>
       <PageProgress docDir={docDir} index={index} total={total} />
+      {extra}
       <div className={styles.navButtons} dir="ltr">
         {button('left')}
         {button('right')}

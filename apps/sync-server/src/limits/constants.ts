@@ -121,6 +121,37 @@ export const LOCK_CHANGES_PER_GROUP_PER_MINUTE = 10;
 /** vice.set and vice.clear per group per window (#13 8.2, Q-E). */
 export const VICE_CHANGES_PER_GROUP_PER_MINUTE = 10;
 
+/**
+ * finished.set per connection per window (#185, ADR 0039): a person
+ * toggling, with room for mistakes and double taps. Checked before the
+ * group lock, so a refused press costs nothing.
+ */
+export const FINISHED_SETS_PER_CONNECTION_PER_WINDOW = 10;
+
+/** Window of the per-connection finished.set limiter (#185). */
+export const FINISHED_SET_WINDOW_MS = 10_000;
+
+/**
+ * finished.set per group per window, per instance (#185, Gate 2, security
+ * F1): bounds the locked tasks presses can queue on one group, so they
+ * cannot delay the leader's page turns. Checked after the per-connection
+ * limit, before the group lock.
+ */
+export const FINISHED_SETS_PER_GROUP_PER_WINDOW = 20;
+
+/** Window of the per-group finished.set limiter (#185). */
+export const FINISHED_GROUP_WINDOW_MS = 1_000;
+
+/** finished.enable and finished.disable per group per window (#185, like the lock). */
+export const FINISHED_TOGGLES_PER_GROUP_PER_MINUTE = 10;
+
+/**
+ * Least time between two `finished.count` frames to the leader, per group
+ * per instance (#185 C2): the first change goes out at once, later ones as
+ * one trailing frame with the current value.
+ */
+export const FINISHED_COUNT_INTERVAL_MS = 250;
+
 /** How often expired ended-group refs are swept. */
 export const ENDED_SWEEP_MS = 60_000;
 

@@ -114,6 +114,7 @@ const schemas = buildJitless(() => {
     type: z.literal('position.update'),
     reqId,
     position: opaqueValue,
+    keepFinished: z.boolean().optional(),
   });
 
   const inboundToken = z.string().max(MAX_TOKEN_LENGTH);
@@ -134,6 +135,7 @@ const schemas = buildJitless(() => {
     handoff: z.enum(HANDOFF_MODES).optional(),
     viceId: z.string().regex(PARTICIPANT_ID_PATTERN).optional(),
     locked: z.boolean().optional(),
+    finishedEnabled: z.boolean().optional(),
     displayName: displayName.optional(),
   });
 
@@ -167,6 +169,17 @@ const schemas = buildJitless(() => {
   const leaderActivitySchema = z.object({ type: z.literal('leader.activity'), reqId });
   const keepAliveAckSchema = z.object({ type: z.literal('keepalive.ack'), reqId });
   const takeBackSchema = z.object({ type: z.literal('leader.takeBack'), reqId });
+  // #185: only the flag and the round; any other field (a participant ID, a
+  // group ID, a count) is stripped and never read.
+  const finishedRound = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+  const finishedSetSchema = z.object({
+    type: z.literal('finished.set'),
+    reqId,
+    finished: z.boolean(),
+    round: finishedRound,
+  });
+  const finishedEnableSchema = z.object({ type: z.literal('finished.enable'), reqId });
+  const finishedDisableSchema = z.object({ type: z.literal('finished.disable'), reqId });
 
   const clientMessageSchema = z.discriminatedUnion('type', [
     helloSchema,
@@ -192,6 +205,9 @@ const schemas = buildJitless(() => {
     leaderActivitySchema,
     keepAliveAckSchema,
     takeBackSchema,
+    finishedSetSchema,
+    finishedEnableSchema,
+    finishedDisableSchema,
   ]);
 
   const appLimitsSchema = z.object({
@@ -238,6 +254,7 @@ const schemas = buildJitless(() => {
     locked: z.boolean(),
     viceId: z.string().regex(PARTICIPANT_ID_PATTERN).optional(),
     handoff: z.enum(HANDOFF_MODES),
+    finishedEnabled: z.boolean().optional(),
   });
   const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
   const rosterEntry = z.object({
@@ -263,6 +280,7 @@ const schemas = buildJitless(() => {
     leaderOnline: z.boolean(),
     locked: z.boolean(),
     leaderPause: z.object({ cause: pauseCause, graceMs: duration.optional() }).optional(),
+    finished: z.object({ enabled: z.boolean(), round: finishedRound }).optional(),
   };
 
   const groupResumedBase = {
@@ -323,7 +341,12 @@ const schemas = buildJitless(() => {
         .max(MAX_TOKENS_PER_CHECK),
     }),
     z.object({ type: z.literal('position.ack'), reqId }),
-    z.object({ type: z.literal('position.updated'), groupId: z.string(), position: opaqueValue }),
+    z.object({
+      type: z.literal('position.updated'),
+      groupId: z.string(),
+      position: opaqueValue,
+      finishedRound: finishedRound.optional(),
+    }),
     z.object({
       type: z.literal('group.ended'),
       reqId,
@@ -437,6 +460,26 @@ const schemas = buildJitless(() => {
       groupId: z.string(),
       participantId: z.string().regex(PARTICIPANT_ID_PATTERN),
       blockList,
+    }),
+    z.object({
+      type: z.literal('finished.ack'),
+      reqId,
+      groupId: z.string(),
+      finished: z.boolean(),
+      round: finishedRound,
+    }),
+    z.object({
+      type: z.literal('finished.changed'),
+      reqId,
+      groupId: z.string(),
+      enabled: z.boolean(),
+      round: finishedRound,
+    }),
+    z.object({
+      type: z.literal('finished.count'),
+      groupId: z.string(),
+      finished: count,
+      total: count,
     }),
     z.object({
       type: z.literal('error'),

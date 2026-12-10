@@ -49,6 +49,8 @@ export type SyncClientLike = Pick<
   | 'clearViceLeader'
   | 'lockGroup'
   | 'unlockGroup'
+  | 'setFinished'
+  | 'setFinishedEnabled'
   | 'removeMember'
   | 'getBlockList'
   | 'addToBlockList'

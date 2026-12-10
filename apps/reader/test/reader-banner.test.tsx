@@ -118,6 +118,26 @@ describe('banner header (#183 design 5.1)', () => {
     expect(bannerLines()).toHaveLength(1);
   });
 
+  it('takes the first heading of a visible counted section, not of a hidden one (#190)', () => {
+    const section = (heading: string, extra: Json = {}) => ({
+      type: 'section',
+      repeat: 7,
+      blocks: [{ type: 'heading', text: heading }, { text: 'A line of the passage.' }],
+      ...extra,
+    });
+    const book = spreadBook(
+      [
+        { blocks: [section('Passage A'), section('Passage B')] },
+        { blocks: [section('Hidden passage', { when: 'evening' }), section('Passage C')] },
+      ],
+      { flags: [{ id: 'evening', label: 'Evening' }] },
+    );
+    renderReading(book);
+    expect(bannerLines()[1]!.textContent).toBe('Passage A');
+    next();
+    expect(bannerLines()[1]!.textContent).toBe('Passage C');
+  });
+
   it('title only: one line', () => {
     renderReading(spreadBook([{ blocks: [{ text: 'No heading.' }] }]));
     expect(bannerLines().map((el) => [el.className, el.textContent])).toEqual([

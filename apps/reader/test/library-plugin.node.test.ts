@@ -92,6 +92,7 @@ describe('buildLibraryIndex (AC38, AC39, ADR 0005 D1)', () => {
       'samples/pride-and-prejudice-en',
       'samples/psalms-he',
       'samples/repeat-he',
+      'samples/sections-mixed',
       'samples/untitled',
       'samples/verses-he',
     ]);
