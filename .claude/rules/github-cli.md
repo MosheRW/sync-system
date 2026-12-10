@@ -12,6 +12,9 @@
   ```
 - **Board moves** go through the helper only:
   `bash .claude/scripts/board.sh <issue> "<Status>"`
+- **Copilot review:** the orchestrator requests it with
+  `gh pr edit <M> --add-reviewer @copilot` when validation starts. It needs
+  Copilot code review enabled; if the call fails, say so and continue.
 - **Never** run `gh pr merge`, `gh pr review --approve`, `gh issue close`,
   `gh pr close`, or `gh repo delete`. Merging and approving belong to the human.
   (All agents share one GitHub account, which is the PR author, and GitHub
