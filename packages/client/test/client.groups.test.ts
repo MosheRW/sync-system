@@ -71,6 +71,7 @@ describe('createGroup (AC15)', () => {
       locked: false,
       leader: { status: 'online' },
       takeBackAvailable: false,
+      finished: null,
     });
     client.close();
   });

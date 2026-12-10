@@ -187,3 +187,51 @@ describe('RATE_LIMITED re-queue (AC23, M1, L5)', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe('keepFinished merge (#185, ADR 0039)', () => {
+  interface Pos {
+    page: number;
+    keep: boolean;
+  }
+  function keepThrottle(out: Pos[]): PositionThrottle<Pos> {
+    return new PositionThrottle<Pos>(
+      1,
+      (value) => out.push(value),
+      (pending, next) => ({ page: next.page, keep: pending.keep && next.keep }),
+    );
+  }
+
+  it('a coalesced page move is never turned into a keep (AND)', () => {
+    const out: Pos[] = [];
+    const throttle = keepThrottle(out);
+    throttle.submit({ page: 1, keep: false });
+    throttle.submit({ page: 2, keep: false });
+    throttle.submit({ page: 2, keep: true });
+    vi.advanceTimersByTime(2_000);
+    expect(out).toEqual([
+      { page: 1, keep: false },
+      { page: 2, keep: false },
+    ]);
+  });
+
+  it('keeps keep only if every coalesced submission had it, and a re-send keeps the merge', () => {
+    const out: Pos[] = [];
+    const throttle = keepThrottle(out);
+    throttle.submit({ page: 1, keep: true });
+    throttle.submit({ page: 1, keep: true });
+    vi.advanceTimersByTime(2_000);
+    expect(out).toEqual([
+      { page: 1, keep: true },
+      { page: 1, keep: true },
+    ]);
+    throttle.submit({ page: 2, keep: false });
+    throttle.submit({ page: 2, keep: true });
+    vi.advanceTimersByTime(2_000);
+    throttle.rateLimited(2 + 2, 10);
+    vi.advanceTimersByTime(2_000);
+    expect(out.slice(2)).toEqual([
+      { page: 2, keep: false },
+      { page: 2, keep: false },
+    ]);
+  });
+});

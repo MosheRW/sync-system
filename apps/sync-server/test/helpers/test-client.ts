@@ -22,6 +22,12 @@ const SIDE_TYPES: ReadonlySet<string> = new Set([
   'activity.ack',
 ]);
 
+/**
+ * The leader's finished count (#185): it follows joins, detaches and
+ * presses, so it has its own queue too. `finishedCounts` holds every one.
+ */
+const COUNT_TYPE = 'finished.count';
+
 function isRosterFrame(message: ServerMessage): boolean {
   return message.type.startsWith('roster.') || SIDE_TYPES.has(message.type);
 }
@@ -40,6 +46,9 @@ export class TestClient {
   private readonly queue: ServerMessage[] = [];
   private readonly rosterQueue: ServerMessage[] = [];
   private readonly keepAliveQueue: ServerMessage[] = [];
+  private readonly countQueue: ServerMessage[] = [];
+  /** Every `finished.count` received, in order (#185). */
+  readonly finishedCounts: Array<Extract<ServerMessage, { type: 'finished.count' }>> = [];
   /** Every roster frame received, in order. */
   readonly rosterFrames: ServerMessage[] = [];
   /** Every frame received, of any type, in order (frame-capture tests, #13 RC11). */
@@ -54,7 +63,10 @@ export class TestClient {
       const text = isBinary ? '' : (data as Buffer).toString('utf8');
       const message = JSON.parse(text) as ServerMessage;
       this.received.push(message);
-      if (isRosterFrame(message)) {
+      if (message.type === COUNT_TYPE) {
+        this.countQueue.push(message);
+        this.finishedCounts.push(message);
+      } else if (isRosterFrame(message)) {
         (message.type.startsWith('roster.') ? this.rosterQueue : this.keepAliveQueue).push(message);
         this.rosterFrames.push(message);
       } else {
@@ -104,11 +116,13 @@ export class TestClient {
     const queue =
       type === undefined
         ? this.queue
-        : type.startsWith('roster.')
-          ? this.rosterQueue
-          : SIDE_TYPES.has(type)
-            ? this.keepAliveQueue
-            : this.queue;
+        : type === COUNT_TYPE
+          ? this.countQueue
+          : type.startsWith('roster.')
+            ? this.rosterQueue
+            : SIDE_TYPES.has(type)
+              ? this.keepAliveQueue
+              : this.queue;
     while (queue.length === 0) {
       if (this.isClosed) {
         throw new Error(`socket closed${this.closeInfo} while waiting for ${type ?? 'a message'}`);

@@ -79,6 +79,14 @@ describe('leader counts for the group (#124 AC8, C5, C6)', () => {
     expect(sent(client).at(-1)).toEqual({ v: 2, pageIndex: 1, counts: [1, 0, 0] });
   });
 
+  it('a count on the group page keeps the finished flags; a page move does not (#185)', async () => {
+    const { client } = await asLeader();
+    fireEvent.click(badge());
+    expect(client.calls.get('updatePosition')!.at(-1)![1]).toEqual({ keepFinished: true });
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    expect(client.calls.get('updatePosition')!.at(-1)![1]).toEqual({ keepFinished: false });
+  });
+
   it('a group reset asks first, then sends zeros and returns focus to the badge (D1)', async () => {
     const { client } = await asLeader(v2(0, [2, 0, 0]));
     const counter = badge();

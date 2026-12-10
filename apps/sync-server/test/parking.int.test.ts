@@ -68,6 +68,7 @@ describe('members waiting for their leader (#5 AC25)', () => {
         metadata: { m: 1 },
         token: expect.any(String) as string,
         leaderOnline: true,
+        finished: { enabled: true, round: 0 },
         hasPosition: true,
         position: { page: 9 },
       });

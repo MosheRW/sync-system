@@ -31,6 +31,7 @@ interface Submission<T> {
 export class PositionThrottle<T> {
   readonly #limit: number;
   readonly #send: (position: T, generation: number) => void;
+  readonly #merge: ((pending: T, next: T) => T) | undefined;
   /** Send times, a ring buffer of at most `limit` entries (M1). */
   readonly #times: number[] = [];
   /** Index of the oldest entry once the ring is full. */
@@ -43,10 +44,19 @@ export class PositionThrottle<T> {
   /** How often the latest submission was put back (L5). */
   #requeues = 0;
 
-  /** `limit` must already be checked against the client bounds (positive, at most 100). */
-  constructor(limit: number, send: (position: T, generation: number) => void) {
+  /**
+   * `limit` must already be checked against the client bounds (positive, at
+   * most 100). `merge` combines a pending, never sent submission with the
+   * one that replaces it (#185: `keepFinished` is kept only if both had it).
+   */
+  constructor(
+    limit: number,
+    send: (position: T, generation: number) => void,
+    merge?: (pending: T, next: T) => T,
+  ) {
     this.#limit = limit;
     this.#send = send;
+    this.#merge = merge;
   }
 
   /** True while a trailing send is scheduled. */
@@ -57,7 +67,12 @@ export class PositionThrottle<T> {
   /** Stores `position` as the latest and sends it now or when the window allows. */
   submit(position: T): void {
     this.#generation += 1;
-    this.#latest = { value: position, generation: this.#generation };
+    const pending = this.#pending;
+    const value =
+      pending !== undefined && this.#merge !== undefined
+        ? this.#merge(pending.value, position)
+        : position;
+    this.#latest = { value, generation: this.#generation };
     this.#pending = this.#latest;
     this.#requeues = 0;
     this.#flush();

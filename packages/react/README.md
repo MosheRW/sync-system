@@ -235,14 +235,14 @@ the same answer).
 
 ### Group
 
-| Hook                | Returns                                                                                                                      |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `useGroup()`        | The snapshot's `GroupState \| null`.                                                                                         |
-| `usePosition()`     | `{ hasPosition, position, canUpdate, updatePosition(p), error }`. `updatePosition` returns an `ActionResult` (never throws). |
-| `useGroupEnded()`   | `{ reason, code? } \| null`. `leader_timeout` and `inactivity` also cover a group that emptied and ended after its grace.    |
-| `useLeaderStatus()` | `{ online, lifecycle } \| null` for an active group.                                                                         |
-| `useRemoved()`      | `true` once the leader removed this participant (close 4004). Terminal: nothing reconnects or rejoins.                       |
-| `useGroupExit()`    | `{ end, leave }` actions (leader ends, member leaves).                                                                       |
+| Hook                | Returns                                                                                                                                                                             |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `useGroup()`        | The snapshot's `GroupState \| null`.                                                                                                                                                |
+| `usePosition()`     | `{ hasPosition, position, canUpdate, updatePosition(p, options?), error }`. `updatePosition` returns an `ActionResult` (never throws); `options` is the core's `{ keepFinished? }`. |
+| `useGroupEnded()`   | `{ reason, code? } \| null`. `leader_timeout` and `inactivity` also cover a group that emptied and ended after its grace.                                                           |
+| `useLeaderStatus()` | `{ online, lifecycle } \| null` for an active group.                                                                                                                                |
+| `useRemoved()`      | `true` once the leader removed this participant (close 4004). Terminal: nothing reconnects or rejoins.                                                                              |
+| `useGroupExit()`    | `{ end, leave }` actions (leader ends, member leaves).                                                                                                                              |
 
 ### Joining and recovery
 
@@ -297,6 +297,7 @@ return groups
 | `useRoster()`        | The roster while leading, else `[]`.                                                                     |
 | `useViceLeader()`    | `{ viceId, isVice, setVice, clearVice }`: `viceId` for the leader, `isVice` for a member.                |
 | `useGroupLock()`     | `{ locked, lock, unlock }`.                                                                              |
+| `useFinished()`      | `{ supported, enabled, pressed, count, setFinished, setEnabled }`: the finished button (below).          |
 | `useMemberRemoval()` | `{ blockList, remove, addToBlockList }` (`addToBlockList` uses the active group).                        |
 | `useKeepAlive()`     | `{ prompt, answer }`: the keep-alive prompt (`deadlineAt`) and its answer.                               |
 | `useHandoffMode()`   | The handoff mode (`'auto'` or `'frozen'`) of the group this client leads, else `null`.                   |
@@ -312,6 +313,15 @@ it is dropped, and so are the leader action values (`rotate.value`,
 tickets stay valid and work again after an unlock: a leaked code needs
 `rotate`, not just a lock.** "Expiry" is the QR ticket's `expiresAt` and the
 codes' `generation`; join codes do not expire.
+
+`useFinished()` (#185) is the finished button: `supported` (the server
+has it), `enabled` (the leader's switch), `pressed` (a member's own flag,
+changed at once and set back on an error), `count` (the leader's
+`{ finished, total }` or `null`; never who), `setFinished` (members) and
+`setEnabled` (the leader). It re-renders only when one of these values
+changes. Pass `{ keepFinished: true }` to `updatePosition` for changes on
+the same page, or every update resets the members' flags. In very small
+groups the count can tell the leader who pressed.
 
 `isVice` (member view) is tracked from `viceChanged` events from the
 provider's mount on; a provider mounted later learns it on the next change.

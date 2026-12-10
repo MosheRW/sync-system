@@ -78,6 +78,8 @@ export interface ReadingScreenProps {
    * own, in memory only, reset on every page change.
    */
   notes?: NotesView;
+  /** A row in the page navigation bar, above the buttons (#185 design 3). */
+  navExtra?: ReactNode;
 }
 
 /**
@@ -126,6 +128,7 @@ export function ReadingScreen({
   inGroup = false,
   repeat,
   notes,
+  navExtra = null,
 }: ReadingScreenProps) {
   const { t, format } = useI18n();
   const { document: doc } = content;
@@ -370,7 +373,13 @@ export function ReadingScreen({
         </article>
         <div className={styles.overlay}>{overlay}</div>
       </main>
-      <PageNav docDir={docDir} index={nav.index} total={total} onAction={nav.perform} />
+      <PageNav
+        docDir={docDir}
+        index={nav.index}
+        total={total}
+        onAction={nav.perform}
+        extra={navExtra}
+      />
     </>
   );
 

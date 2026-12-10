@@ -23,6 +23,7 @@ describe('position relay (AC13)', () => {
         type: 'position.updated',
         groupId,
         position: { page: 7 },
+        finishedRound: 1,
       });
     }
     await leader.expectNoMessage();

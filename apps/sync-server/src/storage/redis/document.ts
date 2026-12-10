@@ -76,6 +76,8 @@ const record = z.object({
   roster: z.array(rosterEntry),
   nextAdmissionSeq: count,
   nextGuestNumber: count,
+  // #185: missing in values stored before the feature (default on).
+  finishedEnabled: z.boolean().optional(),
 });
 
 const door = z.object({
@@ -86,8 +88,17 @@ const door = z.object({
 
 const documentSchema = z.object({ v: z.literal(1), record, door: door.optional() });
 
+/**
+ * Most finished pids a stored position may hold (#185, security F5): the
+ * largest group size any client accepts. The decoder then keeps only
+ * attached members.
+ */
+export const MAX_STORED_FINISHED_PIDS = 10_000;
+
 const positionSchema = z.object({
   at: time,
+  // #185: missing in values stored before the feature.
+  finished: z.object({ round: count, pids: z.array(id).max(MAX_STORED_FINISHED_PIDS) }).optional(),
   position: z.union([
     z.object({ has: z.literal(false) }),
     z.object({ has: z.literal(true), payload: z.unknown() }),
@@ -152,6 +163,8 @@ export function encodeDocument(group: GroupRecord, doorState: DoorState | undefi
     })),
     nextAdmissionSeq: g.nextAdmissionSeq,
     nextGuestNumber: g.nextGuestNumber,
+    // #185: only the switch lives in the document, so a press never rewrites it.
+    finishedEnabled: g.finished.enabled,
   };
   const door =
     doorState === undefined
@@ -164,9 +177,16 @@ export function encodeDocument(group: GroupRecord, doorState: DoorState | undefi
   return JSON.stringify({ v: 1, record: fields, door });
 }
 
-/** The position key text: the position and the leader's last activity. */
+/**
+ * The position key text: the position, the leader's last activity and the
+ * finished round and flags (#185: a press rewrites only this key).
+ */
 export function encodePosition(group: GroupRecord): string {
-  return JSON.stringify({ at: group.lastActivityAt, position: group.position });
+  return JSON.stringify({
+    at: group.lastActivityAt,
+    position: group.position,
+    finished: { round: group.finished.round, pids: group.finished.pids },
+  });
 }
 
 function parseJson(text: string): unknown {
@@ -191,7 +211,7 @@ export function decodeGroup(
   const doc = documentSchema.safeParse(parseJson(documentText));
   const pos = positionSchema.safeParse(parseJson(positionText));
   if (!doc.success || !pos.success) return 'invalid';
-  const fields = doc.data.record;
+  const { finishedEnabled, ...fields } = doc.data.record;
   if (fields.id !== groupId || fields.appNamespace !== namespace) return 'invalid';
   const position: StoredPosition = pos.data.position.has
     ? { has: true, payload: pos.data.position.payload as JsonValue }
@@ -206,6 +226,17 @@ export function decodeGroup(
     displacedLeaderId: fields.displacedLeaderId,
     anchorTerm: fields.anchorTerm,
     roster: fields.roster,
+    finished: {
+      enabled: finishedEnabled ?? true,
+      round: pos.data.finished?.round ?? 0,
+      pids: [],
+    },
+  };
+  // #185 (security C8): only attached members, sorted, no duplicates.
+  const members = new Set(group.participantIds.filter((p) => p !== group.leaderId));
+  group.finished = {
+    ...group.finished,
+    pids: [...new Set(pos.data.finished?.pids ?? [])].filter((p) => members.has(p)).sort(),
   };
   return { record: group, door: doc.data.door };
 }

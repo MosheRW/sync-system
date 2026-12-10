@@ -62,6 +62,19 @@ export function encodePosition(
   return position;
 }
 
+/**
+ * The `updatePosition` options for a send to `nextPage` (#185, ADR 0039): a
+ * change on the group's current page (repeat counts, later same-page state
+ * such as notes) keeps the members' finished flags; a page move (or a first
+ * position) resets them. Every leader send passes its options from here.
+ */
+export function keepFinishedFor(
+  nextPage: number,
+  groupPage: number | null,
+): { readonly keepFinished: boolean } {
+  return { keepFinished: groupPage !== null && nextPage === groupPage };
+}
+
 /** A decoded position: the page, and the counts and open notes if it carried valid ones. */
 export interface GroupPosition {
   readonly pageIndex: number;
