@@ -60,6 +60,7 @@ import { bookHref } from '../components/LibraryScreen.js';
 import { QrCodeView } from '../components/group/QrCodeView.js';
 import styles from '../components/group/group.module.css';
 import { PlainText } from '../components/PlainText.js';
+import { blockShown } from '../components/ContentBlock.js';
 import { ARTICLE_ID, ReadingScreen, type ReadingScreenProps } from '../components/ReadingScreen.js';
 import { compareContent } from '../content/compare.js';
 import { buildRepeatTable } from '../content/repeat.js';
@@ -197,6 +198,12 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
   // The page on screen, as state: the finished button shows only on the group's page (#185),
   // and the notes reset on every move (#184).
   const [viewIndex, setViewIndex] = useState(ownIndex.current);
+  // This device's flags, from the reading screen: a hidden counted item is
+  // never announced (#190 security S10).
+  const flagsOn = useRef<ReadonlySet<string>>(new Set());
+  const flagsChanged = useCallback((on: ReadonlySet<string>) => {
+    flagsOn.current = on;
+  }, []);
   const position = usePosition();
   const [restored] = useState(restoredPage);
   const turnedSinceLoad = useRef(false);
@@ -403,6 +410,10 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
     position,
     previewing,
     ownIndex: () => ownIndex.current,
+    isShown: (pageIndex, blockIndex) => {
+      const block = doc.pages[pageIndex]?.blocks[blockIndex];
+      return block !== undefined && blockShown(block, flagsOn.current);
+    },
     leaderActivity,
     announce,
     i18n,
@@ -1245,6 +1256,7 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
       <ReadingScreen
         {...props}
         inGroup={inGroup}
+        onFlagsChange={flagsChanged}
         repeat={repeat.view}
         notes={groupNotes.view}
         onPageChange={pageChanged}

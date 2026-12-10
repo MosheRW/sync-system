@@ -922,6 +922,12 @@ class Parser {
     }
     for (const [text, start] of fields) {
       for (const issue of parseInline(text).issues) {
+        // Past the cap only the count is kept: skip the O(offset) column.
+        if (this.errors.length >= MAX_DIAGNOSTICS) {
+          this.hasErrors = true;
+          this.droppedErrors++;
+          continue;
+        }
         const offset = this.lineLead + start + issue.offset;
         this.error(lineNo, inlineIssueMessage(issue.code, codePointPosition(this.rawLine, offset)));
       }

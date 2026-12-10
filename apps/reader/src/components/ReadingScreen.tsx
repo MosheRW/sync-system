@@ -23,6 +23,7 @@ import { countedName } from '../repeat/name.js';
 import { useRepeatCounts } from '../repeat/use-repeat-counts.js';
 import { type RepeatView, countInfo, itemAt } from '../repeat/view.js';
 import { AllHiddenNotice, pageFlags } from './AllHiddenNotice.js';
+import { bannerText } from './banner-text.js';
 import { PageView, visibleBlocks } from './ContentBlock.js';
 import { LiveAnnouncer } from './LiveAnnouncer.js';
 import { PageNav } from './PageNav.js';
@@ -71,6 +72,11 @@ export interface ReadingScreenProps {
   /** In a group: the sheet says the choice isn't shared (#123 design F4). */
   inGroup?: boolean;
   /**
+   * The flags turned on, on mount and after each change (#123): the group
+   * code uses them to never announce a count this device hides (#190 S10).
+   */
+  onFlagsChange?: (on: ReadonlySet<string>) => void;
+  /**
    * The repeat counters from the group code (#124). Absent: the reader's own
    * counts, in memory only (solo, D3). Own taps are announced here either way.
    */
@@ -101,7 +107,7 @@ function bannerSection(
     if (heading === undefined && block.type === 'heading') heading = block;
   });
   if (heading === undefined) return null;
-  const text = (heading.text ?? '').replace(/\s*[\r\n]+\s*/g, ' ');
+  const text = bannerText(heading.text ?? '');
   return { text, dir: blockDir(doc, page, heading), lang: effectiveLang(doc, page, heading) };
 }
 
@@ -133,6 +139,7 @@ export function ReadingScreen({
   jumpRequest = null,
   flagStore = null,
   inGroup = false,
+  onFlagsChange,
   repeat,
   notes,
   navExtra = null,
@@ -160,6 +167,9 @@ export function ReadingScreen({
   const notesView = notes ?? soloNotes;
   // The reader's own flags (#123): never sent, never in the page index (AC16, AC19).
   const stored = useFlags(doc, flagStore ?? MEMORY_FLAGS);
+  useEffect(() => {
+    onFlagsChange?.(stored.on);
+  }, [onFlagsChange, stored.on]);
   const [sheetOpen, setSheetOpen] = useState(false);
   // Keep the top block the reader sees in place when blocks appear or go (D5).
   const anchor = useScrollAnchor(
@@ -243,8 +253,12 @@ export function ReadingScreen({
   );
   const shown = visibleBlocks(page, flags.on);
   const allHidden = shown.length === 0;
-  // Banner line 2 (#183 design 5.1): the page's first visible heading.
-  const section = spreadDoc ? bannerSection(doc, page, shown) : null;
+  // Banner line 2 (#183 design 5.1): the page's first visible heading, kept
+  // across re-renders (count taps, announcements) of the same page.
+  const section = useMemo(
+    () => (spreadDoc ? bannerSection(doc, page, visibleBlocks(page, flags.on)) : null),
+    [spreadDoc, doc, page, flags.on],
+  );
   const allHiddenRef = useRef(allHidden);
   allHiddenRef.current = allHidden;
   const screenRef = useRef<HTMLDivElement>(null);
