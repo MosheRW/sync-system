@@ -432,6 +432,7 @@ export const he: Messages = {
   repeatReadOnlyNameDone: 'מונה חזרות, {verse}: {total} מתוך {total}. הושלם.',
   repeatResetName: 'איפוס המונה, {verse}',
   repeatVerseN: 'פסוק {n}',
+  repeatSectionN: 'קטע {n}',
   repeatAnnounceCount: '{verse}: {count} מתוך {total}',
   repeatAnnounceDone: '{verse}: הושלם, {total} מתוך {total}',
   repeatAnnounceReset: '{verse}: אופס ל-0 מתוך {total}',

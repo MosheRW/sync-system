@@ -15,15 +15,18 @@ import type { RepeatTable } from '../content/repeat.js';
  *      also has `repeat`
  *
  * The version is chosen by the book (ADR 0032 B1, ADR 0038 D1): a book
- * without counted verses or notes always sends byte-identical v1, a book
- * with counted verses and no notes always sends v2, a book with notes
- * always sends v3. This reader accepts all three.
+ * without counted items or notes always sends byte-identical v1, a book
+ * with counted items and no notes always sends v2, a book with notes
+ * always sends v3. This reader accepts all three. `counts[k]` is the count
+ * of counted item `k`: a top-level verse with `repeat` or a counted section
+ * (#190, ADR 0040 C1), in file order, hidden ones included; the format and
+ * the decoder are the same for both kinds (security S4).
  */
 export const POSITION_VERSION = 1;
 export const POSITION_VERSION_COUNTS = 2;
 export const POSITION_VERSION_NOTES = 3;
 
-/** The most entries a v2 `counts` array may have (the 256 counted-verse cap). */
+/** The most entries a v2 `counts` array may have (the 256 counted-item cap). */
 export const MAX_POSITION_COUNTS = 256;
 /** The largest count a v2 entry may hold (the `repeat` maximum). */
 export const MAX_POSITION_COUNT = 1000;

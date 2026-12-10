@@ -36,7 +36,15 @@ export function verseName(
   return format(t.repeatVerseN, { n: verseNumber });
 }
 
-/** The `{verse}` text of a counted item (a verse or a section). */
+/**
+ * The `{verse}` text of a counted item. A verse: `verseName`. A section
+ * (ADR 0040 D1): its label, else its first non-blank heading (cleaned and
+ * cut once, in the table: security S7), each in an isolate, else
+ * "section n" (an integer only).
+ */
 export function countedName(item: CountedItem, t: Messages, format: Format): string {
-  return verseName(item.label, item.number, t, format);
+  if (item.kind === 'verse') return verseName(item.label, item.number, t, format);
+  if (item.label !== undefined) return `${FSI}${collapseShort(item.label)}${PDI}`;
+  if (item.heading !== undefined) return `${FSI}${item.heading}${PDI}`;
+  return format(t.repeatSectionN, { n: item.number });
 }

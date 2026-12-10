@@ -436,6 +436,7 @@ export const en = {
   repeatReadOnlyNameDone: 'Repeat counter, {verse}: {total} of {total}. Done.',
   repeatResetName: 'Reset counter, {verse}',
   repeatVerseN: 'verse {n}',
+  repeatSectionN: 'section {n}',
   repeatAnnounceCount: '{verse}: {count} of {total}',
   repeatAnnounceDone: '{verse}: done, {total} of {total}',
   repeatAnnounceReset: '{verse}: reset to 0 of {total}',
