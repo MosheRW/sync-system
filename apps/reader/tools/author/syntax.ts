@@ -22,10 +22,14 @@ import {
   type AuthoredSection,
   badRepeatMessage,
   breakInSectionError,
+  childFlagError,
+  childRepeatError,
   CLOSE_WITHOUT_OPEN_ERROR,
   EMPTY_SECTION_ERROR,
+  FENCE,
   FENCE_SHAPE_ERROR,
   fenceKind,
+  MODIFIERS_BEFORE_FENCE_ERROR,
   NEVER_CLOSED_ERROR,
   nestedSectionError,
   parseSectionOpen,
@@ -124,7 +128,7 @@ export const SCHEMA_2_EMPHASIS_WARNING =
   'asterisks are literal in a schema 2 book; add "schema: 3" to the header for bold and italic';
 
 /** Fields shown as written in a schema 3 book (ADR 0037 C1, ADR 0038 A1). */
-type PlainField = 'heading' | 'instruction' | 'label' | 'note title';
+type PlainField = 'heading' | 'instruction' | 'label' | 'note title' | 'section label';
 
 /** Warning for emphasis markers in a plain field of a schema 3 book (ADR 0037 C1). */
 export function plainFieldWarning(field: PlainField): string {
@@ -141,7 +145,8 @@ function parsesToEmphasis(text: string): boolean {
  * huge input can't build a document too large to serialise (security C7).
  */
 const KEEP_PAGES = CONTENT_LIMITS_V2.pages + 1;
-const KEEP_BLOCKS = CONTENT_LIMITS_V2.blocksPerPage + 1;
+/** Block elements per page, wrappers and children alike (#190 rule 1); the same cap in v2. */
+const KEEP_BLOCKS = CONTENT_LIMITS_V3.blocksPerPage + 1;
 /** Notes per page kept: one more than the reader allows, as for blocks (#194). */
 const KEEP_NOTES = CONTENT_LIMITS_V3.notesPerPage + 1;
 
@@ -281,6 +286,11 @@ interface PageDraft {
   phantoms: number;
   /** Sections ended on the page with no block (AC7): still a block for the empty-page check. */
   emptySections: number;
+  /**
+   * Block elements stored, wrappers and children alike (the reader's page
+   * total, #190 rule 1): at most `KEEP_BLOCKS` (security C7).
+   */
+  kept: number;
 }
 
 /** A section, open or ended, counts as a block of its page (S-f, S-g). */
@@ -299,6 +309,7 @@ function newPageDraft(breakLine: number | null): PageDraft {
     open: null,
     phantoms: 0,
     emptySections: 0,
+    kept: 0,
   };
 }
 
@@ -574,11 +585,18 @@ class Parser {
       for (const id of ids) draft.markers.push({ id, line: lineNo });
     }
     if (frame !== null) {
+      // The section's x<N> and @flag cover its children (AC11, ADR 0040 B1).
+      if (block.repeat !== undefined) this.error(lineNo, childRepeatError(frame.openLine));
+      if (block.when !== undefined) this.error(lineNo, childFlagError(frame.openLine));
+      if (block.repeat !== undefined || block.when !== undefined) return;
+      if (!frame.kept || draft.kept >= KEEP_BLOCKS) return;
+      draft.kept++;
       frame.blocks.push(block);
       frame.childLines.push(lineNo);
       return;
     }
-    if (draft.blocks.length >= KEEP_BLOCKS) return;
+    if (draft.kept >= KEEP_BLOCKS) return;
+    draft.kept++;
     this.sourceMap.set(pathLabel(['pages', pageIndex, 'blocks', draft.blocks.length]), lineNo);
     draft.blocks.push(block);
   }
@@ -617,12 +635,18 @@ class Parser {
       blocks: [],
       childLines: [],
       seenChildren: 0,
-      kept: true,
+      kept: draft.kept < KEEP_BLOCKS,
     };
+    if (frame.kept) draft.kept++;
     if ('error' in open) this.error(lineNo, open.error);
     else {
       if (open.when !== undefined) frame.when = open.when;
-      if (open.label !== undefined) frame.label = open.label;
+      if (open.label !== undefined) {
+        frame.label = open.label;
+        // The label is plain text and passed through as written (ADR 0037 C1).
+        this.checkPlainField(lineNo, 'section label', open.label);
+        this.checkControls(lineNo, open.label);
+      }
     }
     draft.firstLine ??= lineNo;
     draft.open = frame;
@@ -782,6 +806,11 @@ class Parser {
     if (!escaped && this.schemaVersion === 3 && rest.startsWith('^')) {
       // Only reached after a modifier: a bare `^` line is a note line.
       this.error(lineNo, NOTE_MODIFIERS_ERROR);
+      return null;
+    }
+    if (!escaped && this.schemaVersion === 3 && modifiers > 0 && rest.startsWith(FENCE)) {
+      // `@late ::: x7`: the section's modifiers go after `:::` (#195 S-e).
+      this.error(lineNo, MODIFIERS_BEFORE_FENCE_ERROR);
       return null;
     }
     if (!escaped) {

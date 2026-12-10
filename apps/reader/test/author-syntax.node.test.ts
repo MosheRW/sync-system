@@ -1,6 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { parseVerseText, splitLines, trimSpaces } from '../tools/author/syntax.js';
+import { CONTENT_LIMITS_V3 } from '../src/content/limits.js';
+import {
+  type AuthoredBlock,
+  MAX_DIAGNOSTICS,
+  parseVerseText,
+  splitLines,
+  trimSpaces,
+} from '../tools/author/syntax.js';
 
 const HEADER = 'contentId: samples/test\nlang: he\ndir: rtl\n\n';
 
@@ -1104,5 +1111,155 @@ describe('counted sections (#195)', () => {
         expect(result.document.pages[0]!.blocks).toEqual([{ type: 'verse', text: '::: x7' }]);
       }
     });
+  });
+});
+
+describe('blocks inside sections (#195, AC5, AC11, AC14, S-e, S-f)', () => {
+  const V3 = 'contentId: samples/test\nlang: en\nflag: late = Late\nschema: 3\n\n';
+  /** A schema 3 body; its first line is line 6. */
+  const v3 = (text: string) => parseVerseText(V3 + text);
+  const CHILD_REPEAT = (open: number) =>
+    `a verse inside a section cannot have its own repeat count; the section's x<N> counts it (section opened on line ${open})`;
+  const CHILD_FLAG = (open: number) =>
+    `a block inside a section cannot have its own @flag; put the flag on the section's ":::" line (line ${open})`;
+  const BEFORE =
+    'put the section\'s x<N> and @flag after ":::"; write \\::: for text that starts with ":::"';
+
+  it('refuses a child verse with its own x<N>, naming the opening line (AC11)', () => {
+    expect(v3('A\n::: x2\nB\nx3 C\n:::').errors).toEqual([{ line: 9, message: CHILD_REPEAT(7) }]);
+  });
+
+  it('refuses a child block with its own @flag, naming the opening line (AC11)', () => {
+    expect(v3('::: x2\n@late # H\n@late B\n:::').errors).toEqual([
+      { line: 7, message: CHILD_FLAG(6) },
+      { line: 8, message: CHILD_FLAG(6) },
+    ]);
+  });
+
+  it('reports both on a child verse with x<N> and @flag', () => {
+    expect(v3('::: x2\n@late x3 B\n:::').errors).toEqual([
+      { line: 7, message: CHILD_REPEAT(6) },
+      { line: 7, message: CHILD_FLAG(6) },
+    ]);
+  });
+
+  it('allows x<N> and @flag on blocks outside the section', () => {
+    expect(v3('x3 A\n::: x2\nB\n:::\n@late x4 C').errors).toEqual([]);
+  });
+
+  it.each(['@late ::: x7', 'x7 ::: | A', '!justify ::: x7', '[1] :::'])(
+    'refuses modifiers before ":::" in %j (S-e)',
+    (line) => {
+      expect(v3(line).errors).toEqual([{ line: 6, message: BEFORE }]);
+    },
+  );
+
+  it('keeps modifiers before ":::" a verse under schema 2 (S-e)', () => {
+    const result = parseVerseText('contentId: a/b\nflag: late = L\n\n@late ::: x7');
+    expect(result.errors).toEqual([]);
+    expect(result.document.pages[0]!.blocks).toEqual([
+      { type: 'verse', text: '::: x7', when: 'late' },
+    ]);
+  });
+
+  it('puts a note line inside a section on the page, and counts a child marker (AC5, Q4)', () => {
+    const result = v3('::: x2 | L\nThe wind[^w] blows\n^w Wind | From the west.\n:::');
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+    expect(result.document.pages[0]).toStrictEqual({
+      blocks: [
+        {
+          type: 'section',
+          repeat: 2,
+          label: 'L',
+          blocks: [{ type: 'verse', text: 'The wind[^w] blows' }],
+        },
+      ],
+      notes: [{ id: 'w', title: 'Wind', text: 'From the west.' }],
+    });
+    expect(result.sourceMap.get('Page 1, note 1')).toBe(8);
+  });
+
+  it('counts a marker in a hidden section as a reference', () => {
+    const result = v3('A\n::: x2 @late\nB[^w]\n:::\n^w T | x');
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('refuses an unknown marker in a child on the child line', () => {
+    expect(v3('A\n::: x2\nB\nC[^nope] | D\n:::').errors).toEqual([
+      {
+        line: 9,
+        message:
+          '[^nope] points to no note on this page. Add a note with id "nope" or remove the marker.',
+      },
+    ]);
+  });
+
+  it("reports a child's own mistakes on its line, with the input column", () => {
+    expect(v3('::: x2\n  B\n  The **wind\n#H\n:::').errors).toEqual([
+      {
+        line: 8,
+        message:
+          '"**" at character 7 is never closed. Close it with "**", or write \\*\\* for literal asterisks.',
+      },
+      {
+        line: 9,
+        message: '"#" must be followed by a space; write "\\#" for a verse that starts with it',
+      },
+    ]);
+  });
+
+  it('refuses page options inside a section after its first child (S-f)', () => {
+    expect(v3('::: x2\nA\n!quotes\n:::').errors).toEqual([
+      { line: 8, message: "page options must come before the page's first block" },
+    ]);
+  });
+
+  it('warns about emphasis and control characters in the label (plain text, ADR 0037 C1)', () => {
+    const result = v3(`::: x2 | *Wind* ${char(1)}\nA\n:::`);
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([
+      {
+        line: 6,
+        message: 'section label is plain text: "*" is shown as written, not as emphasis.',
+      },
+      { line: 6, message: 'text contains the control character U+0001; it is kept as written' },
+    ]);
+    expect(result.document.pages[0]!.blocks[0]).toHaveProperty('label', `*Wind* ${char(1)}`);
+  });
+
+  it('warns about a plain-field heading inside a section as anywhere else', () => {
+    expect(v3('::: x2\n# *H*\n:::').warnings).toEqual([
+      { line: 7, message: 'heading is plain text: "*" is shown as written, not as emphasis.' },
+    ]);
+  });
+
+  describe('keep cap counts wrappers and children (security C7, section 4.7)', () => {
+    const keep = CONTENT_LIMITS_V3.blocksPerPage + 1;
+    const count = (blocks: readonly AuthoredBlock[]) =>
+      blocks.reduce(
+        (sum, block) => sum + 1 + (block.type === 'section' ? block.blocks.length : 0),
+        0,
+      );
+
+    it('stops storing children once the page holds one more element than the reader allows', () => {
+      const result = v3(`::: x2\n${'c\n'.repeat(keep + 50)}:::`);
+      expect(result.errors).toEqual([]);
+      const blocks = result.document.pages[0]!.blocks;
+      expect(count(blocks)).toBe(keep);
+    });
+
+    it('drops a section that opens with the page already full, and still checks its lines', () => {
+      const result = v3(`${'v\n'.repeat(keep)}::: x2\nc\nx3 d\n:::\n`);
+      expect(count(result.document.pages[0]!.blocks)).toBe(keep);
+      expect(result.errors).toEqual([{ line: 6 + keep + 2, message: CHILD_REPEAT(6 + keep) }]);
+    });
+  });
+
+  it('caps a file full of section mistakes at 100 errors plus "and N more" (AC14)', () => {
+    const result = v3('A\n' + ':::\n'.repeat(150));
+    expect(result.errors).toHaveLength(MAX_DIAGNOSTICS + 1);
+    expect(result.errors[MAX_DIAGNOSTICS]).toEqual({ line: null, message: 'and 50 more errors' });
   });
 });
