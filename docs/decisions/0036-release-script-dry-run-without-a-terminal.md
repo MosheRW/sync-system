@@ -57,3 +57,11 @@ publishes, releases) and still lets QA and the tests run the dry run.
   `--push`, `npm publish`, `gh release create`) is ever executed.
 - A dry run without a terminal is also a dry run an agent can start; that is
   intended (QA), and it holds no credential.
+- How auto-answering is kept away from the gates (security plan review, C5):
+  `require_live` checks both the read-only mode variable and `[ -t 0 ]`. The
+  y/N gate `confirm` never auto-answers: reached in a dry run, it stops the run
+  with "confirm reached in a dry run". Only a separate `ask_info` helper, used
+  for informational questions, auto-answers in a dry run.
+- A dry run never reads, resumes, writes or removes a live
+  `$HOME/sync-release-*` folder, even of the same version; its state and every
+  `rm -rf` stay inside its own `mktemp -d` folder.

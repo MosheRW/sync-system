@@ -52,5 +52,12 @@ without a second copy of step 2.
 - The first bump after #200 merges reads both pins from `pins.sh`: the old
   `main` already has the file. A bump whose old commit predates #200 is not
   supported (none is planned).
+- `pins.sh` holds nothing but comments, the pin lines and one `readonly` line
+  (it is sourced). `PIN()` reads it with `sed` only, never by sourcing
+  `git show` output.
+- `--ref` refuses a leading `-`, must pass
+  `git check-ref-format --allow-onelevel`, must be a branch or tag name, and
+  must resolve to `--commit` (40 hex). The subcommand has no token prompt and runs none of the
+  forbidden (tag, push, login, publish, release) commands.
 - `RELEASING.md`'s bump bullets say `release.sh image-bump-build` where they
   said "run the step 2 block"; ADR 0029's procedure is otherwise unchanged.
