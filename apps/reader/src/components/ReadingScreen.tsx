@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { LoadedContent } from '../content/loader.js';
 import type { Block, ContentDocument, Page } from '../content/schema.js';
+import type { TextBlockV3 } from '../content/schema-v3.js';
 import { buildRepeatTable } from '../content/repeat.js';
 import {
   blockDir,
@@ -92,7 +93,13 @@ function bannerSection(
   page: Page,
   shown: readonly { block: Block }[],
 ): BannerSection | null {
-  const heading = shown.find(({ block }) => (block.type ?? 'paragraph') === 'heading')?.block;
+  let heading: TextBlockV3 | undefined;
+  for (const { block } of shown) {
+    if (block.type === 'heading') {
+      heading = block;
+      break;
+    }
+  }
   if (heading === undefined) return null;
   const text = (heading.text ?? '').replace(/\s*[\r\n]+\s*/g, ' ');
   return { text, dir: blockDir(doc, page, heading), lang: effectiveLang(doc, page, heading) };

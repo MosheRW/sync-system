@@ -126,12 +126,13 @@ describe('content schema v3: accepted files (ADR 0036)', () => {
     expect(ALLOWED_FIELDS_V3.get('instruction')!.has('layout')).toBe(false);
   });
 
-  it('keeps the v2 limits and adds only the note caps (#184, ADR 0038 A1)', () => {
+  it('keeps the v2 limits and adds only the note and section caps (#184, #190)', () => {
     expect(CONTENT_LIMITS_V3).toEqual({
       ...CONTENT_LIMITS_V2,
       notesPerPage: 20,
       noteTitleLength: 80,
       noteTextLength: 2000,
+      sectionLabelLength: 80,
     });
   });
 

@@ -41,9 +41,10 @@ export const CONTENT_LIMITS_V2 = {
 } as const;
 
 /**
- * Schema v3 limits (ADR 0036, 0038): the v2 caps apply unchanged; page
- * notes (#184, ADR 0038 A1) add their own. A note ID has the flag-ID length
- * (`flagIdLength`). Fixed for version 3 once it is released (ADR 0038 G1).
+ * Schema v3 limits (ADR 0036, 0038, 0040): the v2 caps apply unchanged;
+ * page notes (#184, ADR 0038 A1) and counted sections (#190) add their
+ * own. A note ID has the flag-ID length (`flagIdLength`). Fixed for version
+ * 3 once it is released (ADR 0038 G1, ADR 0040 F1).
  */
 export const CONTENT_LIMITS_V3 = {
   ...CONTENT_LIMITS_V2,
@@ -53,6 +54,12 @@ export const CONTENT_LIMITS_V3 = {
   noteTitleLength: 80,
   /** Note `text`: 1-2000. */
   noteTextLength: 2000,
+  /**
+   * Section `label` (#190, ADR 0040 A1): 1-80. A section's `blocks` and the
+   * page's total (wrappers + children) use `blocksPerPage`; sections share
+   * `countedVerses` (256) with the verses that have `repeat`.
+   */
+  sectionLabelLength: 80,
 } as const;
 
 /** Schema versions this app can render (AC3, AC17). */
