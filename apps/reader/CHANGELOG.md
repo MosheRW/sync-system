@@ -55,6 +55,20 @@ reader release ([ADR 0023](../../docs/decisions/0023-reader-version-tag-and-imag
   in the group position's `counts` and one cap of 256; no new position
   version, no server change. Nested sections, a verse `repeat` or a `when`
   inside a section are refused with their page, block and inner block.
+- Notes in the authoring aid (#194): in a `schema: 3` book a line
+  `^<id> <title> | <text>` adds a note to its page, linked from `[^id]` in
+  the page's verses. Every unknown marker, repeated id, marker inside a
+  note, malformed or misplaced note line is an error on its line; a note
+  no marker names is a warning. `\^` writes a verse that starts with `^`.
+  Books without notes convert to the same bytes as before.
+- Counted sections in the authoring aid (#195): in a `schema: 3` book a
+  line `::: x<N> [@flag] [| label]` opens a counted section and a line
+  `:::` closes it; the blocks between are its children. A nested section,
+  a page break inside, an empty or unclosed section, and a child's own
+  `x<N>` or `@flag` are errors on their lines; the reader's own checks
+  (repeat range, label, flag) land on the `:::` line. `\:::` writes a verse
+  that starts with `:::`. Books without sections convert to the same bytes
+  as before.
 - Theme control (#183): every reading header has a button that cycles
   system, light and dark. The choice is kept on the device under
   `reader:v1:theme` (only `light` or `dark`; system stores nothing), applies

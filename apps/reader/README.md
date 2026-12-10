@@ -1496,15 +1496,17 @@ Each key except `flag` may appear once; keys are case-sensitive. `dir` and
 
 **Body**, after the blank line:
 
-| Line                   | Result                                                                   |
-| ---------------------- | ------------------------------------------------------------------------ |
-| blank                  | ignored                                                                  |
-| `---`                  | a new page                                                               |
-| only option tokens     | options of the current page, before its first block                      |
-| `# text`               | a heading                                                                |
-| `> text`               | an instruction                                                           |
-| any other text         | a verse with `text`                                                      |
-| `first half \| second` | a verse with two `parts` (space, `\|`, space); the separator is not kept |
+| Line                   | Result                                                                                                                |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| blank                  | ignored                                                                                                               |
+| `---`                  | a new page                                                                                                            |
+| only option tokens     | options of the current page, before its first block                                                                   |
+| `# text`               | a heading                                                                                                             |
+| `> text`               | an instruction                                                                                                        |
+| any other text         | a verse with `text`                                                                                                   |
+| `first half \| second` | a verse with two `parts` (space, `\|`, space); the separator is not kept                                              |
+| `^id title \| text`    | a note of the page (`schema: 3` only, see [Notes](#notes) below)                                                      |
+| `::: x3` ... `:::`     | a counted section (`schema: 3` only, see [Counted sections in the line format](#counted-sections-in-the-line-format)) |
 
 **Modifiers** come before the line's text, separated by a space, in any
 order, each at most once:
@@ -1521,17 +1523,91 @@ order, each at most once:
 (`quoteMarks`), `!justify` / `!no-justify` (`justify`).
 
 **Escape:** a verse that starts with `#`, `>`, `@`, `[`, `!`, `x` and a
-digit, `---` or `\` needs a `\` in front: `\# 1`, `\x2 is text`,
-`[1] \@home`. The `\` is removed. It is the only escape of the line
-format. In a `schema: 3` book, inline emphasis has its own escapes, read
+digit, `---` or `\` (and `^` or `:::` in a `schema: 3` book) needs a `\` in
+front: `\# 1`, `\x2 is text`, `[1] \@home`, `\^ is text`, `\::: text`. The
+`\` is removed. It is the only escape of the line format. In a `schema: 3` book, inline emphasis has its own escapes, read
 after that one: a verse that starts with a literal asterisk is written
 `\\*` (the first `\` is the line escape, `\*` the asterisk).
 
-The line format has no notes syntax yet: a `[^id]` in a `schema: 3` verse is
-refused like in the reader (`note "id" is not in this page's notes`); write
-`\[^id]` for the literal text, or add `notes` to the JSON afterwards.
-It has no section syntax yet either: add counted sections to the JSON
-afterwards.
+#### Notes
+
+In a `schema: 3` book a page can carry notes (#194,
+[ADR 0038](../../docs/decisions/0038-page-notes-in-schema-v3-and-on-the-group-position.md)).
+A marker `[^id]` in a verse's text or either half links to the note with
+that id on the same page; the note itself is one line:
+
+```text
+^<id> <title> | <text>
+```
+
+```text
+# The Old Bridge
+The path[^path] turns left | at the bridge[^bridge] by the mill
+^path Path | A narrow track of *packed* earth.
+^bridge Bridge | Three stone arches | the middle one is the oldest.
+```
+
+- The id runs up to the first space; title and text are split at the first
+  `|` (a later one belongs to the text). Neither may be empty. The `^`
+  and the separator are not written; title and text are kept as typed.
+- A note belongs to the page it is written on and may stand anywhere
+  among that page's lines, before or after its verses. Notes are written
+  in file order, after the page's `blocks`, as `notes` (only on pages that
+  have notes). The same id on another page is another note.
+- The text is rich text like a verse (bold, italic, their escapes) but may
+  not hold a marker. The title is plain text.
+- A note line takes no modifiers. A verse that starts with `^` is written
+  `\^`. A verse that starts with a marker is written `\[^id] ...`; without
+  the `\` it would be a label, which is an error in a `schema: 3` book.
+- Without `schema: 3`, lines starting with `^` stay verses as before,
+  except one in the exact note shape, which is an error.
+
+#### Counted sections in the line format
+
+In a `schema: 3` book a run of blocks can be one
+[counted section](#counted-sections) (#195): the group counts it as one
+item, as many times as its `x<N>` says. A line `::: x<N>` opens it, a line
+that is exactly `:::` closes it:
+
+```text
+# Rounds by the River
+::: x3 | The ferry round
+# The Ferry
+[1] The ferry leaves the near bank.
+[2] The oars dip | and the oars rise.
+:::
+x2 [3] The heron waits on one leg.
+::: x4 @dusk | Lantern round
+> Softly.
+[4] A lantern sways on the far pier.
+:::
+```
+
+- The opening line is `::: x<N> [@flag] [| label]`: `x<N>` is required,
+  `@flag` is optional and may come before it, and the label is everything
+  after a `|` that stands on its own, taken as written (it is plain text,
+  the section's accessible name). An empty label after `|` is an error, and
+  a section takes no `!option` and no `[label]`.
+- It is written as a block with `"type": "section"` and the keys `repeat`,
+  `label`, `when` and `blocks`, in that order; `label` and `when` only when
+  given.
+- Inside: headings, instructions and verses (with labels, display options
+  and two halves) become the section's `blocks`, in order. A note line
+  inside a section belongs to the page, as anywhere else, and a marker in a
+  section's verse counts as a reference to it.
+- Not inside: a verse's own `x<N>`, a block's own `@flag` (put the flag on
+  the `:::` line), another section (sections don't nest), or a page break
+  (close the section first). A section must hold at least one block.
+- Page options go before the page's first block, and an open section counts
+  as one.
+- Modifiers go after `:::`: `@dusk ::: x4` is an error in a `schema: 3`
+  book. A verse that starts with `:::` is written `\:::`.
+- Without `schema: 3`, a line that is exactly `:::` or starts with `::: x`
+  and a digit is an error (`sections need "schema: 3" in the header; ...`);
+  every other line starting with `:::` stays a verse, as before.
+- The aid does not check the repeat range, the label length or the flag:
+  the reader does, and its message lands on the `:::` line (a child's
+  problem on the child's line).
 
 Not in this version: page- or block-level `dir`/`lang` (write those in the
 JSON afterwards), paragraph blocks, comments. A `|` with a space on each
@@ -1573,6 +1649,50 @@ nothing` and `"****" ...: use at most three asterisks`). A heading,
   `asterisks are literal in a schema 2 book; add "schema: 3" to the header for bold and italic`.
   The output is the same as before #186.
 - `schema` with any value other than `2` or `3` is an error.
+- Notes (`schema: 3`) are checked when their page ends, so these errors
+  follow the page's other errors, each on its own line:
+  - `[^w3] points to no note on this page. Add a note with id "w3" or remove the marker.`
+    on the verse's line;
+  - `note "w1" is declared twice on this page (first on line 12)`;
+  - `a note cannot link to another note: remove [^x]`;
+  - `a note is written "^<id> <title> | <text>"; ...` for a malformed note
+    line, and `a note line takes no modifiers ...` after `@flag`, `[label]`,
+    `x<N>` or `!option`;
+  - `notes must be on a page with at least one verse, heading or instruction`;
+  - `notes need "schema: 3" in the header; ...` for a note line in a schema
+    2 book;
+  - `a label cannot start with "^"; ...` for `[^id] text` in label position.
+
+  A note no marker names gets the warning
+  `note "w2" is not referenced on this page; check its id or add [^w2] to a verse`,
+  and a title with emphasis markers or a marker gets
+  `note title is plain text: ...`. The reader's own limits (id shape, title
+  and text length, 20 notes per page) are reported on the note's line, or on
+  the page's line for too many notes. Input that uses no notes converts to
+  the same bytes as before #194.
+
+- Sections (`schema: 3`) are checked line by line; a section that is never
+  closed or has no block is reported on its `:::` line when it ends:
+  - `section is never closed with ":::"` and `":::" closes no section`;
+  - `a section has no blocks; add a verse, heading or instruction before ":::"`;
+  - `a section cannot contain another section (section opened on line 7); close it with ":::" first`
+    (the inner `:::` then closes the inner opening only);
+  - `a page break inside a section: close the section with ":::" first (opened on line 7)`
+    (the section ends there);
+  - `a verse inside a section cannot have its own repeat count; ...` and
+    `a block inside a section cannot have its own @flag; ...`;
+  - `a section needs a repeat count: "::: x<N>"`,
+    `a section label after "|" is empty; ...`, and the other opening-line
+    mistakes;
+  - `a section line is "::: x<N> [@flag] [| label]" or ":::"; ...` for
+    `::::`, `:::x7` and similar;
+  - `put the section's x<N> and @flag after ":::"; ...` for `@dusk ::: x4`;
+  - `sections need "schema: 3" in the header; ...`.
+
+  A label with emphasis markers gets
+  `section label is plain text: "*" is shown as written, not as emphasis.`
+  Input that uses no sections converts to the same bytes as before #195.
+
 - Control and bidi characters in a message are shown as `\u{XXXX}`.
 - Exit codes: `0` success (warnings allowed), `1` the text has errors, `2`
   usage, read or write errors.

@@ -1,6 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { parseVerseText, splitLines, trimSpaces } from '../tools/author/syntax.js';
+import { CONTENT_LIMITS_V3 } from '../src/content/limits.js';
+import {
+  type AuthoredBlock,
+  MAX_DIAGNOSTICS,
+  parseVerseText,
+  splitLines,
+  trimSpaces,
+} from '../tools/author/syntax.js';
 
 const HEADER = 'contentId: samples/test\nlang: he\ndir: rtl\n\n';
 
@@ -521,13 +528,13 @@ describe('schema header and inline emphasis (#186, ADR 0037 E1)', () => {
 
   it('keeps the text exactly as written', () => {
     const [verse] = v3('**a** \\*b\\* [^n1]').document.pages[0]!.blocks;
-    expect(verse!.text).toBe('**a** \\*b\\* [^n1]');
+    expect(verse).toHaveProperty('text', '**a** \\*b\\* [^n1]');
   });
 
   it('consumes the line-start escape as today: "\\\\*" starts with a literal asterisk', () => {
     const result = v3('\\\\*star* text');
     expect(result.errors).toEqual([]);
-    expect(result.document.pages[0]!.blocks[0]!.text).toBe('\\*star* text');
+    expect(result.document.pages[0]!.blocks[0]).toHaveProperty('text', '\\*star* text');
   });
 
   it.each<[string, string]>([
@@ -559,5 +566,700 @@ describe('schema header and inline emphasis (#186, ADR 0037 E1)', () => {
     const result = body('**never closed\na\\');
     expect(result.errors).toEqual([]);
     expect(result.warnings).toEqual([]);
+  });
+});
+
+describe('page notes (#194, ADR 0038 A1)', () => {
+  const V3 = 'contentId: samples/test\nlang: en\nschema: 3\n\n';
+  /** A schema 3 body; its first line is line 5. */
+  const v3 = (text: string) => parseVerseText(V3 + text);
+  const SHAPE =
+    'a note is written "^<id> <title> | <text>"; write \\^ for a verse that starts with "^"';
+  const MODIFIERS =
+    'a note line takes no modifiers (@flag, [label], x<N>, !option); write \\^ for verse text that starts with "^"';
+  const NEED_3 = 'notes need "schema: 3" in the header; write \\^ for a verse that starts with "^"';
+  const OUTSIDE = 'notes must be on a page with at least one verse, heading or instruction';
+
+  it('passes markers in verse text and both halves through byte for byte (AC1)', () => {
+    const result = v3(
+      'Rain[^r] falls.\nWind[^w] | and[^r] leaves\n^r Rain | Wet.\n^w Wind | Cold.',
+    );
+    expect(result.errors).toEqual([]);
+    const [page] = result.document.pages;
+    expect(page!.blocks).toEqual([
+      { type: 'verse', text: 'Rain[^r] falls.' },
+      { type: 'verse', parts: ['Wind[^w]', 'and[^r] leaves'] },
+    ]);
+  });
+
+  it('writes notes after blocks, keys in order, in file order (AC2, AC3)', () => {
+    const result = v3('^b Second | Text b.\nA[^a] and B[^b].\n# Head\n^a First | Text a.');
+    expect(result.errors).toEqual([]);
+    const [page] = result.document.pages;
+    expect(Object.keys(page!)).toEqual(['blocks', 'notes']);
+    expect(page!.notes).toEqual([
+      { id: 'b', title: 'Second', text: 'Text b.' },
+      { id: 'a', title: 'First', text: 'Text a.' },
+    ]);
+    expect(Object.keys(page!.notes![0]!)).toEqual(['id', 'title', 'text']);
+  });
+
+  it('keeps page options first: a note may come before them', () => {
+    const result = v3('^a T | x\n!quotes\nA[^a]');
+    expect(result.errors).toEqual([]);
+    expect(Object.keys(result.document.pages[0]!)).toEqual(['quoteMarks', 'blocks', 'notes']);
+  });
+
+  it('gives each page its own notes; the same id on two pages is two notes (AC2)', () => {
+    const result = v3('A[^n]\n^n One | First page.\n---\nB[^n]\n^n Two | Second page.');
+    expect(result.errors).toEqual([]);
+    expect(result.document.pages.map((page) => page.notes)).toEqual([
+      [{ id: 'n', title: 'One', text: 'First page.' }],
+      [{ id: 'n', title: 'Two', text: 'Second page.' }],
+    ]);
+  });
+
+  it('writes no notes key on a page without notes, and the same bytes as before (Q4)', () => {
+    const result = v3('A\n---\nB[^b]\n^b T | x');
+    expect(Object.keys(result.document.pages[0]!)).toEqual(['blocks']);
+    expect(JSON.stringify(v3('A *b*\n---\nC').document)).toBe(
+      '{"schemaVersion":3,"contentId":"samples/test","lang":"en","pages":[{"blocks":[{"type":"verse","text":"A *b*"}]},{"blocks":[{"type":"verse","text":"C"}]}]}',
+    );
+  });
+
+  it('maps each note to its line', () => {
+    const result = v3('A[^a]\n\n^a T | x\n---\nB[^c][^b]\n^c T | x\n^b T | y');
+    expect(result.errors).toEqual([]);
+    expect(result.sourceMap.get('Page 1, note 1')).toBe(7);
+    expect(result.sourceMap.get('Page 2, note 1')).toBe(10);
+    expect(result.sourceMap.get('Page 2, note 2')).toBe(11);
+  });
+
+  it('takes "\\^" as a verse that starts with "^" (AC14)', () => {
+    const result = v3('\\^w1 not | a note\n[1] \\^ also text');
+    expect(result.errors).toEqual([]);
+    expect(result.document.pages[0]!.blocks).toEqual([
+      { type: 'verse', parts: ['^w1 not', 'a note'] },
+      { type: 'verse', label: '1', text: '^ also text' },
+    ]);
+    expect(result.document.pages[0]!.notes).toBeUndefined();
+  });
+
+  it.each(['^', '^ x | y', '^w1', '^w1 title', '^w1 | text', '^w1 title |', '^w1 title|text'])(
+    'refuses the malformed note line %j on its line (AC9)',
+    (line) => {
+      expect(v3(`A\n${line}`).errors).toEqual([{ line: 6, message: SHAPE }]);
+    },
+  );
+
+  it.each(['@f ^w1 T | x', '[1] ^w1 T | x', 'x3 ^w1 T | x', '!quotes ^w1 T | x', '@f ^'])(
+    'refuses modifiers before a note: %j',
+    (line) => {
+      const result = parseVerseText(`contentId: a/b\nschema: 3\nflag: f = F\n\nA\n${line}`);
+      expect(result.errors).toEqual([{ line: 6, message: MODIFIERS }]);
+    },
+  );
+
+  it('refuses "[^" in label position under schema 3 and points at the escape (D-b)', () => {
+    expect(v3('[^w1] text').errors).toEqual([
+      {
+        line: 5,
+        message:
+          'a label cannot start with "^"; write \\[^ for a verse that starts with a note marker',
+      },
+    ]);
+    const escaped = v3('\\[^w1] text\n^w1 T | x');
+    expect(escaped.errors).toEqual([]);
+    expect(escaped.document.pages[0]!.blocks[0]).toHaveProperty('text', '[^w1] text');
+  });
+
+  it('keeps "[^...]" a label under schema 2 (D-b)', () => {
+    const result = body('[^w1] text');
+    expect(result.errors).toEqual([]);
+    expect(result.document.pages[0]!.blocks[0]!.label).toBe('^w1');
+  });
+
+  describe('schema 2 (AC6, D-a)', () => {
+    it('refuses a well-formed note line, with and without "schema: 2"', () => {
+      expect(body('A\n^w1 Title | Text').errors).toEqual([{ line: 6, message: NEED_3 }]);
+      expect(parseVerseText('contentId: a/b\nschema: 2\n\nA\n^w1 T | x').errors).toEqual([
+        { line: 5, message: NEED_3 },
+      ]);
+    });
+
+    it.each<[string, AuthoredBlockLike]>([
+      ['^abc', { type: 'verse', text: '^abc' }],
+      ['^ x | y', { type: 'verse', parts: ['^ x', 'y'] }],
+      ['^w1 x', { type: 'verse', text: '^w1 x' }],
+      ['\\^w1 T | x', { type: 'verse', parts: ['^w1 T', 'x'] }],
+      ['@f ^w1 T | x', { type: 'verse', parts: ['^w1 T', 'x'], when: 'f' }],
+    ])('keeps %j a verse, as before', (line, block) => {
+      const result = parseVerseText(`contentId: a/b\nflag: f = F\n\n${line}`);
+      expect(result.errors).toEqual([]);
+      expect(result.warnings).toEqual([]);
+      expect(result.document.pages[0]!.blocks).toEqual([block]);
+    });
+
+    it('leaves "[^w1]" in a verse alone, with no diagnostic', () => {
+      const result = body('Rain[^w1] falls.');
+      expect(result.errors).toEqual([]);
+      expect(result.warnings).toEqual([]);
+    });
+  });
+
+  describe('notes outside a page body (AC9)', () => {
+    it('refuses notes between two breaks, once, on the first note line', () => {
+      expect(v3('A\n---\n^a T | x\n^b T | y\n---\nB').errors).toEqual([
+        { line: 7, message: OUTSIDE },
+      ]);
+    });
+
+    it('refuses notes after a trailing break', () => {
+      expect(v3('A\n---\n^a T | x').errors).toEqual([{ line: 7, message: OUTSIDE }]);
+    });
+
+    it('refuses a body of notes only', () => {
+      expect(v3('^a T | x\n!quotes').errors).toEqual([{ line: 5, message: OUTSIDE }]);
+    });
+
+    it('refuses notes after two breaks once, next to the empty-page error', () => {
+      expect(v3('A\n---\n---\n^a T | x').errors).toEqual([
+        { line: 7, message: 'page break after a page with no verses, headings or instructions' },
+        { line: 8, message: OUTSIDE },
+      ]);
+    });
+  });
+
+  it('reports emphasis mistakes in the note text with the input column', () => {
+    expect(v3('A\n  ^n Title | The **wind').errors).toEqual([
+      {
+        line: 6,
+        message:
+          '"**" at character 18 is never closed. Close it with "**", or write \\*\\* for literal asterisks.',
+      },
+    ]);
+  });
+
+  it('warns once about a control character in a note line', () => {
+    expect(v3(`A[^n]\n^n T${char(1)} | x${char(2)}`).warnings).toEqual([
+      { line: 6, message: 'text contains the control character U+0001; it is kept as written' },
+    ]);
+  });
+
+  it('keeps one note more than the reader allows per page (security C7)', () => {
+    const notes = Array.from({ length: 30 }, (_, i) => `^n${i} T | x`).join('\n');
+    const markers = Array.from({ length: 30 }, (_, i) => `[^n${i}]`).join(' ');
+    const result = v3(`Text ${markers}\n${notes}`);
+    expect(result.errors).toEqual([]);
+    expect(result.document.pages[0]!.notes).toHaveLength(21);
+  });
+});
+
+type AuthoredBlockLike = { type: string; text?: string; parts?: [string, string]; when?: string };
+
+describe('note markers and their notes (#194, AC7-AC10, AC12)', () => {
+  const V3 = 'contentId: samples/test\nlang: en\nschema: 3\n\n';
+  /** A schema 3 body; its first line is line 5. */
+  const v3 = (text: string) => parseVerseText(V3 + text);
+  const unknown = (id: string) =>
+    `[^${id}] points to no note on this page. Add a note with id "${id}" or remove the marker.`;
+  const unreferenced = (id: string) =>
+    `note "${id}" is not referenced on this page; check its id or add [^${id}] to a verse`;
+
+  it('refuses a marker with no note, on the block line, once per line (AC7)', () => {
+    const result = v3('Rain[^w3] and[^w3] | again[^w3]\n^w1 T | x\nWind[^w1]');
+    expect(result.errors).toEqual([{ line: 5, message: unknown('w3') }]);
+  });
+
+  it('refuses a marker naming a note of another page (AC7)', () => {
+    const result = v3('A[^a]\n^a T | x\n---\nB[^a]');
+    expect(result.errors).toEqual([{ line: 8, message: unknown('a') }]);
+  });
+
+  it('counts markers in hidden, labelled and repeated verses as references', () => {
+    const result = parseVerseText(
+      'contentId: a/b\nschema: 3\nflag: f = F\n\n@f [1] x2 Rain[^a]\n^a T | x',
+    );
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('does not count a marker in a heading or instruction (plain text)', () => {
+    const result = v3('# Head[^a]\n> Read[^a]\nVerse\n^a T | x');
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([{ line: 8, message: unreferenced('a') }]);
+  });
+
+  it('refuses an id declared twice on a page, naming both lines (AC9)', () => {
+    const result = v3('A[^w1]\n^w1 One | x\n^w1 Two | y');
+    expect(result.errors).toEqual([
+      { line: 7, message: 'note "w1" is declared twice on this page (first on line 6)' },
+    ]);
+  });
+
+  it('refuses a marker in a note text, on the note line (AC8)', () => {
+    const result = v3('A[^a][^b]\n^a T | see [^b] and [^b]\n^b T | x');
+    expect(result.errors).toEqual([
+      { line: 6, message: 'a note cannot link to another note: remove [^b]' },
+    ]);
+  });
+
+  it('warns about a note no marker names, output still written (Q2, AC10)', () => {
+    const result = v3('A[^a]\n^a T | x\n^w2 T | y');
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([{ line: 7, message: unreferenced('w2') }]);
+    expect(result.document.pages[0]!.notes).toHaveLength(2);
+  });
+
+  it('warns that a note title is plain text (ADR 0038 A1)', () => {
+    const result = v3('A[^a]\n^a The **wind** [^b] | x');
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([
+      { line: 6, message: 'note title is plain text: "*" is shown as written, not as emphasis.' },
+      {
+        line: 6,
+        message: 'note title is plain text: [^b] is shown as written, not as a note link',
+      },
+    ]);
+  });
+
+  it('reports page checks after the line checks, each on its own line (D-c)', () => {
+    const result = v3('A[^x]\n^a T | x\n**bad');
+    expect(result.errors.map((e) => e.line)).toEqual([7, 5]);
+    expect(result.warnings).toEqual([{ line: 6, message: unreferenced('a') }]);
+  });
+
+  it('checks no markers in a schema 2 book', () => {
+    expect(body('A[^x]\n# B[^y]').errors).toEqual([]);
+  });
+
+  it(`caps marker errors at 100 plus "and N more errors" (AC12)`, () => {
+    const lines = Array.from({ length: 130 }, (_, i) => `v[^m${i}]`).join('\n');
+    const result = v3(lines);
+    expect(result.errors).toHaveLength(101);
+    expect(result.errors[100]).toEqual({ line: null, message: 'and 30 more errors' });
+  });
+
+  it(`caps unreferenced warnings at 100 plus "and N more warnings" (AC12)`, () => {
+    const notes = Array.from({ length: 120 }, (_, i) => `^n${i} T | x`).join('\n');
+    const result = v3(`A\n${notes}`);
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toHaveLength(101);
+    expect(result.warnings[100]).toEqual({ line: null, message: 'and 20 more warnings' });
+  });
+});
+
+describe('counted sections (#195)', () => {
+  const V3 = 'contentId: samples/test\nlang: en\nflag: late = Late\nschema: 3\n\n';
+  /** A schema 3 body; its first line is line 6. */
+  const v3 = (text: string) => parseVerseText(V3 + text);
+  const pageBlocks = (text: string) => {
+    const result = v3(text);
+    expect(result.errors).toEqual([]);
+    return result.document.pages.map((page) => page.blocks);
+  };
+  const NEED_3 =
+    'sections need "schema: 3" in the header; write \\::: for a verse that starts with ":::"';
+
+  describe('opening and closing (AC1, AC2, AC3)', () => {
+    it.each<[string, unknown]>([
+      ['::: x7', { type: 'section', repeat: 7, blocks: [{ type: 'verse', text: 'A' }] }],
+      [
+        '::: x7 @late',
+        { type: 'section', repeat: 7, when: 'late', blocks: [{ type: 'verse', text: 'A' }] },
+      ],
+      [
+        '::: x7 | Passage A',
+        { type: 'section', repeat: 7, label: 'Passage A', blocks: [{ type: 'verse', text: 'A' }] },
+      ],
+      [
+        '::: @late x7 | Passage A',
+        {
+          type: 'section',
+          repeat: 7,
+          label: 'Passage A',
+          when: 'late',
+          blocks: [{ type: 'verse', text: 'A' }],
+        },
+      ],
+    ])('%j opens a section', (open, section) => {
+      expect(pageBlocks(`${open}\nA\n:::`)).toStrictEqual([[section]]);
+    });
+
+    it('writes the keys in the order type, repeat, label, when, blocks', () => {
+      const section = pageBlocks('::: @late x7 | L\nA\n:::')[0]![0]!;
+      expect(Object.keys(section)).toEqual(['type', 'repeat', 'label', 'when', 'blocks']);
+    });
+
+    it('keeps the children in order, with sections and plain blocks around them', () => {
+      const result = pageBlocks(
+        [
+          '# Before',
+          '::: x3 | First',
+          '# Heading',
+          '[1] One',
+          '[2] Two a | Two b',
+          '> Bow',
+          ':::',
+          'x2 Counted',
+          '::: x4 @late',
+          'Inside',
+          ':::',
+          'After',
+        ].join('\n'),
+      );
+      expect(result).toStrictEqual([
+        [
+          { type: 'heading', text: 'Before' },
+          {
+            type: 'section',
+            repeat: 3,
+            label: 'First',
+            blocks: [
+              { type: 'heading', text: 'Heading' },
+              { type: 'verse', label: '1', text: 'One' },
+              { type: 'verse', label: '2', parts: ['Two a', 'Two b'] },
+              { type: 'instruction', text: 'Bow' },
+            ],
+          },
+          { type: 'verse', text: 'Counted', repeat: 2 },
+          { type: 'section', repeat: 4, when: 'late', blocks: [{ type: 'verse', text: 'Inside' }] },
+          { type: 'verse', text: 'After' },
+        ],
+      ]);
+    });
+
+    it('allows blank lines and indentation inside and keeps display options on a child verse', () => {
+      expect(pageBlocks('  ::: x2\n\n  !justify A\n\n  :::')).toStrictEqual([
+        [{ type: 'section', repeat: 2, blocks: [{ type: 'verse', text: 'A', justify: true }] }],
+      ]);
+    });
+
+    it('maps the section to its opening line and each child to its own line (AC13)', () => {
+      const result = v3('A\n---\nB\n\n::: x2\nC\n\nD\n:::');
+      expect(result.errors).toEqual([]);
+      expect(result.sourceMap.get('Page 2, block 2')).toBe(10);
+      expect(result.sourceMap.get('Page 2, block 2, inner block 1')).toBe(11);
+      expect(result.sourceMap.get('Page 2, block 2, inner block 2')).toBe(13);
+      expect(result.sourceMap.get('Page 2')).toBe(7);
+    });
+
+    it('opens a page with a section: the page line is the opening line', () => {
+      const result = v3('::: x2\nA\n:::');
+      expect(result.sourceMap.get('Page 1')).toBe(6);
+      expect(result.sourceMap.get('Page 1, block 1')).toBe(6);
+    });
+
+    it('takes "\\:::" as a verse', () => {
+      expect(pageBlocks('\\::: x7 text\n\\:::')).toStrictEqual([
+        [
+          { type: 'verse', text: '::: x7 text' },
+          { type: 'verse', text: ':::' },
+        ],
+      ]);
+    });
+
+    it('writes nothing new for a schema 3 body without fences (AC4)', () => {
+      const result = v3('A\nB');
+      expect(JSON.stringify(result.document)).not.toContain('section');
+    });
+  });
+
+  describe('opening-line mistakes (section 4.2)', () => {
+    it.each<[string, string]>([
+      ['::: | A', 'a section needs a repeat count: "::: x<N>"'],
+      ['::: x7 |', 'a section label after "|" is empty; write a label or remove "|"'],
+      ['::: x7 x3', 'a section line has at most one repeat count'],
+      [
+        '::: x7 !justify',
+        'a section takes no display options; put them on the page or on its verses',
+      ],
+      ['::: x7 [A]', 'a section\'s name is written after " | ", not as "[label]"'],
+      [
+        '::::',
+        'a section line is "::: x<N> [@flag] [| label]" or ":::"; write \\::: for text that starts with ":::"',
+      ],
+      [
+        ':::x7',
+        'a section line is "::: x<N> [@flag] [| label]" or ":::"; write \\::: for text that starts with ":::"',
+      ],
+    ])('%j is one error on its line, with no cascade', (open, message) => {
+      const close = open.startsWith('::: ') ? '\n:::' : '';
+      expect(v3(`${open}\nA${close}`).errors).toEqual([{ line: 6, message }]);
+    });
+  });
+
+  describe('structure errors (AC7-AC10, S-g, S-h)', () => {
+    const EMPTY = 'a section has no blocks; add a verse, heading or instruction before ":::"';
+
+    it('refuses an empty section once, at its opening line, with no empty-page error (AC7)', () => {
+      expect(v3('::: x2\n:::').errors).toEqual([{ line: 6, message: EMPTY }]);
+      expect(v3('A\n---\n::: x2\n\n:::\n---\nB').errors).toEqual([{ line: 8, message: EMPTY }]);
+    });
+
+    it('refuses a section that holds only a note line (AC7, Q4)', () => {
+      expect(v3('A[^n]\n::: x2\n^n T | x\n:::').errors).toEqual([{ line: 7, message: EMPTY }]);
+    });
+
+    it('refuses an unclosed section at its opening line (AC8)', () => {
+      expect(v3('A\n::: x2\nB\nC').errors).toEqual([
+        { line: 7, message: 'section is never closed with ":::"' },
+      ]);
+      expect(v3('A\n::: x2').errors).toEqual([
+        { line: 7, message: 'section is never closed with ":::"' },
+      ]);
+    });
+
+    it('refuses a close with no open section (AC8)', () => {
+      expect(v3('A\n:::\nB').errors).toEqual([{ line: 7, message: '":::" closes no section' }]);
+      expect(v3('::: x2\nA\n:::\n:::').errors).toEqual([
+        { line: 9, message: '":::" closes no section' },
+      ]);
+    });
+
+    it('refuses a page break inside a section once, and ends the section there (AC9)', () => {
+      const result = v3('::: x2\nA\n---\nB\n:::');
+      expect(result.errors).toEqual([
+        {
+          line: 8,
+          message:
+            'a page break inside a section: close the section with ":::" first (opened on line 6)',
+        },
+        { line: 10, message: '":::" closes no section' },
+      ]);
+      expect(v3('::: x2\nA\n---\nB').errors).toEqual([
+        {
+          line: 8,
+          message:
+            'a page break inside a section: close the section with ":::" first (opened on line 6)',
+        },
+      ]);
+    });
+
+    it('reports an empty section ended by a page break as empty too, at its opening line', () => {
+      expect(v3('A\n::: x2\n---\nB').errors).toEqual([
+        {
+          line: 8,
+          message:
+            'a page break inside a section: close the section with ":::" first (opened on line 7)',
+        },
+        { line: 7, message: EMPTY },
+      ]);
+    });
+
+    it('refuses a nested section; its own close does not close the outer one (AC10)', () => {
+      const result = v3('::: x2\nA\n::: x3\nB\n:::\nC\n:::\nD');
+      expect(result.errors).toEqual([
+        {
+          line: 8,
+          message:
+            'a section cannot contain another section (section opened on line 6); close it with ":::" first',
+        },
+      ]);
+    });
+
+    it('reports every nested opening, each against the outer opening line', () => {
+      const result = v3('::: x2\nA\n::: x3\n::: x4\nB\n:::\n:::\n:::');
+      expect(result.errors.map((e) => e.line)).toEqual([8, 9]);
+    });
+
+    it('reports a nested opening of a section left open once more at the end', () => {
+      expect(v3('::: x2\nA\n::: x3\nB\n:::').errors).toEqual([
+        {
+          line: 8,
+          message:
+            'a section cannot contain another section (section opened on line 6); close it with ":::" first',
+        },
+        { line: 6, message: 'section is never closed with ":::"' },
+      ]);
+    });
+
+    it("refuses page options after a section opens: it is the page's first block (S-f)", () => {
+      expect(v3('::: x2\n!justify\nA\n:::').errors).toEqual([
+        { line: 7, message: "page options must come before the page's first block" },
+      ]);
+    });
+  });
+
+  describe('schema 2 (AC6, S-b)', () => {
+    const V2 = 'contentId: samples/test\nlang: en\n\n';
+
+    it('refuses the opening and the close, each on its line, and opens nothing', () => {
+      const result = parseVerseText(`${V2}::: x7\nA\n:::`);
+      expect(result.errors).toEqual([
+        { line: 4, message: NEED_3 },
+        { line: 6, message: NEED_3 },
+      ]);
+      expect(parseVerseText(`contentId: a/b\nschema: 2\n\n::: x7 | L\nA`).errors).toEqual([
+        { line: 4, message: NEED_3 },
+      ]);
+    });
+
+    it.each(['::: text', '::::', ':::x7', '::: @late x7', '::: xa'])(
+      'keeps %j a verse, as before',
+      (line) => {
+        const result = parseVerseText(`${V2}${line}`);
+        expect(result.errors).toEqual([]);
+        expect(result.document.pages[0]!.blocks).toEqual([{ type: 'verse', text: line }]);
+      },
+    );
+
+    it('takes "\\::: x7" as a verse under both schemas', () => {
+      for (const header of [V2, V3]) {
+        const result = parseVerseText(`${header}\\::: x7`);
+        expect(result.errors).toEqual([]);
+        expect(result.document.pages[0]!.blocks).toEqual([{ type: 'verse', text: '::: x7' }]);
+      }
+    });
+  });
+});
+
+describe('blocks inside sections (#195, AC5, AC11, AC14, S-e, S-f)', () => {
+  const V3 = 'contentId: samples/test\nlang: en\nflag: late = Late\nschema: 3\n\n';
+  /** A schema 3 body; its first line is line 6. */
+  const v3 = (text: string) => parseVerseText(V3 + text);
+  const CHILD_REPEAT = (open: number) =>
+    `a verse inside a section cannot have its own repeat count; the section's x<N> counts it (section opened on line ${open})`;
+  const CHILD_FLAG = (open: number) =>
+    `a block inside a section cannot have its own @flag; put the flag on the section's ":::" line (line ${open})`;
+  const BEFORE =
+    'put the section\'s x<N> and @flag after ":::"; write \\::: for text that starts with ":::"';
+
+  it('refuses a child verse with its own x<N>, naming the opening line (AC11)', () => {
+    expect(v3('A\n::: x2\nB\nx3 C\n:::').errors).toEqual([{ line: 9, message: CHILD_REPEAT(7) }]);
+  });
+
+  it('refuses a child block with its own @flag, naming the opening line (AC11)', () => {
+    expect(v3('::: x2\n@late # H\n@late B\n:::').errors).toEqual([
+      { line: 7, message: CHILD_FLAG(6) },
+      { line: 8, message: CHILD_FLAG(6) },
+    ]);
+  });
+
+  it('reports both on a child verse with x<N> and @flag', () => {
+    expect(v3('::: x2\n@late x3 B\n:::').errors).toEqual([
+      { line: 7, message: CHILD_REPEAT(6) },
+      { line: 7, message: CHILD_FLAG(6) },
+    ]);
+  });
+
+  it('allows x<N> and @flag on blocks outside the section', () => {
+    expect(v3('x3 A\n::: x2\nB\n:::\n@late x4 C').errors).toEqual([]);
+  });
+
+  it.each(['@late ::: x7', 'x7 ::: | A', '!justify ::: x7', '[1] :::'])(
+    'refuses modifiers before ":::" in %j (S-e)',
+    (line) => {
+      expect(v3(line).errors).toEqual([{ line: 6, message: BEFORE }]);
+    },
+  );
+
+  it('keeps modifiers before ":::" a verse under schema 2 (S-e)', () => {
+    const result = parseVerseText('contentId: a/b\nflag: late = L\n\n@late ::: x7');
+    expect(result.errors).toEqual([]);
+    expect(result.document.pages[0]!.blocks).toEqual([
+      { type: 'verse', text: '::: x7', when: 'late' },
+    ]);
+  });
+
+  it('puts a note line inside a section on the page, and counts a child marker (AC5, Q4)', () => {
+    const result = v3('::: x2 | L\nThe wind[^w] blows\n^w Wind | From the west.\n:::');
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+    expect(result.document.pages[0]).toStrictEqual({
+      blocks: [
+        {
+          type: 'section',
+          repeat: 2,
+          label: 'L',
+          blocks: [{ type: 'verse', text: 'The wind[^w] blows' }],
+        },
+      ],
+      notes: [{ id: 'w', title: 'Wind', text: 'From the west.' }],
+    });
+    expect(result.sourceMap.get('Page 1, note 1')).toBe(8);
+  });
+
+  it('counts a marker in a hidden section as a reference', () => {
+    const result = v3('A\n::: x2 @late\nB[^w]\n:::\n^w T | x');
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('refuses an unknown marker in a child on the child line', () => {
+    expect(v3('A\n::: x2\nB\nC[^nope] | D\n:::').errors).toEqual([
+      {
+        line: 9,
+        message:
+          '[^nope] points to no note on this page. Add a note with id "nope" or remove the marker.',
+      },
+    ]);
+  });
+
+  it("reports a child's own mistakes on its line, with the input column", () => {
+    expect(v3('::: x2\n  B\n  The **wind\n#H\n:::').errors).toEqual([
+      {
+        line: 8,
+        message:
+          '"**" at character 7 is never closed. Close it with "**", or write \\*\\* for literal asterisks.',
+      },
+      {
+        line: 9,
+        message: '"#" must be followed by a space; write "\\#" for a verse that starts with it',
+      },
+    ]);
+  });
+
+  it('refuses page options inside a section after its first child (S-f)', () => {
+    expect(v3('::: x2\nA\n!quotes\n:::').errors).toEqual([
+      { line: 8, message: "page options must come before the page's first block" },
+    ]);
+  });
+
+  it('warns about emphasis and control characters in the label (plain text, ADR 0037 C1)', () => {
+    const result = v3(`::: x2 | *Wind* ${char(1)}\nA\n:::`);
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([
+      {
+        line: 6,
+        message: 'section label is plain text: "*" is shown as written, not as emphasis.',
+      },
+      { line: 6, message: 'text contains the control character U+0001; it is kept as written' },
+    ]);
+    expect(result.document.pages[0]!.blocks[0]).toHaveProperty('label', `*Wind* ${char(1)}`);
+  });
+
+  it('warns about a plain-field heading inside a section as anywhere else', () => {
+    expect(v3('::: x2\n# *H*\n:::').warnings).toEqual([
+      { line: 7, message: 'heading is plain text: "*" is shown as written, not as emphasis.' },
+    ]);
+  });
+
+  describe('keep cap counts wrappers and children (security C7, section 4.7)', () => {
+    const keep = CONTENT_LIMITS_V3.blocksPerPage + 1;
+    const count = (blocks: readonly AuthoredBlock[]) =>
+      blocks.reduce(
+        (sum, block) => sum + 1 + (block.type === 'section' ? block.blocks.length : 0),
+        0,
+      );
+
+    it('stops storing children once the page holds one more element than the reader allows', () => {
+      const result = v3(`::: x2\n${'c\n'.repeat(keep + 50)}:::`);
+      expect(result.errors).toEqual([]);
+      const blocks = result.document.pages[0]!.blocks;
+      expect(count(blocks)).toBe(keep);
+    });
+
+    it('drops a section that opens with the page already full, and still checks its lines', () => {
+      const result = v3(`${'v\n'.repeat(keep)}::: x2\nc\nx3 d\n:::\n`);
+      expect(count(result.document.pages[0]!.blocks)).toBe(keep);
+      expect(result.errors).toEqual([{ line: 6 + keep + 2, message: CHILD_REPEAT(6 + keep) }]);
+    });
+  });
+
+  it('caps a file full of section mistakes at 100 errors plus "and N more" (AC14)', () => {
+    const result = v3('A\n' + ':::\n'.repeat(150));
+    expect(result.errors).toHaveLength(MAX_DIAGNOSTICS + 1);
+    expect(result.errors[MAX_DIAGNOSTICS]).toEqual({ line: null, message: 'and 50 more errors' });
   });
 });
