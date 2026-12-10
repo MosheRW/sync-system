@@ -5,8 +5,8 @@
 - PR: #189
 - Plan approved by user: yes
 - Security-sensitive: yes
-- Review rounds: 1
-- Last updated by: engineer
+- Review rounds: 2
+- Last updated by: qa
 - Stack: #183 (bottom) → #186 (PR #191) → #184 (PR #192) → #190 (PR #193); merge bottom-up.
 ## Model log
 - pm grooming: sonnet (default) → DONE
@@ -14,6 +14,7 @@
 - engineer implement: opus (architect `Implementer model: opus`) → DONE
 - qa validation round 1: opus → PASS
 - engineer fix round 1: opus (rule) → DONE (S1, S2 from triage.md)
+- qa validation round 2: opus (rule: round 2) → PASS
 ## Gate 1 decisions (user, 2026-12-08)
 - All acceptance criteria approved.
 - Per-book opt-in for the hanukca layout; existing books unchanged. Reuse
@@ -65,6 +66,20 @@
   one space (`/\s+/g` with a callback: linear, same output as the old
   pattern). The banner section is memoised on `[spreadDoc, doc, page,
   flags.on]`. Test: a 20 000-space heading stays under 20 ms.
+## QA verdict (round 2, 2026-12-10)
+- PASS. Checked on the top of the stack (aa28e1c): `pnpm audit
+  --audit-level=high`, lint, typecheck, build, test (reader 2779 passed)
+  and reader e2e 64/64, all exit 0. Reader unit tests on this branch tip
+  (dd7fb0e): 2288 passed, 4 skipped. GitHub Actions: no checks reported
+  (billing-blocked).
+- S1 resolved: reverting `const t` to `var t` fails "leaves no global
+  behind" (context gains `t`).
+- S2 resolved: putting the old `\s*[\r\n]+\s*` regex back into
+  `bannerText` (no slice) fails the 20 000-space timing test (240 ms vs
+  20 ms) and the slice test. The banner is memoised on
+  `[spreadDoc, doc, page, flags.on]`.
+- 14/14 acceptance criteria still met (no regressions). No co-author
+  trailers on the 28 commits (session policy). Review comment on PR #189.
 ## Open questions
 - none
 ## Deviations from plan
