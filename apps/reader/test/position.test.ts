@@ -8,7 +8,7 @@ import {
   decodePosition,
   encodePosition,
 } from '../src/group/position.js';
-import { countedDoc } from './helpers/repeat.js';
+import { countedDoc, sectionsDoc } from './helpers/repeat.js';
 
 describe('position payload v1 (#24 AC29, architecture 6)', () => {
   it('encodes exactly { v: 1, pageIndex }', () => {
@@ -341,5 +341,42 @@ describe('page note counts (#184)', () => {
   it('lists every page, null for a book without notes', () => {
     expect(pageNoteCounts({ pages: [{ notes: [1, 2] }, {}, { notes: [1] }] })).toEqual([2, 0, 1]);
     expect(pageNoteCounts({ pages: [{}, {}] })).toBeNull();
+  });
+});
+
+describe('position counts for a book with counted sections (#190, security S4)', () => {
+  // test/helpers/repeat.ts `sectionsDocValue`: N = 7, 7, 3, 4, 5 (hidden), 2.
+  const sections = buildRepeatTable(sectionsDoc());
+  const PAGES_S = 2;
+
+  it('decodes counts for verses and sections alike, unchanged format', () => {
+    const value = { v: 2, pageIndex: 1, counts: [7, 3, 0, 4, 5, 2] };
+    expect(decodeGroupPosition(value, PAGES_S, sections)).toEqual({
+      pageIndex: 1,
+      counts: [7, 3, 0, 4, 5, 2],
+      notes: null,
+    });
+    expect(encodePosition(1, [7, 3, 0, 4, 5, 2])).toEqual(value);
+  });
+
+  it.each<[string, number[]]>([
+    ['one count short', [0, 0, 0, 0, 0]],
+    ['one count long', [0, 0, 0, 0, 0, 0, 0]],
+    ['a section count above its repeat', [8, 0, 0, 0, 0, 0]],
+    ['a hidden section count above its repeat', [0, 0, 0, 0, 6, 0]],
+  ])('follows the page but ignores counts with %s', (_name, counts) => {
+    expect(decodeGroupPosition({ v: 2, pageIndex: 1, counts }, PAGES_S, sections)).toEqual({
+      pageIndex: 1,
+      counts: null,
+      notes: null,
+    });
+  });
+
+  it('keeps the largest v2 and v3 sizes at 1315 and 1375 bytes', () => {
+    const counts = Array.from({ length: MAX_POSITION_COUNTS }, () => 1000);
+    const size = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+    expect(size(encodePosition(4999, counts))).toBe(1315);
+    const notes = Array.from({ length: MAX_POSITION_NOTES }, (_, i) => i);
+    expect(size(encodePosition(4999, counts, notes))).toBe(1375);
   });
 });

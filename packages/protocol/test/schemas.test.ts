@@ -516,3 +516,100 @@ describe('server message schemas', () => {
     }
   });
 });
+
+describe('finished messages (#185)', () => {
+  it('parses finished.set with a flag and a round', () => {
+    expect(ok({ type: 'finished.set', reqId: 'r', finished: true, round: 0 })).toEqual({
+      type: 'finished.set',
+      reqId: 'r',
+      finished: true,
+      round: 0,
+    });
+    expect(ok({ type: 'finished.set', finished: false, round: Number.MAX_SAFE_INTEGER }).type).toBe(
+      'finished.set',
+    );
+  });
+
+  it('rejects a bad round or flag (C1)', () => {
+    for (const round of [-1, 1.5, Infinity, '1', null, Number.MAX_SAFE_INTEGER + 2, undefined]) {
+      fails({ type: 'finished.set', finished: true, round });
+    }
+    for (const finished of ['true', 1, null, undefined]) {
+      fails({ type: 'finished.set', finished, round: 0 });
+    }
+  });
+
+  it('strips extra fields, so a participant ID is never read (C1)', () => {
+    expect(
+      ok({
+        type: 'finished.set',
+        finished: true,
+        round: 2,
+        participantId: 'p',
+        groupId: GROUP_ID,
+        count: 3,
+      }),
+    ).toEqual({ type: 'finished.set', finished: true, round: 2 });
+    expect(ok({ type: 'finished.enable', enabled: false })).toEqual({ type: 'finished.enable' });
+    expect(ok({ type: 'finished.disable', reqId: 'r' })).toEqual({
+      type: 'finished.disable',
+      reqId: 'r',
+    });
+  });
+
+  it('accepts keepFinished on position.update and finishedEnabled on group.resume', () => {
+    expect(ok({ type: 'position.update', position: 1, keepFinished: true })).toEqual({
+      type: 'position.update',
+      position: 1,
+      keepFinished: true,
+    });
+    fails({ type: 'position.update', position: 1, keepFinished: 'yes' });
+    expect(ok({ type: 'group.resume', token: 't', finishedEnabled: false })).toMatchObject({
+      finishedEnabled: false,
+    });
+    fails({ type: 'group.resume', token: 't', finishedEnabled: 0 });
+  });
+
+  it('parses the server messages and the optional fields', () => {
+    const frames = [
+      { type: 'finished.ack', reqId: 'r', groupId: GROUP_ID, finished: true, round: 3 },
+      { type: 'finished.changed', groupId: GROUP_ID, enabled: false, round: 4 },
+      { type: 'finished.count', groupId: GROUP_ID, finished: 2, total: 5 },
+      { type: 'position.updated', groupId: GROUP_ID, position: 1, finishedRound: 7 },
+      {
+        type: 'group.joined',
+        displayName: 'Guest 1',
+        generated: true,
+        locked: false,
+        groupId: GROUP_ID,
+        participantId: 'p',
+        role: 'member',
+        metadata: {},
+        token: 't',
+        leaderOnline: true,
+        hasPosition: false,
+        finished: { enabled: true, round: 0 },
+      },
+      {
+        type: 'leader.granted',
+        groupId: GROUP_ID,
+        reason: 'take_back',
+        token: 't',
+        state: { blockList: [], locked: false, handoff: 'auto', finishedEnabled: false },
+        joinMethods: ['D'],
+        codes: { generation: 1, blob: BLOB },
+      },
+    ];
+    for (const frame of frames) {
+      expect(parseServerMessage(frame).ok, frame.type).toBe(true);
+    }
+    for (const bad of [
+      { type: 'finished.count', groupId: GROUP_ID, finished: -1, total: 5 },
+      { type: 'finished.ack', groupId: GROUP_ID, finished: true, round: 0.5 },
+      { type: 'finished.changed', groupId: GROUP_ID, enabled: 'on', round: 0 },
+      { type: 'position.updated', groupId: GROUP_ID, position: 1, finishedRound: -1 },
+    ]) {
+      expect(parseServerMessage(bad).ok, bad.type).toBe(false);
+    }
+  });
+});

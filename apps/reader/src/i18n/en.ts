@@ -436,6 +436,7 @@ export const en = {
   repeatReadOnlyNameDone: 'Repeat counter, {verse}: {total} of {total}. Done.',
   repeatResetName: 'Reset counter, {verse}',
   repeatVerseN: 'verse {n}',
+  repeatSectionN: 'section {n}',
   repeatAnnounceCount: '{verse}: {count} of {total}',
   repeatAnnounceDone: '{verse}: done, {total} of {total}',
   repeatAnnounceReset: '{verse}: reset to 0 of {total}',
@@ -458,6 +459,20 @@ export const en = {
   notesAnnounceClose: 'The leader closed note {n}: {title}.',
   notesBanner: 'The leader opened a note: {title}',
   notesBannerShow: 'Show',
+  // #185 finished button (design 7)
+  finishedButton: 'Finished',
+  finishedCount: '{finished}/{total} finished',
+  finishedCountSpoken: '{finished} of {total} finished',
+  finishedTooFast: 'Too fast. Try again in a moment.',
+  finishedSwitchLabel: 'Finished button for members',
+  finishedSwitchHint:
+    'Members can tell you quietly when they have finished a page. You only see a count.',
+  finishedOn: 'On',
+  finishedOff: 'Off',
+  announceFinishedOn: 'Finished button is on for members.',
+  announceFinishedOff: 'Finished button is off for members.',
+  announceFinishedAll: 'Everyone has finished this page.',
+  announceFinishedMemberOff: 'The leader turned off the finished button.',
 };
 
 export type Messages = { readonly [K in keyof typeof en]: string };

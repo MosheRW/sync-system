@@ -62,6 +62,8 @@ export interface Recovery {
   readonly viceId?: string;
   /** The handoff mode (#13 D13); sent back when recreating the group. */
   readonly handoff?: HandoffMode;
+  /** The finished switch (#185); sent back when recreating the group. */
+  readonly finishedEnabled?: boolean;
 }
 
 /**
@@ -171,9 +173,11 @@ function readRecovery(value: unknown): Recovery | undefined {
       ? { joinCodes, joinCodesGeneration }
       : {};
   // #13 D13: optional leader recovery fields, each dropped if malformed.
-  const { locked, viceId, handoff } = value;
+  const { locked, viceId, handoff, finishedEnabled } = value;
   const extra = {
     ...(typeof locked === 'boolean' ? { locked } : {}),
+    // #185 (security C12): only a boolean is kept; anything else is dropped.
+    ...(typeof finishedEnabled === 'boolean' ? { finishedEnabled } : {}),
     ...(typeof viceId === 'string' && PARTICIPANT_ID_PATTERN.test(viceId) ? { viceId } : {}),
     ...(typeof handoff === 'string' && (HANDOFF_MODES as readonly string[]).includes(handoff)
       ? { handoff: handoff as HandoffMode }
@@ -225,6 +229,9 @@ function serialize(entries: readonly StoredEntry[]): string {
               ...(entry.recovery.locked === undefined ? {} : { locked: entry.recovery.locked }),
               ...(entry.recovery.viceId === undefined ? {} : { viceId: entry.recovery.viceId }),
               ...(entry.recovery.handoff === undefined ? {} : { handoff: entry.recovery.handoff }),
+              ...(entry.recovery.finishedEnabled === undefined
+                ? {}
+                : { finishedEnabled: entry.recovery.finishedEnabled }),
             },
           },
     ),

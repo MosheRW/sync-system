@@ -25,6 +25,9 @@ import {
   type KeepAliveAckMessage,
   type LeaderActivityMessage,
   type LeaderTakeBackMessage,
+  type FinishedSetMessage,
+  type FinishedEnableMessage,
+  type FinishedDisableMessage,
   CloseCode,
   MAX_BLOCK_LIST_SIZE,
   type ViceClearMessage,
@@ -82,7 +85,10 @@ import {
   type GroupRecord,
   type GroupStore,
   connectedCount,
+  finishedCount,
+  initialFinished,
   pauseDeadline,
+  withoutFinished,
 } from './group-store.js';
 import type { EndedGroupsStore } from './ended-groups.js';
 import type { CodeIndexStore } from '../joins/code-index.js';
@@ -123,6 +129,7 @@ import { canSupersede, classifyToken } from './resume.js';
 import { logHintFailure, openHints } from './open-hints.js';
 import { nextTerm } from '../lifecycle/succession.js';
 import { type RefreshPolicy, TokenRefresher } from './token-refresher.js';
+import { FinishedService } from './finished.js';
 import { type GroupActions, type Membership, type Session, membershipKey } from './session.js';
 
 export interface GroupServiceDeps {
@@ -284,6 +291,8 @@ export class GroupService implements GroupActions {
   private readonly createWarnedAt = new Map<string, number>();
   /** When this process started (#13 6.9 layer 2). */
   private readonly processStartedAt: number;
+  /** The finished button (#185). */
+  private readonly finished: FinishedService;
 
   constructor(private readonly deps: GroupServiceDeps) {
     this.lock = new GroupLock(
@@ -365,11 +374,28 @@ export class GroupService implements GroupActions {
           return swapped.granted;
         },
         toMembers: (record, message) => this.toMembers(record, message),
+        finishedCountChanged: (record) => this.finished.countChanged(record),
         now: () => this.now(),
       },
       deps.logger,
     );
     this.processStartedAt = deps.processStartedAt ?? deps.scheduler.now();
+    this.finished = new FinishedService({
+      owned: (session) => this.owned(session),
+      runLocked: (namespace, groupId, task) => this.lock.run(namespace, groupId, task),
+      get: (namespace, groupId) => this.deps.store.get(namespace, groupId),
+      patch: async (record, patch) =>
+        (await this.deps.store.patch(record.appNamespace, record.id, patch)) ?? record,
+      toLeader: (record, message) => this.toLeader(record, message),
+      deliverLater: (to, message) => this.deliverLater(to, message),
+      at: (timeMs, task) => deps.scheduler.at(timeMs, task),
+      countFailed: (err) => {
+        // Redis down or busy: a later change sends the count again.
+        if (err instanceof StorageUnavailableError || err instanceof StorageBusyError) return;
+        deps.logger.error({ event: 'finished_count_error', err: safeErr(err) }, 'count');
+      },
+      now: () => this.now(),
+    });
     this.lifecycle = new LifecycleService({
       store: deps.store,
       timers: this.timers,
@@ -392,6 +418,7 @@ export class GroupService implements GroupActions {
       leaderState: (record) => this.leaderState(record),
       codesPayload: (record) => this.joins.payload(record),
       rosterSnapshot: (record) => this.rosterSnapshot(record),
+      finishedLeadGained: (leader, record) => this.finished.leadGained(leader, record),
       onLeaderReturn: (leader, record) => this.joins.onLeaderReturn(leader, record),
       refreshLeader: (record, pid, at) => this.refreshLeader(record, pid, at),
       endEmpty: (app, groupId) => this.endGroup(app, groupId, 'empty'),
@@ -714,6 +741,7 @@ export class GroupService implements GroupActions {
         const key = groupKey(effect.ns, effect.gid);
         this.deps.rateLimiter.forget(key);
         this.controls.forgetGroup(effect.ns, effect.gid);
+        this.finished.forgetGroup(effect.ns, effect.gid);
         this.refresher.clear(key);
         return;
       }
@@ -866,6 +894,7 @@ export class GroupService implements GroupActions {
     this.createLimiter.clear();
     this.createWarnedAt.clear();
     this.controls.close();
+    this.finished.close();
     this.appBudgetWarnedAt.clear();
     this.joins.close();
   }
@@ -1266,6 +1295,7 @@ export class GroupService implements GroupActions {
       roster: roster.roster,
       nextAdmissionSeq: roster.nextAdmissionSeq,
       nextGuestNumber: roster.nextGuestNumber,
+      finished: initialFinished(),
     };
     try {
       await this.deps.store.create(record);
@@ -1343,6 +1373,19 @@ export class GroupService implements GroupActions {
       }
       return reply;
     });
+  }
+
+  /** finished.enable / finished.disable (#185): the leader's switch. */
+  setFinishedEnabled(
+    session: Session,
+    message: FinishedEnableMessage | FinishedDisableMessage,
+  ): Promise<ServerMessage> {
+    return this.controls.setFinishedEnabled(session, message);
+  }
+
+  /** finished.set (#185): a member sets or clears its own flag. */
+  setFinished(session: Session, message: FinishedSetMessage): Promise<ServerMessage> {
+    return this.finished.set(session, message);
   }
 
   /** leader.takeBack (#13 AC24). */
@@ -1423,6 +1466,8 @@ export class GroupService implements GroupActions {
       blockList: [...record.blockList],
       locked: record.locked,
       handoff: record.handoff,
+      // #185: kept by the leader's client for a recreation.
+      finishedEnabled: record.finished.enabled,
     };
     if (record.viceId !== undefined) state.viceId = record.viceId;
     return state;
@@ -1561,6 +1606,8 @@ export class GroupService implements GroupActions {
       leaderOnline: record.leaderOnline && record.pause === undefined,
       locked: record.locked,
       ...(record.pause === undefined ? {} : { leaderPause: pauseOnWire(record.pause, this.now()) }),
+      // #185: the switch and the round only (security C6).
+      finished: { enabled: record.finished.enabled, round: record.finished.round },
     };
     return record.position.has
       ? { ...base, hasPosition: true, position: record.position.payload }
@@ -1599,11 +1646,25 @@ export class GroupService implements GroupActions {
       const stored = await this.deps.store.setPosition(namespace, groupId, message.position, at);
       if (!stored) return errorMessage(ErrorCode.NOT_IN_GROUP);
 
+      // #185 (ADR 0039 B3): any update not marked as the same page clears
+      // every finished flag and starts a new round, in this same task.
+      let finishedRound = record.finished.round;
+      if (message.keepFinished !== true) {
+        const before = finishedCount(record).finished;
+        const reset = await this.deps.store.patch(namespace, groupId, {
+          finished: { enabled: record.finished.enabled, round: finishedRound + 1, pids: [] },
+        });
+        if (reset === undefined) return errorMessage(ErrorCode.NOT_IN_GROUP);
+        finishedRound = reset.finished.round;
+        if (before > 0) this.finished.countChanged(reset);
+      }
+
       // Members only: the leader gets position.ack, not the broadcast (AC13).
       this.toMembers(record, {
         type: 'position.updated',
         groupId,
         position: message.position,
+        finishedRound,
       });
       this.deps.logger.debug(
         { event: 'position_updated', namespace, groupRef: groupRef(groupId) },
@@ -1984,6 +2045,7 @@ export class GroupService implements GroupActions {
     // The roster, then pending approval requests and a running pause, are
     // sent after the reply (#13 AC31, #10 AC21, AC29, AC34).
     this.deliverLater(session, this.rosterSnapshot(updated));
+    this.finished.leadGained(session, updated);
     await this.joins.onLeaderReturn(session, updated);
     this.deps.logger.info(
       { event: 'group_resumed', namespace, groupRef: groupRef(record.id), recreated: false },
@@ -2060,6 +2122,9 @@ export class GroupService implements GroupActions {
       roster: roster.roster,
       nextAdmissionSeq: roster.nextAdmissionSeq,
       nextGuestNumber: roster.nextGuestNumber,
+      // The finished switch from the leader's recovery state (#185, security
+      // C11): honoured only here, when a leader recreates a missing group.
+      finished: initialFinished(message.finishedEnabled ?? true),
     };
     if ((await this.deps.store.createIfAbsent(record)) === 'exists') {
       await this.joins.releaseCodes(namespace, claims.gid, initial.codes);
@@ -2094,6 +2159,7 @@ export class GroupService implements GroupActions {
     this.lifecycle.armKeepAlive(app, record);
     this.attach(session, record.id, claims.pid);
     this.deliverLater(session, this.rosterSnapshot(record));
+    this.finished.leadGained(session, record);
     await this.admitParked(app, record);
     // Members parked on other instances are admitted there (12.10).
     for (const instance of (await this.deps.parked?.recreated(namespace, record.id)) ?? []) {
@@ -2237,6 +2303,7 @@ export class GroupService implements GroupActions {
     }
     // Step 6.
     this.deliverLater(session, this.rosterSnapshot(current));
+    this.finished.leadGained(session, current);
     if (codes.rotated) {
       this.deliverLater(session, {
         type: 'codes.updated',
@@ -2396,7 +2463,13 @@ export class GroupService implements GroupActions {
     const state = findEntry(record.roster, pid)
       ? { ...rosterStateOf(record), roster: setConnected(record.roster, pid, true, now) }
       : admitToRoster(rosterStateOf(record), pid, name, now, marked);
-    const updated = await this.putRoster(record, state);
+    const roster = await this.putRoster(record, state);
+    // #185 (security C7): a member that (re)attaches starts unpressed.
+    const finished = withoutFinished(roster, [pid]);
+    const updated =
+      finished === roster.finished
+        ? roster
+        : ((await this.deps.store.patch(roster.appNamespace, roster.id, { finished })) ?? roster);
     if (pid !== updated.leaderId) this.rosterUpdated(updated, pid);
     return updated;
   }
@@ -2440,6 +2513,8 @@ export class GroupService implements GroupActions {
 
   /** One changed entry, to the leader (#13 AC31). */
   private rosterUpdated(record: GroupRecord, pid: string): void {
+    // #185: a member joined, came back or left: the leader's total may move.
+    this.finished.countChanged(record);
     const entry = findEntry(record.roster, pid);
     if (entry === undefined) return;
     this.toLeader(record, {
@@ -2451,6 +2526,7 @@ export class GroupService implements GroupActions {
 
   /** Entries that left the roster, to the leader (#13 AC31). */
   private rosterRemoved(record: GroupRecord, pids: readonly string[]): void {
+    if (pids.length > 0) this.finished.countChanged(record);
     for (const participantId of pids) {
       this.toLeader(record, { type: 'roster.removed', groupId: record.id, participantId });
     }
@@ -2654,6 +2730,7 @@ export class GroupService implements GroupActions {
     this.checkLimiter.forget(session.connectionId);
     this.recreateLimiter.forget(session.connectionId);
     this.createLimiter.forget(session.connectionId);
+    this.finished.forgetConnection(session.connectionId);
     await this.joins.onDisconnect(session);
     // A parked session just stops waiting.
     this.parking.unpark(session);
@@ -2782,6 +2859,7 @@ export class GroupService implements GroupActions {
     const key = groupKey(namespace, groupId);
     this.deps.rateLimiter.forget(key);
     this.controls.forgetGroup(namespace, groupId);
+    this.finished.forgetGroup(namespace, groupId);
     this.timers.clearGroup(namespace, groupId);
     this.refresher.clear(key);
     await this.joins.onGroupGone(namespace, groupId, record);

@@ -95,6 +95,27 @@ export interface GroupRecord {
   nextAdmissionSeq: number;
   /** N of the next generated `Guest N` name. */
   nextGuestNumber: number;
+  /** The finished flags (#185). Never logged; only counts leave the server. */
+  finished: FinishedFlags;
+}
+
+/** The finished button state of a group (#185, ADR 0039). */
+export interface FinishedFlags {
+  /** On by default; the leader's switch. */
+  readonly enabled: boolean;
+  /** Raised by every reset (page move, switch off or on). */
+  readonly round: number;
+  /**
+   * Members (group-scoped pids) whose flag is set for `round`: sorted, no
+   * duplicates, never the leader, always attached members. Never logged and
+   * never sent to a client.
+   */
+  readonly pids: readonly string[];
+}
+
+/** The flags of a new or recreated group (#185). */
+export function initialFinished(enabled = true): FinishedFlags {
+  return { enabled, round: 0, pids: [] };
 }
 
 /** A running pause of a group (#13 D8). */
@@ -193,6 +214,44 @@ export interface GroupStore {
   /** Replaces the group's join codes (#10 AC29, AC30). Returns the updated snapshot. */
   setCodes(namespace: string, id: string, codes: GroupCodes): Promise<GroupRecord | undefined>;
   delete(namespace: string, id: string): Promise<void>;
+}
+
+/** The attached members of `record`: participants minus the leader (#185 total). */
+export function memberIds(record: GroupRecord): string[] {
+  return record.participantIds.filter((id) => id !== record.leaderId);
+}
+
+/**
+ * The leader's count (#185, security C6): members whose flag is set, of the
+ * attached members. Intersected with the members as a second guard.
+ */
+export function finishedCount(record: GroupRecord): { finished: number; total: number } {
+  const members = memberIds(record);
+  const pressed = new Set(record.finished.pids);
+  return { finished: members.filter((id) => pressed.has(id)).length, total: members.length };
+}
+
+/**
+ * `flags` without the given pids, and without any pid that is not an
+ * attached member of `record` (#185, security C7). The same object when
+ * nothing changes.
+ */
+export function withoutFinished(
+  record: GroupRecord,
+  pids: Iterable<string>,
+  flags: FinishedFlags = record.finished,
+): FinishedFlags {
+  const drop = new Set(pids);
+  const members = new Set(memberIds(record));
+  const kept = flags.pids.filter((id) => !drop.has(id) && members.has(id));
+  return kept.length === flags.pids.length ? flags : { ...flags, pids: kept };
+}
+
+/** `flags` with `pid` set or cleared, sorted and without duplicates (#185). */
+export function withFinished(flags: FinishedFlags, pid: string, finished: boolean): FinishedFlags {
+  const others = flags.pids.filter((id) => id !== pid);
+  const pids = finished ? [...others, pid].sort() : others;
+  return { ...flags, pids };
 }
 
 /** Participants connected to `record`: attached members plus the leader if online. */

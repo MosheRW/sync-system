@@ -155,6 +155,8 @@
   max-inline-size: calc(var(--measure-text) + 2 * var(--space-4));
   margin-inline: auto;
   padding: var(--space-6) var(--space-4);
+  /* A counted section's rule hangs in the middle of this padding (#190). */
+  --section-rule-offset: calc(var(--space-4) / 2);
 }
 
 .article:focus {
@@ -407,6 +409,7 @@
   .article {
     max-inline-size: calc(var(--measure-text) + 2 * var(--space-8));
     padding-inline: var(--space-8);
+    --section-rule-offset: calc(var(--space-8) / 2);
   }
 }
 
@@ -415,6 +418,7 @@
 .articleSpread {
   max-inline-size: calc(var(--measure-spread) + 2 * var(--spread-pad));
   padding-inline: var(--spread-pad);
+  --section-rule-offset: calc(var(--spread-pad) / 2);
 }
 
 /* The notes section after the page's blocks (#184 design 4.2): a wider gap

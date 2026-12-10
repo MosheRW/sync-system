@@ -1,17 +1,21 @@
 # State: #184 feat(reader): collapsible notes section linked to the page text, leader-synced
 - Path: full
-- Phase: architecture
+- Phase: validation
 - Branch: feat/184-reader-linked-notes
-- PR: #192 (draft, base `feat/186-reader-inline-emphasis`)
-- Plan approved by user: no
+- PR: #192 (ready for review, base `feat/186-reader-inline-emphasis`)
+- Plan approved by user: yes (Gate 2, 2026-12-09: ADR 0038 A1-G1 as recommended)
 - Security-sensitive: yes (v3 `notes` content + peer-input position v3 decoder; see architecture.md 11)
-- Review rounds: 0
-- Last updated by: security
+- Review rounds: 1
+- Last updated by: qa
+- QA verdict (round 1): PASS (audit, lint, typecheck, build, unit, e2e 55/55 all green; 14/14 AC met; review comment on PR #192)
 - Stack: #183 (PR #189, bottom) → #186 (PR #191) → #184 (this) → #190; merge bottom-up. Stacked on #186 (draft PR base `feat/186-reader-inline-emphasis`).
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect architecture: opus (default) → DONE (run resumed after a usage-limit stop; nothing had been committed before)
 - security plan: opus (rule) → PASS
+- engineer implement: opus (rule: security-sensitive plan) → stopped at chunk 4 on a usage limit (chunks 1-3 pushed, nothing stashed)
+- engineer continue: opus (rule) → DONE (chunks 4-10, #185 merged in via feat/186)
+- qa validation (round 1): opus (orchestrator choice) → PASS
 ## Gate 1 decisions (user, 2026-12-08)
 - All acceptance criteria approved; spec recommendations accepted.
 - Note text allows bold/italic (#186 syntax) but no `[^id]` markers inside
@@ -38,12 +42,40 @@
   ADR 0038 F1). No merge order required: whichever lands second merges
   `main` (no rebase) and resolves the conflicts in `apps/reader/src/group/*`
   keeping `sendSamePage` as the single same-page path.
+## Gate 2 decisions (user, 2026-12-09)
+- ADR 0038 accepted with every recommendation: A1 (1-20 notes `{id,title,text}`),
+  B1 (refuse unknown markers and markers in notes), C1 (numbering counts
+  flag-hidden markers, then unreferenced notes), D1 (position v3 only for
+  books with notes, at most 1375 bytes), E1 (member override until the
+  leader changes that note; page change resets), F1 (`sendSamePage` with
+  `keepFinished` for same-page updates only), G1 (v3 freezes at the first
+  release after #190). Design defaults as in design.md.
 ## Open questions
-- Gate 2: ADR 0038 options A-G (architecture.md 2).
-- Gate 2: confirm no reader release between the #183 merge and the top of
-  the stack (#190) (ADR 0038 G1, extends ADR 0036 D1).
-- Follow-up (not in #184): notes syntax for the authoring aid (#125).
-- Design defaults to revisit: off-screen "Show" banner, numbering that
-  counts markers in flag-hidden blocks (design.md 11; ADR 0038 C1).
+- Follow-up #194 (not in #184): notes syntax for the authoring aid.
 ## Deviations from plan
-- none
+- #186's fixtures and sample used `[^n1]` as a placeholder with no note,
+  which B1 refuses: escaped to `\[^n1]` in `content/samples/emphasis-mixed.json`,
+  `test/fixtures/fingerprint-vector-v3-inline.json` and
+  `test/fixtures/author/emphasis-mixed.txt`; their fingerprints, the README
+  vector and the pinned tests updated (commit 212c0bc).
+- `pageNoteCounts(doc)` helper added to `content/notes.ts` (the decoder's
+  per-page note counts).
+- "Back to the text" finds the marker with a `[data-note-ref]` query on the
+  page instead of a ref map.
+- The note region fades in on open (keyframe) instead of animating its
+  height; reduced motion turns it off.
+- The note banner's title is a `dir="auto"` isolate.
+- The title button's `aria-describedby` points at its own aria-hidden "Only
+  on your screen" tag.
+- Solo note state lives in `useGroupNotes` while groups are on
+  (`useSoloNotes` otherwise); the #185 `viewIndex` state in `GroupReading`
+  doubles as the notes' screen page after the merge.
+- Two fixes found by the browser test: a space between the note number and
+  its title in the accessible name (e3bcc08), and `data-own-keys` on the
+  note buttons so Space never turns the page (a13b35e).
+- Security L1: one note announcement a second globally and at most one note
+  banner a second; L2: element IDs prefixed `note-` with the ID filtered to
+  `[A-Za-z0-9_-]`; L3: an ID is quoted in a message only after it passed the
+  pattern check.
+- `samples/notes-mixed.json` has a `repeat` verse so the browser test covers
+  counts and notes on one v3 position.

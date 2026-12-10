@@ -120,3 +120,39 @@ describe('page note table (#184, ADR 0038 C1)', () => {
     expect(richTextsOf({ type: 'heading', text: 'h' })).toEqual([]);
   });
 });
+
+describe('page note table with counted sections (#190, design F5)', () => {
+  it('numbers markers inside a section in place, hidden sections included', () => {
+    const source = page(
+      [
+        { text: 'The oak[^oak] grew.' },
+        {
+          type: 'section',
+          blocks: [{ type: 'heading', text: 'Passage A' }, { text: 'Wind[^wind] rose.' }],
+        },
+        { type: 'verse', text: 'Rain[^rain] fell.' },
+        { type: 'section', blocks: [{ type: 'verse', text: 'The map[^map] is old.' }] },
+      ],
+      ['map', 'rain', 'wind', 'oak'],
+    );
+    expect(numbers(source)).toEqual([
+      ['map', 4, true],
+      ['rain', 3, true],
+      ['wind', 2, true],
+      ['oak', 1, true],
+    ]);
+  });
+
+  it('never reads the own blocks of a child section (one level only)', () => {
+    const source = page(
+      [
+        {
+          type: 'section',
+          blocks: [{ type: 'section', blocks: [{ text: 'Deep[^deep].' }] }],
+        },
+      ],
+      ['deep'],
+    );
+    expect(numbers(source)).toEqual([['deep', 1, false]]);
+  });
+});

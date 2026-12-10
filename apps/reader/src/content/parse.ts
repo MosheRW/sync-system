@@ -137,18 +137,23 @@ function invalid(code: InvalidContentCode, detail: string): ParseResult {
 
 /**
  * `['pages', 2, 'blocks', 1, 'dir']` -> "Page 3, block 2"; `['flags', 0]` ->
- * "flag 1"; `['pages', 2, 'notes', 1, 'title']` -> "Page 3, note 2".
+ * "flag 1"; `['pages', 2, 'notes', 1, 'title']` -> "Page 3, note 2";
+ * `['pages', 2, 'blocks', 1, 'blocks', 0]` -> "Page 3, block 2, inner block 1"
+ * (a section's child, #190). Built from integer segments only (security S12).
  */
 export function pathLabel(path: readonly PropertyKey[]): string {
   const parts: string[] = [];
+  let inBlock = false;
   for (let i = 0; i < path.length; i++) {
     const key = path[i];
     const next = path[i + 1];
     if (key === 'pages' && typeof next === 'number') {
       parts.push(`Page ${next + 1}`);
+      inBlock = false;
       i++;
     } else if (key === 'blocks' && typeof next === 'number') {
-      parts.push(`block ${next + 1}`);
+      parts.push(inBlock ? `inner block ${next + 1}` : `block ${next + 1}`);
+      inBlock = true;
       i++;
     } else if (key === 'flags' && typeof next === 'number') {
       parts.push(`flag ${next + 1}`);

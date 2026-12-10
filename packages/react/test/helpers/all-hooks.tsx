@@ -33,6 +33,7 @@ export function AllHooks(): ReactNode {
   const roster = api.useRoster();
   const vice = api.useViceLeader();
   const lock = api.useGroupLock();
+  const finished = api.useFinished();
   const removal = api.useMemberRemoval();
   const keepAlive = api.useKeepAlive();
   const leadership = api.useLeadership();
@@ -60,6 +61,7 @@ export function AllHooks(): ReactNode {
     roster: roster.length,
     vice: vice.isVice,
     locked: lock.locked,
+    finished: finished.supported,
     blocked: removal.blockList.length,
     prompt: keepAlive.prompt !== null,
     role: leadership.role,

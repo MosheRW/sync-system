@@ -327,3 +327,47 @@ describe('computeFingerprint for page notes (#184, ADR 0038)', () => {
     expect(await computeFingerprint(parsed(vectorV3Text))).toBe(VECTOR_V3_FINGERPRINT);
   });
 });
+
+const vectorV3SectionsText = readFileSync(
+  join(import.meta.dirname, 'fixtures', 'fingerprint-vector-v3-sections.json'),
+  'utf8',
+);
+
+/**
+ * The v3 vector with counted sections (#190, ADR 0040): a section named by
+ * its heading, one by its label, a hidden one, a counted verse between them,
+ * a note marker inside a child, and a Hebrew spread page. Invented text.
+ * Cross-checked with Python `json.dumps(sort_keys=True, separators=(',',
+ * ':'), ensure_ascii=False)` + SHA-256 (ASCII keys only). The algorithm is
+ * unchanged.
+ */
+const VECTOR_V3_SECTIONS_FINGERPRINT =
+  'f80630a2b9c43ad82fd22c166567289b930a864daa99a781261f63a65cef57df';
+
+describe('computeFingerprint for counted sections (#190, ADR 0040)', () => {
+  it('matches the sections vector, hashing the file as is (S14)', async () => {
+    const validated = parsed(vectorV3SectionsText);
+    expect(validated).toEqual(JSON.parse(vectorV3SectionsText));
+    expect(await computeFingerprint(validated)).toBe(VECTOR_V3_SECTIONS_FINGERPRINT);
+  });
+
+  it.each<[string, (doc: DocV2) => void]>([
+    ['section repeat', (d) => (d.pages[0]!.blocks[1]!['repeat'] = 6)],
+    ['section label added', (d) => (d.pages[0]!.blocks[1]!['label'] = 'Kitchen')],
+    ['child text', (d) => ((d.pages[0]!.blocks[1]!['blocks'] as Json[])[0]!['text'] = 'Passage Z')],
+  ])('changes when the %s changes', async (_what, change) => {
+    const doc = JSON.parse(vectorV3SectionsText) as DocV2;
+    change(doc);
+    expect(await computeFingerprint(parsed(JSON.stringify(doc)))).not.toBe(
+      VECTOR_V3_SECTIONS_FINGERPRINT,
+    );
+  });
+
+  it('keeps the earlier vectors unchanged', async () => {
+    expect(await computeFingerprint(parsed(vectorText))).toBe(VECTOR_FINGERPRINT);
+    expect(await computeFingerprint(parsed(vectorV2Text))).toBe(VECTOR_V2_FINGERPRINT);
+    expect(await computeFingerprint(parsed(vectorV3Text))).toBe(VECTOR_V3_FINGERPRINT);
+    expect(await computeFingerprint(parsed(vectorV3InlineText))).toBe(VECTOR_V3_INLINE_FINGERPRINT);
+    expect(await computeFingerprint(parsed(vectorV3NotesText))).toBe(VECTOR_V3_NOTES_FINGERPRINT);
+  });
+});

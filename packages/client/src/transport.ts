@@ -55,6 +55,10 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<ServerMessage['type']>([
   'leader.lost',
   'leader.changed',
   'takeback.offered',
+  // #185: the finished button.
+  'finished.ack',
+  'finished.changed',
+  'finished.count',
   'error',
 ]);
 

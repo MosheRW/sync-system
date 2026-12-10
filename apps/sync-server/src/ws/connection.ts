@@ -467,6 +467,13 @@ export class Connection implements HeartbeatTarget {
       case 'leader.takeBack':
         response = await groups.takeBack(session, message);
         break;
+      case 'finished.set':
+        response = await groups.setFinished(session, message);
+        break;
+      case 'finished.enable':
+      case 'finished.disable':
+        response = await groups.setFinishedEnabled(session, message);
+        break;
     }
     this.reply(withReqId(response, message.reqId));
   }
@@ -545,6 +552,8 @@ function canCarryReqId(message: ServerMessage): boolean {
     message.type === 'lock.changed' ||
     message.type === 'member.removed' ||
     message.type === 'activity.ack' ||
-    message.type === 'leader.granted'
+    message.type === 'leader.granted' ||
+    message.type === 'finished.ack' ||
+    message.type === 'finished.changed'
   );
 }

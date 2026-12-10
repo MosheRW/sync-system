@@ -41,7 +41,7 @@ export function useRepeatCounts(table: RepeatTable): RepeatCounts {
   const replace = useCallback(
     (counts: Counts | null) =>
       setState((s) =>
-        counts !== null && counts.length === s.table.verses.length ? { table: s.table, counts } : s,
+        counts !== null && counts.length === s.table.items.length ? { table: s.table, counts } : s,
       ),
     [],
   );

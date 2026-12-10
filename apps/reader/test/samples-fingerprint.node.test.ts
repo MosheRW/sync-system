@@ -84,3 +84,20 @@ describe('v3 inline emphasis sample fingerprint (#186)', () => {
     expect(await computeFingerprint(result.document)).toBe(expected);
   });
 });
+
+/**
+ * The #190 v3 sample with counted sections (ADR 0040): invented English and
+ * Hebrew text. Cross-checked with Python as above.
+ */
+const PINNED_V3_SECTIONS: Record<string, string> = {
+  'sections-mixed.json': 'f774fc0637d0b7e0143d8cabb60014a293273a79a1ff169692104ddf00aa785c',
+};
+
+describe('v3 counted sections sample fingerprint (#190)', () => {
+  it.each(Object.entries(PINNED_V3_SECTIONS))('%s has its fingerprint', async (file, expected) => {
+    const result = parseContentText(readFileSync(join(samples, file), 'utf8'));
+    if (!result.ok) throw new Error(JSON.stringify(result.error));
+    expect(result.document.schemaVersion).toBe(3);
+    expect(await computeFingerprint(result.document)).toBe(expected);
+  });
+});

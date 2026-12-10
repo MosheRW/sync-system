@@ -128,7 +128,7 @@ Every `*Ms` value must be a finite number up to 2^31-1 ms.
 | `cancelJoin()`                                                         | `Promise<void>`                | Withdraw a request that waits for approval.                                                                                                                                  |
 | `getJoinCodes()` / `rotateCodes()` / `issueQrTicket()`                 | codes / `Promise`              | Leader only. See "Leader API".                                                                                                                                               |
 | `getJoinRequests()` / `approveJoin(requestId)` / `denyJoin(requestId)` | requests / `Promise`           | Leader only. See "Leader API".                                                                                                                                               |
-| `updatePosition(position)`                                             | `void`                         | Leader only. Throws local errors synchronously; server rejections arrive as `error` events.                                                                                  |
+| `updatePosition(position, { keepFinished? })`                          | `void`                         | Leader only. Throws local errors synchronously; server rejections arrive as `error` events. `keepFinished`: see "Finished button".                                           |
 | `getState()`                                                           | `ConnectionState`              | Same as `getSnapshot().connection`.                                                                                                                                          |
 | `getSnapshot()`                                                        | `SyncClientSnapshot`           | `{ connection, group }`, frozen, same object until something changes.                                                                                                        |
 | `subscribe(listener)`                                                  | unsubscribe function           | Called after every snapshot change. Fits `useSyncExternalStore`.                                                                                                             |
@@ -150,29 +150,30 @@ fields, and passes the received objects through as they are.
 
 ### Events
 
-| Event              | Payload                                           | When                                                                                                                                               |
-| ------------------ | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `state`            | `ConnectionState`                                 | Every connection-state change.                                                                                                                     |
-| `positionUpdated`  | `{ groupId, position }`                           | A member receives the leader's position.                                                                                                           |
-| `groupEnded`       | `{ groupId, reason, code? }`                      | `ended_by_leader`, `leader_timeout`, `max_session`, `removed`, `replaced`, `left`, `rejoin_failed` or `closed` (see "Stored groups and recovery"). |
-| `rejoined`         | `ResumedGroup`                                    | Leader or member got back into its group after a reconnect, or a waiting member was admitted.                                                      |
-| `leaderStatus`     | `{ groupId, online, cause?, graceEndsAt? }`       | A member's group paused (`cause`: `disconnected` or `inactive`; `graceEndsAt` when a handoff may follow) or is live again.                         |
-| `codesChanged`     | `{ groupId, codes, reason }`                      | Leader: codes `created`, `resumed` (only when they changed), `rotated`, `door_failures`, `member_removed` or `superseded`.                         |
-| `joinRequested`    | `{ groupId, requestId, displayName?, expiresAt }` | Leader: someone asks to join (method B).                                                                                                           |
-| `joinWithdrawn`    | `{ groupId, requestId, reason }`                  | Leader: a request ended without a decision (`cancelled`, `disconnected`, `timeout`).                                                               |
-| `joinPaused`       | `{ groupId, retryAfterMs }`                       | Leader: door-code joining paused after repeated wrong door codes.                                                                                  |
-| `joinResumed`      | `{ groupId }`                                     | Leader: door-code joining works again.                                                                                                             |
-| `rosterChanged`    | `{ groupId, roster }`                             | Leader: the roster changed (see "Roles and lifecycle").                                                                                            |
-| `viceChanged`      | `{ groupId, isVice }`                             | This participant became, or is no longer, the vice-leader.                                                                                         |
-| `lockChanged`      | `{ groupId, locked }`                             | The group was locked or unlocked.                                                                                                                  |
-| `keepAlive`        | `{ groupId, countdownMs, deadlineAt }`            | Leader: answer before `deadlineAt` (local time) or the group pauses.                                                                               |
-| `keepAliveCleared` | `{ groupId }`                                     | Leader: an activity answered the prompt.                                                                                                           |
-| `nowLeading`       | `{ groupId, reason }`                             | "You're now leading": `handoff_disconnect`, `handoff_inactivity` or `take_back`. A new leader token is stored.                                     |
-| `leadershipLost`   | `{ groupId, reason, takeBackAvailable }`          | This client leads no more; the roster, codes and recovery state are dropped.                                                                       |
-| `leaderChanged`    | `{ groupId, reason }`                             | Someone else leads now (no ID).                                                                                                                    |
-| `takeBackOffered`  | `{ groupId }`                                     | The displaced leader may call `takeBackLeadership()`.                                                                                              |
-| `removed`          | `{ groupId }`                                     | The leader removed this participant: the client is `closed` (reason `removed`), the token deleted, no reconnect.                                   |
-| `error`            | `SyncClientError`                                 | Errors not tied to a promise: each failed connection attempt, server rejections of position updates, invalid server frames.                        |
+| Event                    | Payload                                           | When                                                                                                                                               |
+| ------------------------ | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state`                  | `ConnectionState`                                 | Every connection-state change.                                                                                                                     |
+| `positionUpdated`        | `{ groupId, position }`                           | A member receives the leader's position.                                                                                                           |
+| `groupEnded`             | `{ groupId, reason, code? }`                      | `ended_by_leader`, `leader_timeout`, `max_session`, `removed`, `replaced`, `left`, `rejoin_failed` or `closed` (see "Stored groups and recovery"). |
+| `rejoined`               | `ResumedGroup`                                    | Leader or member got back into its group after a reconnect, or a waiting member was admitted.                                                      |
+| `leaderStatus`           | `{ groupId, online, cause?, graceEndsAt? }`       | A member's group paused (`cause`: `disconnected` or `inactive`; `graceEndsAt` when a handoff may follow) or is live again.                         |
+| `codesChanged`           | `{ groupId, codes, reason }`                      | Leader: codes `created`, `resumed` (only when they changed), `rotated`, `door_failures`, `member_removed` or `superseded`.                         |
+| `joinRequested`          | `{ groupId, requestId, displayName?, expiresAt }` | Leader: someone asks to join (method B).                                                                                                           |
+| `joinWithdrawn`          | `{ groupId, requestId, reason }`                  | Leader: a request ended without a decision (`cancelled`, `disconnected`, `timeout`).                                                               |
+| `joinPaused`             | `{ groupId, retryAfterMs }`                       | Leader: door-code joining paused after repeated wrong door codes.                                                                                  |
+| `joinResumed`            | `{ groupId }`                                     | Leader: door-code joining works again.                                                                                                             |
+| `rosterChanged`          | `{ groupId, roster }`                             | Leader: the roster changed (see "Roles and lifecycle").                                                                                            |
+| `viceChanged`            | `{ groupId, isVice }`                             | This participant became, or is no longer, the vice-leader.                                                                                         |
+| `lockChanged`            | `{ groupId, locked }`                             | The group was locked or unlocked.                                                                                                                  |
+| `finishedEnabledChanged` | `{ groupId, enabled }`                            | The leader turned the finished button on or off (see "Finished button").                                                                           |
+| `keepAlive`              | `{ groupId, countdownMs, deadlineAt }`            | Leader: answer before `deadlineAt` (local time) or the group pauses.                                                                               |
+| `keepAliveCleared`       | `{ groupId }`                                     | Leader: an activity answered the prompt.                                                                                                           |
+| `nowLeading`             | `{ groupId, reason }`                             | "You're now leading": `handoff_disconnect`, `handoff_inactivity` or `take_back`. A new leader token is stored.                                     |
+| `leadershipLost`         | `{ groupId, reason, takeBackAvailable }`          | This client leads no more; the roster, codes and recovery state are dropped.                                                                       |
+| `leaderChanged`          | `{ groupId, reason }`                             | Someone else leads now (no ID).                                                                                                                    |
+| `takeBackOffered`        | `{ groupId }`                                     | The displaced leader may call `takeBackLeadership()`.                                                                                              |
+| `removed`                | `{ groupId }`                                     | The leader removed this participant: the client is `closed` (reason `removed`), the token deleted, no reconnect.                                   |
+| `error`                  | `SyncClientError`                                 | Errors not tied to a promise: each failed connection attempt, server rejections of position updates, invalid server frames.                        |
 
 A listener that throws does not affect other listeners or the client. A
 listener removed during an emit is not called.
@@ -630,11 +631,12 @@ Leader API (each rejects locally with `NOT_CONNECTED`, `NOT_IN_GROUP` or
 | ----------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `setViceLeader(id)` / `clearViceLeader()` | `Promise<string>` / `Promise<void>` | A connected member; `PARTICIPANT_NOT_FOUND`, `NOT_ALLOWED`.                                                                          |
 | `lockGroup()` / `unlockGroup()`           | `Promise<void>`                     | Stops all new joining; members get `lockChanged`.                                                                                    |
+| `setFinishedEnabled(enabled)`             | `Promise<void>`                     | Turns the finished button on or off for the group; members get `finishedEnabledChanged`.                                             |
 | `removeMember(id)`                        | `Promise<string[]>`                 | Blocks, closes its connection, rotates the codes; resolves with the block list.                                                      |
 | `answerKeepAlive()`                       | `Promise<void>`                     | Answers `keepAlive`; any position update does too.                                                                                   |
 | `sendLeaderActivity()`                    | `Promise<void>`                     | "Still here" with no position (12 per minute); the preview helper throttles it.                                                      |
 | `getRoster()`                             | `RosterEntry[]`                     | Leader only: `participantId`, `displayName`, `generated`, `guestNumber?`, `role`, `connected`, `joinedAt`, `admittedSinceRecovery?`. |
-| `getLeaderState()`                        | `LeaderState \| null`               | `{ blockList, locked, viceId?, handoff }`: kept with the token for recovery.                                                         |
+| `getLeaderState()`                        | `LeaderState \| null`               | `{ blockList, locked, viceId?, handoff, finishedEnabled? }`: kept with the token for recovery.                                       |
 
 A member calls `takeBackLeadership()` while its group state has
 `takeBackAvailable: true` (after `takeBackOffered`). The offer is withdrawn
@@ -659,6 +661,32 @@ On `nowLeading` the client stores the new leader token with the recovery
 data; on `leadershipLost` and on removal it drops the roster, recovery state,
 codes and pending requests from memory and storage. A resume sends the
 stored own name and, for a leader, the lock, vice and handoff mode.
+
+### Finished button
+
+Members tell the leader they have finished the current page; the leader
+sees only how many (#185, ADR 0039). The active group state has
+`finished: { enabled, pressed, count } | null` (`null`: the server doesn't
+support it).
+
+- **Member:** `setFinished(finished)` returns `Promise<void>`. It rejects
+  locally, sending nothing, with `NOT_CONNECTED`, `NOT_IN_GROUP`,
+  `NOT_ALLOWED` (the leader, an unsupported server or the button off) or
+  `REQUEST_IN_PROGRESS` (one press in flight). `pressed` changes at once
+  and the server's `finished.ack` is the truth: on an error, `RATE_LIMITED`
+  included (`details.retryAfterMs`), it goes back to the last confirmed
+  value. A page move, a reconnect or the leader turning the button off
+  sets it back to `false`.
+- **Leader:** `count` is `{ finished, total }`, the latest of the server's
+  counts (at most one every 250 ms), or `null` until one arrives, while the
+  button is off, and after losing the lead. Never who. In very small groups
+  the count can tell who pressed. `setFinishedEnabled(enabled)` turns the
+  button on or off; the setting is kept in the leader recovery state and
+  survives handoff and resume.
+- **Same page:** every `updatePosition` resets the flags, unless it passes
+  `{ keepFinished: true }`. Pass it for changes on the same page (counters,
+  notes) and never for a page move. When the throttle merges several
+  updates into one send, `keepFinished` stays only if every one had it.
 
 ### Preview
 

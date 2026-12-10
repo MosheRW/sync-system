@@ -57,6 +57,10 @@
   live in `test/tokens.node.test.ts`; the sample's fingerprint is pinned in
   `test/samples-fingerprint.node.test.ts`; the README also documents the new
   inline fingerprint vector.
+- Merged feat/183 (which now carries origin/main e1600da, #185 finished
+  button, ADR 0039) on 2026-12-10: the ADR counter conflict now reads
+  "next free 0041"; `inline-text.test.tsx` expects the page move's
+  `{ keepFinished: false }` option. #186 sends no `keepFinished` itself.
 ## QA round 1 (2026-12-09)
 - Verdict PASS; review comment on PR #191. All 13 AC met; deviations accepted.
 - Local re-run on d70b36c: `pnpm lint` (full, incl. a2350df/33869d1) 0,

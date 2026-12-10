@@ -30,7 +30,7 @@ export const FLAG_ID_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
  * alike or show in a misleading order (Gate 2, security L4). Body text keeps
  * them: authors may need them there.
  */
-const BIDI_CONTROL = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
+export const BIDI_CONTROL = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
 
 export function hasBidiControl(value: string): boolean {
   return BIDI_CONTROL.test(value);
@@ -48,8 +48,8 @@ export function isFlagId(value: unknown): value is string {
 
 const NO_BIDI = { message: 'contains a bidi control character' };
 
-/** A short single-line string from the file: verse and flag labels. */
-function shortLabel(max: number) {
+/** A short single-line string from the file: verse and flag labels (and, in v3, section labels). */
+export function shortLabel(max: number) {
   return z
     .string()
     .min(1)
@@ -243,6 +243,12 @@ export interface V2RuleIssue {
 
 type ParsedBlockV2 = ParsedV2['pages'][number]['blocks'][number];
 type BlockField = keyof ParsedBlockV2;
+/**
+ * The block shape the per-type rules read: a v2 block, or a later version's
+ * whose `type` enum is wider (v3 `section`, #190). Unknown types are refused
+ * by the allowed-fields map.
+ */
+export type RuleBlock = Omit<ParsedBlockV2, 'type'> & { readonly type?: string | undefined };
 
 /** Fields every v2 block type may use. */
 export const COMMON_BLOCK_FIELDS_V2: readonly BlockField[] = [
@@ -297,26 +303,16 @@ export function checkV2Rules(
   quote: (value: string) => string,
   allowedFields: AllowedFields = ALLOWED_FIELDS_V2,
 ): V2RuleIssue | null {
-  const declared = new Set<string>();
-  const flags = doc.flags ?? [];
-  for (let i = 0; i < flags.length; i++) {
-    const id = flags[i]!.id;
-    if (declared.has(id)) {
-      return {
-        path: ['flags', i, 'id'],
-        code: 'invalid-value',
-        detail: `duplicate flag ${quote(id)}`,
-      };
-    }
-    declared.add(id);
-  }
+  const flags = checkFlags(doc, quote);
+  if (flags.issue) return flags.issue;
+  const declared = flags.declared;
 
   let counted = 0;
   for (let p = 0; p < doc.pages.length; p++) {
     const blocks = doc.pages[p]!.blocks;
     for (let b = 0; b < blocks.length; b++) {
       const block = blocks[b]!;
-      const issue = checkBlock(block, declared, quote, allowedFields);
+      const issue = checkBlockV2(block, declared, quote, allowedFields);
       if (issue) return { ...issue, path: ['pages', p, 'blocks', b, ...issue.path] };
       // The counted-verse cap (ADR 0032): it bounds the group position's counts.
       if (block.repeat !== undefined) {
@@ -334,8 +330,40 @@ export function checkV2Rules(
   return null;
 }
 
-function checkBlock(
-  block: ParsedBlockV2,
+/**
+ * The declared flag IDs, or the first duplicate (ADR 0028). IDs are kept in
+ * a `Set` (C4). Shared with the v3 rule pass (#190).
+ */
+export function checkFlags(
+  doc: Pick<RuleDocument, 'flags'>,
+  quote: (value: string) => string,
+): { issue: V2RuleIssue | null; declared: ReadonlySet<string> } {
+  const declared = new Set<string>();
+  const flags = doc.flags ?? [];
+  for (let i = 0; i < flags.length; i++) {
+    const id = flags[i]!.id;
+    if (declared.has(id)) {
+      return {
+        issue: {
+          path: ['flags', i, 'id'],
+          code: 'invalid-value',
+          detail: `duplicate flag ${quote(id)}`,
+        },
+        declared,
+      };
+    }
+    declared.add(id);
+  }
+  return { issue: null, declared };
+}
+
+/**
+ * The per-type rules of one block, with its path relative to the block.
+ * Shared with the v3 rule pass (#190), which runs it on a section's
+ * children too.
+ */
+export function checkBlockV2(
+  block: RuleBlock,
   declared: ReadonlySet<string>,
   quote: (value: string) => string,
   allowedFields: AllowedFields,

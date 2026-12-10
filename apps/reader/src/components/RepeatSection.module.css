@@ -1,0 +1,53 @@
+/* A counted section (#190 design 4; architecture 4.2): tokens and logical
+   properties only. No box, tint or indent: the children keep the width and
+   edges of every other block (the spread layout's justified edges line up). */
+
+.section {
+  position: relative;
+}
+
+/* The boundary rule, hung in the column's inline-start padding: the
+   offset is half that padding (--section-rule-offset, set with the padding
+   in ReadingScreen.module.css), so it never needs more room than the gutter.
+   Decoration only; the meaning is in the group name and the badge. */
+.section::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(-1 * var(--section-rule-offset, var(--space-2)) - var(--focus-ring) / 2);
+  inline-size: var(--focus-ring);
+  border-radius: var(--radius-pill);
+  background: var(--color-text-muted);
+}
+
+/* Done: the rule turns the accent colour, at once (design 6.4). Extra only:
+   the badge's check says "done" without colour. */
+.section[data-done]::before {
+  background: var(--color-accent);
+}
+
+@media (forced-colors: active) {
+  .section::before {
+    background: CanvasText;
+  }
+}
+
+/* The children keep the gaps they would have outside a section; the
+   verse-run rules (Verses.module.css) match siblings in here too. */
+.sectionBody {
+  display: flex;
+  flex-direction: column;
+}
+
+.sectionBody > * + * {
+  margin-block-start: var(--page-block-gap, var(--space-4));
+}
+
+/* The footer row (design 4.2): the counter at the inline end, close to the
+   section's last block. `flex-end` follows `dir`. */
+.sectionFooter {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-block-start: var(--verse-run-gap, var(--space-2));
+}

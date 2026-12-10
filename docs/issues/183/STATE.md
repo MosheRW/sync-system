@@ -83,3 +83,8 @@
   slot with the control that fills it).
 - Extra commit `test(reader): pass the stored theme as an object in the
   no-flash check` fixes a typecheck error in chunk 9's e2e spec.
+- Merged origin/main (e1600da, #185 finished button, ADR 0039) on
+  2026-12-10: conflicts (reader CHANGELOG, i18n en/he, conventions ADR
+  counter) kept both sides; `theme-toggle.test.tsx` now expects the page
+  move's `{ keepFinished: false }` option. #183 itself sends no
+  `keepFinished` (C9); the finished row's CSS tokens exist in both themes.

@@ -46,6 +46,15 @@ reader release ([ADR 0023](../../docs/decisions/0023-reader-version-tag-and-imag
   that page, at most 1375 bytes); books without notes send v1 or v2
   exactly as before. A note change is a same-page update and keeps
   members' "Finished" marks.
+- Counted sections (#190, content schema version 3,
+  [ADR 0040](../../docs/decisions/0040-counted-sections-in-schema-v3.md)):
+  a `section` block groups blocks recited `repeat` times as a whole (2 to
+  1000), with one repeat counter after its last block, a thin line in the
+  margin along it, and the counter named by its `label`, its first heading
+  or "section n". Sections and verses with `repeat` share one ordinal list
+  in the group position's `counts` and one cap of 256; no new position
+  version, no server change. Nested sections, a verse `repeat` or a `when`
+  inside a section are refused with their page, block and inner block.
 - Notes in the authoring aid (#194): in a `schema: 3` book a line
   `^<id> <title> | <text>` adds a note to its page, linked from `[^id]` in
   the page's verses. Every unknown marker, repeated id, marker inside a
@@ -57,6 +66,14 @@ reader release ([ADR 0023](../../docs/decisions/0023-reader-version-tag-and-imag
   `reader:v1:theme` (only `light` or `dark`; system stores nothing), applies
   to every screen before the first paint through the same-origin script
   `/theme-init.js` (no CSP change), and is never sent.
+- Finished button (#185,
+  [ADR 0039](../../docs/decisions/0039-finished-flags-on-the-group.md)):
+  in a group, members get a "Finished" toggle in the page bar while they
+  are on the group's page; the leader sees "n/t finished" there and in the
+  Group panel, never who, and hears "Everyone has finished this page."
+  once per page. The leader turns it on or off for the group ("Finished
+  button for members", on by default). Flags reset when the leader turns
+  the page; repeat-counter taps on the same page keep them.
 - Your own books and fonts (#177,
   [ADR 0035](../../docs/decisions/0035-reader-host-mounted-books-and-fonts.md)):
   the production server reads `books/<namespace>/<slug>.json` and

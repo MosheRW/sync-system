@@ -1,6 +1,7 @@
 # 0040. Counted sections in content schema v3, and their counts on the group position
 
-- Status: Proposed
+- Status: Accepted (Gate 2, 2026-12-09: user chose the recommended options
+  A1 (label 1-80), B1, C1, D1, E1, F1)
 - Date: 2026-12-09
 - Issue: #190
 
@@ -170,7 +171,14 @@ screen and never sent, so the cap only bounds the accessible name.
 
 ## Decision
 
-Proposed (to be decided at Gate 2): **A1 (label 1-80), B1, C1, D1, E1, F1.**
+Accepted at Gate 2 (user, 2026-12-09): **A1 (label 1-80), B1, C1, D1, E1,
+F1.** v3 (content and group position, including "`counts` covers sections")
+freezes with the first reader release after #190 merges (F1). The section
+group is named with `aria-label` (the same computed, truncated name as the
+badge) instead of `aria-labelledby` on the heading; the user accepted this
+deviation from design 6.1. Design defaults O1-O4 are kept: fallback
+"section n" / "קטע n", no jump back after a tap, a boundary line in the
+gutter, and a reserved Reset slot for sections only.
 
 Content (v3, extends ADR 0036, 0037, 0038):
 
