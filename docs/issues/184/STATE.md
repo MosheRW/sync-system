@@ -5,8 +5,8 @@
 - PR: #192 (ready for review, base `feat/186-reader-inline-emphasis`)
 - Plan approved by user: yes (Gate 2, 2026-12-09: ADR 0038 A1-G1 as recommended)
 - Security-sensitive: yes (v3 `notes` content + peer-input position v3 decoder; see architecture.md 11)
-- Review rounds: 1
-- Last updated by: engineer
+- Review rounds: 2
+- Last updated by: qa
 - QA verdict (round 1): PASS (audit, lint, typecheck, build, unit, e2e 55/55 all green; 14/14 AC met; review comment on PR #192)
 - Stack: #183 (PR #189, bottom) → #186 (PR #191) → #184 (this) → #190; merge bottom-up. Stacked on #186 (draft PR base `feat/186-reader-inline-emphasis`).
 ## Model log
@@ -17,6 +17,7 @@
 - engineer continue: opus (rule) → DONE (chunks 4-10, #185 merged in via feat/186)
 - qa validation (round 1): opus (orchestrator choice) → PASS
 - engineer fix round 1: opus (rule) → DONE (S1 from triage.md)
+- qa validation round 2: opus (rule: round 2) → PASS
 ## Gate 1 decisions (user, 2026-12-08)
 - All acceptance criteria approved; spec recommendations accepted.
 - Note text allows bold/italic (#186 syntax) but no `[^id]` markers inside
@@ -61,6 +62,18 @@
   while the member was away keeps the glow and the announcement, as built
   (architecture 4.5). Design F6.1 ("apply silently") is superseded for
   the reconnect case. No code change.
+## QA verdict (round 2, 2026-12-10)
+- PASS. Top-of-stack checks (aa28e1c) all exit 0: audit, lint,
+  typecheck, build, test (reader 2779 passed), reader e2e 64/64. Reader
+  unit tests on this branch tip (aa027fe): 2667 passed, 4 skipped.
+- S1 resolved: changing the ticket prefix check in `deep-link.ts` to `#`
+  fails the new `#note-r1-0` hashchange test.
+- Q3 reconnect decision (user, keep glow + announce) is recorded in this
+  file; behaviour unchanged. Advisory: `design.md` F6.1 still says
+  "silently" for reconnect and no unit test pins the reconnect
+  announcement (only the open state).
+- 14/14 acceptance criteria still met. No co-author trailers on the 24
+  commits (session policy). Review comment on PR #192.
 ## Open questions
 - Follow-up #194 (not in #184): notes syntax for the authoring aid.
 ## Deviations from plan
