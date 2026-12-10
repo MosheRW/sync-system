@@ -437,7 +437,10 @@ it), and zod runs in `jitless` mode (`src/content/zod.ts`, `buildJitless` in
 `@mosherw/sync-system-protocol`) so it never probes `Function`. Keep it that way.
 Browsers without Trusted Types support ignore both directives. Inline
 emphasis (#186) needs no policy either: the parsed text becomes React text
-children and constant `<strong>`/`<em>` elements, never an HTML string.
+children and constant `<strong>`/`<em>` elements, never an HTML string. Notes
+(#184) are the same: titles and texts are React text, and a marker is a
+constant `<a href="#note-...">` whose fragment is built from the checked note
+ID.
 
 One classic (non-module) script runs before the app: `/theme-init.js`
 (`public/theme-init.js`, #183,
@@ -811,8 +814,8 @@ The rules, in author terms:
   on it.
 - A `\` before any other character is an ordinary backslash.
 - `[^id]` (an ID of 1 to 32 characters `a-z`, `0-9` and `-`, starting and
-  ending with a letter or digit, the flag-ID shape) is reserved for notes
-  (#184). Until then it shows as written. Anything else after `[^` is plain
+  ending with a letter or digit, the flag-ID shape) is a marker that links
+  to one of the page's [notes](#notes). Anything else after `[^` is plain
   text; write `\[` to keep a `[^id]` from being read as a note.
 - Length limits and the fingerprint count the raw string, markers and
   backslashes included: `**a**` and `a` fingerprint differently.
@@ -842,6 +845,81 @@ Example (invented text; `samples/emphasis-mixed.json` is a longer one):
         { "type": "verse", "text": "The **wind** blows *between* the trees." },
         { "type": "verse", "parts": ["***The sky***", "is \\*not\\* clear"] },
         { "text": "We sat under a tree and ate **bread**." }
+      ]
+    }
+  ]
+}
+```
+
+### Notes
+
+A page of a version 3 book can carry **notes**
+([ADR 0038](../../docs/decisions/0038-page-notes-in-schema-v3-and-on-the-group-position.md),
+#184): short explanations listed under the page's text, each with a title
+the reader taps to open or close it. The text links to a note with a marker,
+`[^id]`, in any field that takes inline emphasis (verse text, each verse
+half, paragraph text). The marker shows as the note's number; selecting it
+opens the note and moves focus to it, and the note's "Back to the text"
+button returns to the marker used.
+
+```ts
+interface NoteV3 {
+  id: string; // the flag-ID shape, unique on its page
+  title: string; // plain text, one line
+  text: string; // inline emphasis allowed, no markers
+}
+interface PageV3 {
+  // ...as above, plus:
+  notes?: NoteV3[]; // 1 to 20 notes; leave the field out for none
+}
+```
+
+| Field   | Limit                                                                                                                                    |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `notes` | 1 to 20 per page (an empty list is refused: leave the field out)                                                                         |
+| `id`    | 1 to 32 characters `a-z`, `0-9` and `-`, starting and ending with a letter or digit (the flag-ID shape); no two notes of a page share it |
+| `title` | 1 to 80 characters, plain text (`*` is shown as written), one line, no bidi controls                                                     |
+| `text`  | 1 to 2000 characters, bold and italic allowed, line breaks allowed, no `[^id]` markers                                                   |
+
+- **Numbering** is per page, 1 upwards, in the order of the first marker of
+  each note in the page's text (blocks in order, the halves of a verse in
+  order), counting blocks a flag hides, so the numbers never change when a
+  flag is turned on or off. Notes no marker points to come after, in the
+  order they are listed. Several markers may point to the same note.
+- A marker must point to a note of **its own page**: a version 3 book with a
+  marker to a missing note, or with a marker inside a note's text, is
+  **refused** with the invalid-content screen naming the page, the block and
+  the field, for example `Page 2, block 3: text: note "rain" is not in this page's notes`
+  (code `invalid-text`; a note's own problems name it as `note 2`). The app
+  still shows any other `[^...]` as written if it ever gets one. Write `\[`
+  for a literal `[^id]`.
+- A note no marker points to is allowed (a note for the whole page). It is
+  listed without a "Back to the text" button, as is a note whose only
+  markers are in blocks a flag hides.
+- Notes start collapsed on every page, and turning the page closes them.
+  Opening one never closes another. On your own, open notes are kept in
+  memory only (see [Reloads, phone locks and storage](#reloads-phone-locks-and-storage)
+  for a group).
+- Length limits and the fingerprint count the raw strings, markers included.
+
+Example (invented text; `samples/notes-mixed.json` is a longer one):
+
+```json
+{
+  "schemaVersion": 3,
+  "contentId": "acme/garden",
+  "lang": "en",
+  "pages": [
+    {
+      "blocks": [
+        { "type": "heading", "text": "The garden" },
+        { "type": "verse", "text": "The pear tree[^pear] leans over the wall." },
+        { "text": "Beyond the gate[^gate] the path runs down to the pond[^pear]." }
+      ],
+      "notes": [
+        { "id": "pear", "title": "The pear tree", "text": "Its fruit is *small* and sweet." },
+        { "id": "gate", "title": "The gate", "text": "Painted **green** every spring." },
+        { "id": "plan", "title": "A plan of the garden", "text": "Wall, tree, gate, pond." }
       ]
     }
   ]
@@ -1010,6 +1088,41 @@ written, markers and backslashes included. Test vector
 ```
 
 Fingerprint: `3158949e7a93d81150c7ac44ce7bb2965f14371bf869576c31e7c27552903193`
+
+Notes change nothing either: `notes` is one more page field, hashed like the
+others. Test vector (`test/fixtures/fingerprint-vector-v3-notes.json`,
+invented text):
+
+```json
+{
+  "schemaVersion": 3,
+  "contentId": "acme/fingerprint-vector-v3-notes",
+  "title": "Notes on a walk",
+  "lang": "en",
+  "pages": [
+    {
+      "blocks": [
+        { "type": "heading", "text": "Morning" },
+        { "type": "verse", "text": "The oak[^oak] stands by the **gate**." },
+        { "type": "verse", "parts": ["Rain[^rain] on the road", "and the oak[^oak] again"] }
+      ],
+      "notes": [
+        { "id": "rain", "title": "Rain", "text": "It fell *softly*, then stopped." },
+        { "id": "oak", "title": "The old oak", "text": "Planted long ago.\nStill green." },
+        { "id": "map", "title": "A map", "text": "The path turns **left**." }
+      ]
+    },
+    {
+      "dir": "rtl",
+      "lang": "he",
+      "blocks": [{ "type": "paragraph", "text": "המטבח[^pot] חם." }],
+      "notes": [{ "id": "pot", "title": "הסיר", "text": "מרק **ירקות**." }]
+    }
+  ]
+}
+```
+
+Fingerprint: `44b11f4095d62ed2ac0d24e1f7973f2ac4343955bb634682d3d41d9dd7e534fb`
 
 ### Group metadata and comparison
 
@@ -1453,20 +1566,28 @@ different version asks first.
 
 #### Group position format
 
-The leader sends one of two versions; which one is chosen by the book
-([ADR 0032](../../docs/decisions/0032-verse-repeat-counts-on-the-group-position.md)):
+The leader sends one of three versions; which one is chosen by the book
+([ADR 0032](../../docs/decisions/0032-verse-repeat-counts-on-the-group-position.md),
+[ADR 0038](../../docs/decisions/0038-page-notes-in-schema-v3-and-on-the-group-position.md)):
 
 ```
-v1  { "v": 1, "pageIndex": 3 }                       books without repeat
-v2  { "v": 2, "pageIndex": 3, "counts": [2, 0, 7] }  books with repeat
+v1  { "v": 1, "pageIndex": 3 }                                    books without repeat or notes
+v2  { "v": 2, "pageIndex": 3, "counts": [2, 0, 7] }               books with repeat, without notes
+v3  { "v": 3, "pageIndex": 3, "notes": [0, 2] }                   books with notes, without repeat
+v3  { "v": 3, "pageIndex": 3, "counts": [2, 0, 7], "notes": [] }  books with notes and repeat
 ```
+
+`notes` lists the leader's open notes on that page, as zero-based indexes in
+number order (note 1 is `0`), strictly increasing, at most 20. A book with
+notes always sends v3, also on a page move (`"notes": []`); books without
+notes send v1 or v2 exactly as before.
 
 `pageIndex` is the zero-based page of the loaded book. `counts[k]` is the
 count of the k-th verse with `repeat` in the whole file, in document order
 (pages in order, blocks in order), including verses a flag hides. A book
 without `repeat` always sends exactly v1, byte for byte as before, so nothing
 changes for existing books or older readers. A book with `repeat` always
-sends v2. This reader accepts both.
+sends v2. This reader accepts all three.
 
 A received position is checked in two steps. First its shape: a plain object
 with exactly the keys of its version, `v` 1 or 2, a page inside the book, and
@@ -1474,13 +1595,16 @@ for v2 a real array of 1 to 256 whole numbers from 0 to 1000. Anything else is
 ignored: no move, no prompt. Then the counts against the book: as many as the
 book's verses with `repeat`, and none above that verse's `N`. If they don't
 fit (a different version of the book) the page is still followed and the
-counts are ignored; the last good counts stay. A v1 position for a book with
+counts are ignored; the last good counts stay. The same goes for `notes`:
+each index must be below that page's note count in the member's book, or the
+notes are ignored and the page is still followed. A v1 position for a book with
 `repeat` moves the page and leaves the counts as they were. A change of the
 format bumps `v`. This is the readers' contract with each other; the sync
 server never reads it.
 
-The largest v2 position (page 4999, 256 counts of 1000) is 1315 bytes, so a
-book with `repeat` needs the app's `maxMessageBytes` to be **at least 1400**
+The largest v2 position (page 4999, 256 counts of 1000) is 1315 bytes and
+the largest v3 (the same plus 20 open notes) is 1375 bytes, so a book with
+`repeat` or notes needs the app's `maxMessageBytes` to be **at least 1400**
 on the sync server (the default is 4096). Below that every position of such a
 book is refused: starting a group says the text's group data is too large for
 the group service, and a leader's counts stay "not sent yet".
@@ -1505,6 +1629,29 @@ the group service, and a leader's counts stay "not sent yet".
   Bring group here sends the page with the current counts.
 - Changes made by the leader are announced to members at most once a second
   (a completion is never dropped), only for verses on the page they view.
+
+#### Notes in a group
+
+- The leader's notes are the group's: opening or closing a note on the
+  leader's screen opens or closes it for every member on that page (the
+  leader sees "Opening or closing a note here does it for everyone." under
+  the notes heading).
+- A member may open or close a note on their own screen; it is tagged "Only
+  on your screen" and stays that way until the leader next opens or closes
+  that same note, which wins. The leader's changes to other notes leave it
+  alone.
+- A late joiner, a member who reconnects or reloads, and a member coming
+  back from browsing get the leader's open notes with the page; their own
+  changes are kept only while they stay on that page.
+- A page change closes every note, for everyone.
+- When the leader opens a note a member can't see, the member gets a short
+  "The leader opened a note: <title>" notice with a "Show" button that
+  scrolls to the note and focuses it. Screen readers hear at most one note
+  change a second.
+- While previewing, the leader's notes are local and nothing is sent; Bring
+  group here sends the page with every note closed.
+- A note change does not clear a member's "Finished" mark: it is an update
+  of the same page.
 
 ### Leader views and lifecycle prompts
 
@@ -1577,6 +1724,10 @@ leader's tab, removed with the group (leave, end, expiry). This is the one
 place counts touch the device, accepted at Gate 2 of #124
 ([ADR 0032](../../docs/decisions/0032-verse-repeat-counts-on-the-group-position.md)).
 On your own, counts are in memory only and a reload starts again from 0.
+For a book with notes the same stored position also lists the leader's open
+notes on that page (note indexes only, no IDs or text, #184,
+[ADR 0038](../../docs/decisions/0038-page-notes-in-schema-v3-and-on-the-group-position.md));
+the reader itself never stores notes.
 
 The flags a reader turns on (schema version 2) are the one thing kept in
 `localStorage`

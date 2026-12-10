@@ -81,7 +81,7 @@ import { usePastedLinkNotice } from './pasted-link.js';
 import { countRoster } from './roster-view.js';
 import type { Messages } from '../i18n/en.js';
 import { encodePosition } from './position.js';
-import { pageNoteCounts } from '../content/notes.js';
+import { buildPageNoteTable, pageNoteCounts } from '../content/notes.js';
 import { useFollow } from './use-follow.js';
 import { useJoin } from './use-join.js';
 import { useResume } from './use-resume.js';
@@ -402,6 +402,28 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
     compose: composePosition,
   });
   repeatCounts.current = repeat.counts;
+  // The note banner (#184 architecture 4.6, D5): a leader open of a row out
+  // of view, at most one new banner per second (security L1).
+  const noteBannerAt = useRef(Number.NEGATIVE_INFINITY);
+  const showNoteBanner = useCallback(
+    (pageIndex: number, noteIndex: number): boolean => {
+      const row = noteRow(noteIndex);
+      if (row === null || !outOfView(row)) return false;
+      const now = Date.now();
+      if (now - noteBannerAt.current < NOTE_BANNER_INTERVAL_MS) return false;
+      const title = buildPageNoteTable(doc.pages[pageIndex]!)?.byIndex[noteIndex]?.title;
+      if (title === undefined) return false;
+      noteBannerAt.current = now;
+      banners.show({ row: 7, kind: 'note', pageIndex, noteIndex, title });
+      return true;
+    },
+    [doc, banners],
+  );
+  const { dropNotes } = banners;
+  const dropNoteBanner = useCallback(
+    (_pageIndex: number, noteIndex: number) => dropNotes(noteIndex),
+    [dropNotes],
+  );
   // Page notes (#184 architecture 4.5): solo, leader or member state.
   const groupNotes = useGroupNotes({
     doc,
@@ -415,8 +437,27 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
     leaderActivity,
     announce,
     i18n,
+    onLeaderOpened: showNoteBanner,
+    onLeaderClosed: dropNoteBanner,
   });
   leaderNotes.current = groupNotes.openFor;
+  // A page change removes the note banner (design 4.4).
+  useEffect(() => {
+    dropNotes();
+  }, [screenPage, dropNotes]);
+  // So does the note coming into view (where IntersectionObserver exists).
+  const shownBanner = banners.shown;
+  const noteInBanner = shownBanner?.kind === 'note' ? shownBanner.noteIndex : null;
+  useEffect(() => {
+    if (noteInBanner === null || typeof IntersectionObserver === 'undefined') return undefined;
+    const row = noteRow(noteInBanner);
+    if (row === null) return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) dropNotes(noteInBanner);
+    });
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [noteInBanner, dropNotes]);
   const [previewError, setPreviewError] = useState<LeaderError | null>(null);
   const previewActive = previewMode.active;
   useEffect(() => {
@@ -1192,7 +1233,12 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
           // Blocked by the content check: only the ended notice (others wait, 6.1).
           (banners.shown !== null && (phase !== 'mismatch-block' || banners.shown.row === 1)) ||
           previewBanner !== null ? (
-            <BannerSlot slot={banners} preview={previewBanner} onDismissed={focusArticle} />
+            <BannerSlot
+              slot={banners}
+              preview={previewBanner}
+              onDismissed={focusArticle}
+              onShowNote={groupNotes.reveal}
+            />
           ) : null
         }
         notices={large && isLeader ? null : noticeBars}
@@ -1319,4 +1365,27 @@ function GroupReadingOn({ source, restoredPage = false, ...props }: GroupReading
       ) : null}
     </>
   );
+}
+
+/** At most one new note banner per second (security L1). */
+const NOTE_BANNER_INTERVAL_MS = 1000;
+
+/** A note's row on the page shown (`data-note-index` is an integer, N5). */
+function noteRow(noteIndex: number): HTMLElement | null {
+  return (
+    document
+      .getElementById(ARTICLE_ID)
+      ?.querySelector<HTMLElement>(`[data-note-index="${String(Math.trunc(noteIndex))}"]`) ?? null
+  );
+}
+
+/**
+ * Outside the viewport below the sticky header (design 4.4). A row with no
+ * layout box (no layout engine, or not displayed) counts as in view.
+ */
+function outOfView(row: HTMLElement): boolean {
+  const rect = row.getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) return false;
+  const headerBottom = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
+  return rect.bottom <= headerBottom || rect.top >= window.innerHeight;
 }

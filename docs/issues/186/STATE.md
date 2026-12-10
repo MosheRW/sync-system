@@ -1,12 +1,13 @@
 # State: #186 feat(reader): bold and italic inline emphasis in book content
 - Path: full
-- Phase: implementation
+- Phase: validation
 - Branch: feat/186-reader-inline-emphasis
 - PR: #191 (base feat/183-reader-hanukca-display)
 - Plan approved by user: yes (Gate 2, 2026-12-09)
 - Security-sensitive: yes (parses and renders untrusted content strings; Trusted Types CSP must hold)
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
+- QA verdict (round 1): PASS (13/13 AC met; lint, typecheck, build, audit, unit, e2e green locally)
 - Stack: #183 (bottom) → #186 → #184; merge bottom-up. Stacked on #183
   (origin/feat/183-reader-hanukca-display merged in twice, merge commits, no rebase).
 ## Model log
@@ -15,6 +16,7 @@
 - security plan: opus (rule) → PASS
 - engineer implement: opus (Implementer model) → stopped after chunk 3 on the usage limit (no partial work lost)
 - engineer continue: opus (rule) → DONE (chunks 4-7, checks green)
+- qa validation round 1: Claude Opus 5.5 → PASS
 ## Gate 1 decisions (user, 2026-12-08)
 - All acceptance criteria approved; spec recommendations accepted.
 - Syntax applies in verse text, prose, `parts` halves and note text (not
@@ -55,6 +57,12 @@
   live in `test/tokens.node.test.ts`; the sample's fingerprint is pinned in
   `test/samples-fingerprint.node.test.ts`; the README also documents the new
   inline fingerprint vector.
+## QA round 1 (2026-12-09)
+- Verdict PASS; review comment on PR #191. All 13 AC met; deviations accepted.
+- Local re-run on d70b36c: `pnpm lint` (full, incl. a2350df/33869d1) 0,
+  `pnpm typecheck` 0, `pnpm build` 0, `pnpm audit --audit-level=high` 0,
+  `pnpm test` 0 (reader 2481 passed, 4 skipped), reader `test:e2e` 0 (48 passed).
+- No co-author trailers on the 19 commits (session policy), listed in the review.
 ## Checks (local, 2026-12-09; GitHub Actions is billing-blocked)
 - `pnpm audit --audit-level=high` 0, `pnpm lint` 0, `pnpm typecheck` 0,
   `pnpm build` 0, `pnpm test` 0 (reader 2481 passed, 4 skipped),

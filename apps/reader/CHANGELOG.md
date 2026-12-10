@@ -29,6 +29,23 @@ reader release ([ADR 0023](../../docs/decisions/0023-reader-version-tag-and-imag
   Version 1 and 2 books are unchanged. The authoring aid writes version 3
   with a `schema: 3` header line and reports emphasis mistakes with their
   line and column.
+- Page notes (#184, content schema version 3,
+  [ADR 0038](../../docs/decisions/0038-page-notes-in-schema-v3-and-on-the-group-position.md)):
+  a page takes up to 20 `notes` (`id`, a plain one-line `title`, a `text`
+  with bold and italic), linked from verse and paragraph text with
+  `[^id]` markers that show as the note's number. Notes are listed under
+  the text, collapsed, numbered by first marker; a marker opens and
+  focuses its note and "Back to the text" returns to it. A marker to a
+  missing note, or inside a note, refuses the book with its page, block
+  and field. In a group the leader's open notes are everyone's, a member
+  may open or close one on their own screen until the leader changes it,
+  and a page change closes them all; a member gets a short notice with a
+  "Show" button when the leader opens a note out of view.
+- Group position version 3 (#184): books with notes send
+  `{ "v": 3, "pageIndex", "counts"?, "notes" }` (the open note indexes of
+  that page, at most 1375 bytes); books without notes send v1 or v2
+  exactly as before. A note change is a same-page update and keeps
+  members' "Finished" marks.
 - Notes in the authoring aid (#194): in a `schema: 3` book a line
   `^<id> <title> | <text>` adds a note to its page, linked from `[^id]` in
   the page's verses. Every unknown marker, repeated id, marker inside a

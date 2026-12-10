@@ -5,7 +5,12 @@ import { describe, expect, it } from 'vitest';
 import { contentSecurityPolicy } from '../server/headers.js';
 import { KNOWN_READER_VARIABLES } from '../src/config/known-vars.js';
 import { CONTENT_ID_PATTERN } from '../src/content/content-id.js';
-import { CONTENT_LIMITS, CONTENT_LIMITS_V2, SUPPORTED_SCHEMA } from '../src/content/limits.js';
+import {
+  CONTENT_LIMITS,
+  CONTENT_LIMITS_V2,
+  CONTENT_LIMITS_V3,
+  SUPPORTED_SCHEMA,
+} from '../src/content/limits.js';
 import { parseContentText } from '../src/content/parse.js';
 import { flagKey } from '../src/flags/flag-store.js';
 import { THEME_KEY } from '../src/theme/theme-store.js';
@@ -329,5 +334,65 @@ describe('README documents inline emphasis (#186, ADR 0037)', () => {
     expect(tt.slice(0, tt.indexOf('\n## ')).replace(/\s+/g, ' ')).toContain(
       'Inline emphasis (#186) needs no policy',
     );
+  });
+});
+
+describe('README documents page notes and position v3 (#184)', () => {
+  const v3 = readme.slice(
+    readme.indexOf('## Content schema version 3'),
+    readme.indexOf('## Fingerprint'),
+  );
+  const notes = v3.slice(v3.indexOf('### Notes'));
+  const flatNotes = notes.replace(/\s+/g, ' ');
+  const position = readme
+    .slice(readme.indexOf('#### Group position format'), readme.indexOf('### Leader views'))
+    .replace(/\s+/g, ' ');
+  const vectorV3Notes = readFileSync(
+    join(root, 'test', 'fixtures', 'fingerprint-vector-v3-notes.json'),
+    'utf8',
+  );
+
+  it('has the notes section inside version 3, with the limits from the code', () => {
+    expect(v3).toContain('### Notes');
+    expect(flatNotes).toContain(`1 to ${CONTENT_LIMITS_V3.notesPerPage} per page`);
+    expect(flatNotes).toContain(`1 to ${CONTENT_LIMITS_V3.noteTitleLength} characters`);
+    expect(flatNotes).toContain(`1 to ${CONTENT_LIMITS_V3.noteTextLength} characters`);
+    expect(flatNotes).toContain('counting blocks a flag hides');
+    expect(flatNotes).toContain('**refused**');
+    expect(flatNotes).toContain('note "rain" is not in this page\'s notes');
+    expect(flatNotes).toContain('[ADR 0038]');
+  });
+
+  it('gives an example that is a valid version 3 file with notes', () => {
+    const example = /```json\r?\n([\s\S]*?)```/.exec(notes)?.[1] ?? '';
+    const result = parseContentText(example);
+    expect(result).toMatchObject({ ok: true, document: { schemaVersion: 3 } });
+    if (result.ok && result.document.schemaVersion === 3) {
+      expect(result.document.pages[0]!.notes).toHaveLength(3);
+    }
+  });
+
+  it('documents the notes test vector and its fingerprint', () => {
+    expect(readme).toContain(vectorV3Notes.trim());
+    expect(readme).toContain(
+      'Fingerprint: `44b11f4095d62ed2ac0d24e1f7973f2ac4343955bb634682d3d41d9dd7e534fb`',
+    );
+  });
+
+  it('documents position v3, its size and the floor for repeat or notes', () => {
+    expect(position).toContain('v3 { "v": 3, "pageIndex": 3, "notes": [0, 2] }');
+    expect(position).toContain('1375 bytes');
+    expect(position).toContain('`repeat` or notes needs');
+    expect(position).toContain('**at least 1400**');
+    expect(position).toContain('#### Notes in a group');
+    expect(position).toContain('Only on your screen');
+    expect(position).toContain('A page change closes every note, for everyone.');
+  });
+
+  it('says the authoring aid has no notes syntax yet', () => {
+    const aid = readme
+      .slice(readme.indexOf('## Authoring aid'), readme.indexOf('## Groups'))
+      .replace(/\s+/g, ' ');
+    expect(aid).toContain('no notes syntax yet');
   });
 });

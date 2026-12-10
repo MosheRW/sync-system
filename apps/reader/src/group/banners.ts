@@ -6,7 +6,7 @@ import type { Messages } from '../i18n/en.js';
  * time, by priority row; row 2 (preview) is a mode, not a queued banner.
  * Pure: the hook feeds it events; the slot renders `current`.
  */
-export type BannerRow = 1 | 3 | 4 | 5 | 6;
+export type BannerRow = 1 | 3 | 4 | 5 | 6 | 7;
 
 export type Banner =
   /** The group ended, was left or removed (8a F12); `focus`: focus its Dismiss (F12.3). */
@@ -32,7 +32,19 @@ export type Banner =
   /** The leader locked or unlocked the group (info, auto-hide, AC44). */
   | { readonly row: 5; readonly kind: 'lock'; readonly locked: boolean }
   /** A pasted QR link was not used (sticky, AC57, U8). */
-  | { readonly row: 6; readonly kind: 'qr-pasted' };
+  | { readonly row: 6; readonly kind: 'qr-pasted' }
+  /**
+   * The leader opened a note that is out of view (#184 design 4.4, D5):
+   * lowest priority, info, auto-hide, with a "Show" action. `title` is the
+   * member's own copy of the note title (content text, shown isolated).
+   */
+  | {
+      readonly row: 7;
+      readonly kind: 'note';
+      readonly pageIndex: number;
+      readonly noteIndex: number;
+      readonly title: string;
+    };
 
 export type ShownBanner = Banner & { readonly id: number };
 
@@ -55,7 +67,12 @@ export type BannerEvent =
   | { readonly type: 'expire'; readonly id: number }
   | { readonly type: 'context'; readonly ctx: BannerContext }
   /** Now leading (design 2.5): member-side notices go, shown or waiting. */
-  | { readonly type: 'clear-member-notices' };
+  | { readonly type: 'clear-member-notices' }
+  /**
+   * Note banners go (#184): every one (`noteIndex` absent: a page change),
+   * or the one of a note (the leader closed it, or it came into view).
+   */
+  | { readonly type: 'drop-note'; readonly noteIndex?: number };
 
 export const INITIAL_BANNERS: BannerState = Object.freeze({
   current: null,
@@ -66,9 +83,14 @@ export const INITIAL_BANNERS: BannerState = Object.freeze({
 /** Info notices hide by themselves after 15 s of visible time (design 2.4, U8). */
 export const AUTO_HIDE_MS = 15_000;
 
-/** True for the info notices that hide by themselves (leader-changed, vice, lock). */
+/** True for the info notices that hide by themselves (leader-changed, vice, lock, note). */
 export function autoHides(banner: Banner): boolean {
-  return banner.kind === 'changed' || banner.kind === 'vice' || banner.kind === 'lock';
+  return (
+    banner.kind === 'changed' ||
+    banner.kind === 'vice' ||
+    banner.kind === 'lock' ||
+    banner.kind === 'note'
+  );
 }
 
 /** Lost-lead and take-back refused use the warning tone (design 6.9). */
@@ -107,6 +129,9 @@ export function bannerText(banner: Banner): keyof Messages {
       return banner.locked ? 'noticeLocked' : 'noticeUnlocked';
     case 'qr-pasted':
       return 'noticeQrPasted';
+    case 'note':
+      // A template: `{title}` is filled by the slot (an isolate) and the announcement.
+      return 'notesBanner';
   }
 }
 
@@ -114,6 +139,8 @@ export function bannerText(banner: Banner): keyof Messages {
 function stillTrue(banner: Banner, ctx: BannerContext): boolean {
   if (!ctx.inGroup) return banner.kind === 'ended' || banner.kind === 'qr-pasted';
   if (banner.row >= 3 && banner.row <= 5 && ctx.isLeader) return false;
+  // Member-side only: the leader sees none of the note feedback (design 4.4).
+  if (banner.kind === 'note' && ctx.isLeader) return false;
   if (banner.kind === 'lock') return banner.locked === ctx.locked;
   if (banner.kind === 'vice') return banner.on === ctx.isVice;
   return true;
@@ -164,6 +191,13 @@ export function banners(state: BannerState, event: BannerEvent): BannerState {
     case 'context':
       return keep(state, (banner) => stillTrue(banner, event.ctx));
     case 'clear-member-notices':
-      return keep(state, (banner) => banner.row < 3 || banner.row > 5);
+      return keep(state, (banner) => banner.row < 3 || banner.row === 6);
+    case 'drop-note':
+      return keep(
+        state,
+        (banner) =>
+          banner.kind !== 'note' ||
+          (event.noteIndex !== undefined && banner.noteIndex !== event.noteIndex),
+      );
   }
 }

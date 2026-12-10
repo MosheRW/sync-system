@@ -16,4 +16,13 @@ export interface NotesView {
   readonly role: 'solo' | 'leader' | 'member';
   /** A previewing leader: toggles are local and nothing is sent (design D4). */
   readonly previewing: boolean;
+  /**
+   * The reader asked to see a note from elsewhere (the banner's "Show"): the
+   * page opens it, scrolls to it and focuses it, once per `id` (#184 D5).
+   */
+  readonly reveal?: {
+    readonly pageIndex: number;
+    readonly noteIndex: number;
+    readonly id: number;
+  } | null;
 }

@@ -59,6 +59,23 @@ const PINNED_V3_INLINE: Record<string, string> = {
   'emphasis-mixed.json': '7132bee36ddf027603cfa16bc5ddde3cd75578fe6da0fcad315d6618512f919e',
 };
 
+/**
+ * The #184 v3 sample with page notes (ADR 0038): invented English and
+ * Hebrew text. Cross-checked with Python as above.
+ */
+const PINNED_V3_NOTES: Record<string, string> = {
+  'notes-mixed.json': '75f9178e572b13e2facab18275494331c181ebeffddd5a9e74bf2e6d07c100b9',
+};
+
+describe('v3 notes sample fingerprint (#184)', () => {
+  it.each(Object.entries(PINNED_V3_NOTES))('%s has its fingerprint', async (file, expected) => {
+    const result = parseContentText(readFileSync(join(samples, file), 'utf8'));
+    if (!result.ok) throw new Error(JSON.stringify(result.error));
+    expect(result.document.schemaVersion).toBe(3);
+    expect(await computeFingerprint(result.document)).toBe(expected);
+  });
+});
+
 describe('v3 inline emphasis sample fingerprint (#186)', () => {
   it.each(Object.entries(PINNED_V3_INLINE))('%s has its fingerprint', async (file, expected) => {
     const result = parseContentText(readFileSync(join(samples, file), 'utf8'));
