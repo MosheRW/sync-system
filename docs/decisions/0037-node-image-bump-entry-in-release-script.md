@@ -1,6 +1,6 @@
 # 0037. Node image bump: a `release.sh` entry for the step 2 build, pins in one file
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-10
 - Issue: #200
 
@@ -38,7 +38,7 @@ must keep working: it needs a way to run the step 2 build with
 
 ## Decision
 
-Option 2 (recommended): the smallest entry that keeps the bump working
+Option 2, chosen by the maintainer at Gate 2 of #200: the smallest entry that keeps the bump working
 without a second copy of step 2.
 
 ## Consequences

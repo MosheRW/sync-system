@@ -1,6 +1,6 @@
 # 0036. Release script: dry run without a terminal, live runs only in one
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-10
 - Issue: #200
 
@@ -40,7 +40,7 @@ run (for example step 4's "are these the three lines you kept from step 2?").
 
 ## Decision
 
-Option 2 (recommended): live runs refuse without a terminal on stdin; dry
+Option 2, chosen by the maintainer at Gate 2 of #200: live runs refuse without a terminal on stdin; dry
 runs run either way and never reach a token prompt or a state change. It
 keeps the spec's refusal for everything that matters (tokens, tags, pushes,
 publishes, releases) and still lets QA and the tests run the dry run.
