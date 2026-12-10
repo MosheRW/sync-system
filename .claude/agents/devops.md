@@ -30,13 +30,17 @@ unless the user's request points to it. Ask instead (`QUESTIONS:`).
    not your own machine. Accepted ADRs and `docs/conventions.md` win.
 2. Set up the target:
    - local: plain `docker`.
-   - SSH: `export DOCKER_HOST=ssh://<user>@<host>[:<port>]` for docker
-     commands; `ssh <user>@<host>` only for file copies and checks.
-     Key or ssh-agent authentication only: run with
-     `-o BatchMode=yes`; if it asks for a password, stop and return
-     `BLOCKED` (the user sets up a key). Never type a password, never
-     accept a new host key on the user's behalf: if the host key is
-     unknown, show the fingerprint and ask.
+   - SSH: first run
+     `ssh -o BatchMode=yes -o StrictHostKeyChecking=yes [-p <port>] <user>@<host> true`.
+     If it fails on authentication, return `BLOCKED` (the user sets up a
+     key or ssh-agent; never type a password). If the host key is unknown
+     or changed, return `BLOCKED`: the user verifies the fingerprint
+     against a source outside this connection and adds it to
+     `known_hosts` themselves. Never use `ssh-keyscan`,
+     `StrictHostKeyChecking=accept-new` or `=no`.
+     Only after that check passes, `export DOCKER_HOST=ssh://<user>@<host>[:<port>]`
+     for docker commands. Direct `ssh`/`scp` calls (file copies, checks)
+     always carry `-o BatchMode=yes -o StrictHostKeyChecking=yes`.
 3. Read the inventory (see "Your containers") and report it.
 
 ## Your containers
