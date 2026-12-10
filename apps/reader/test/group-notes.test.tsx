@@ -246,6 +246,18 @@ describe('member (ADR 0038 E1, design F3, F4)', () => {
     expect(item.classList.contains('glow')).toBe(false);
   });
 
+  it('a late join stays silent: no glow, no announcement (#206, F6)', async () => {
+    await asMember(v3(0, [1]));
+    expect(section().querySelector('.glow')).toBeNull();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(expanded()).toEqual([false, true, false, false]);
+    expect(section().querySelector('.glow')).toBeNull();
+    expect(live()).not.toMatch(/leader (opened|closed)/);
+  });
+
   it('ignores notes that do not fit the book but still follows the page (N2)', async () => {
     const { client } = await asMember(v3(0, [1]));
     setGroupPosition(client, 0, [7]);
