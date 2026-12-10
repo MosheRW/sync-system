@@ -483,3 +483,30 @@ step_4_dry_run() (
   ask_info 'Are these the three lines you kept from step 2?' yes || die 'the integrity lines were not confirmed'
   skip 'step 4: npm token and publish'
 )
+
+# --- Node image bump (ADR 0037) ---------------------------------------------
+
+# Step 2 with MODE=image-bump only, into a mktemp -d folder only, at a clean
+# HEAD = --commit; --ref must be a branch or tag that resolves to --commit (C6).
+image_bump_build() {
+  local c=''
+  require_live
+  require_reviewed_code
+  git check-ref-format --allow-onelevel "$ARG_REF" || die '--ref is not a valid ref name'
+  if git rev-parse --verify --quiet "refs/heads/$ARG_REF^{commit}" >/dev/null; then
+    c="$(git rev-parse --verify --quiet "refs/heads/$ARG_REF^{commit}")" || die 'cannot resolve --ref'
+  elif git rev-parse --verify --quiet "refs/tags/$ARG_REF^{commit}" >/dev/null; then
+    c="$(git rev-parse --verify --quiet "refs/tags/$ARG_REF^{commit}")" || die 'cannot resolve --ref'
+  else
+    die '--ref is not a branch or tag here'
+  fi
+  [ "$c" = "$ARG_COMMIT" ] || die '--ref does not resolve to --commit'
+  require_clean_head "$ARG_COMMIT"
+  REL="$ARG_DIR"
+  IMG="$REL/image"
+  dry_dir_guard
+  MODE=image-bump
+  M="$ARG_COMMIT"
+  REF="$ARG_REF"
+  build_container
+}
