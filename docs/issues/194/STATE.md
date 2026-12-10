@@ -6,7 +6,7 @@
 - Plan approved by user: yes (Gate 2, 2026-12-09)
 - Security-sensitive: no (local offline CLI; output still strictly validated by the reader)
 - Review rounds: 1
-- Last updated by: engineer
+- Last updated by: qa
 - Stacked on #193 (feat/190-reader-section-repeat), merge bottom-up (#193 -> #192 -> #191 -> #189)
 ## Model log
 - pm grooming: sonnet (default) → DONE
@@ -14,6 +14,7 @@
 - engineer implement: opus (rule: architect Implementer model) → DONE
 - qa review: sonnet (NEXT_MODEL from engineer) → PASS
 - engineer fix: opus (rule: fix round) → DONE (README test updated after merging #190 7c123fa and #184 into the branch)
+- qa re-check: opus (when in doubt: parser recovery edges) → PASS (after merges of #184 and #190)
 ## Gate 1 decisions (user, 2026-12-09)
 - Q1: option A, `^<id> <title> | <text>`, one line per note, anywhere on its page, file order; `\^` escapes a leading `^` under schema 3 only.
 - Q2: unreferenced note = warning with line number, output still written.
@@ -31,3 +32,4 @@
 - AC4 byte-identity is pinned by SHA-256 of each existing fixture's output, taken from the pre-#194 aid (a4a9a5f) and verified identical (output, warnings and source map) before pinning.
 ## QA verdict (round 1)
 - PASS: 15\/15 acceptance criteria met; reader tests, typecheck, build green; root lint fails only on ADR 0040 (stack A, #190). Details in the PR #196 review comment.
+- Re-check after merges (2026-12-10, at cbe4786): PASS. Reader tests (2850 passed), typecheck, build and root lint green; README/CHANGELOG conflict resolutions and 1a49021 checked; no aid code changed since round 1. Details in the PR #196 comment.
