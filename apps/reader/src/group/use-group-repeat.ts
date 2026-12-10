@@ -19,6 +19,12 @@ export interface GroupRepeatOptions {
   previewing: boolean;
   /** The page this reader views (0-based). */
   ownIndex: () => number;
+  /**
+   * Whether this device shows the top-level block at this page and index
+   * (its own flags, #123): a counted item it hides is never announced
+   * (#190 security S10).
+   */
+  isShown: (pageIndex: number, blockIndex: number) => boolean;
   leaderActivity: () => void;
   announce: (text: string) => void;
   i18n: I18n;
@@ -285,11 +291,14 @@ export function useGroupRepeat(options: GroupRepeatOptions): GroupRepeat {
     if (groupCounts === null) return;
     baseline.current = groupCounts;
     if (before === undefined || before === null || before.length !== groupCounts.length) return;
-    const page = optionsRef.current.ownIndex();
+    const { ownIndex, isShown } = optionsRef.current;
+    const page = ownIndex();
     for (let k = 0; k < groupCounts.length; k++) {
       const verse = table.items[k]!;
-      // Only verses on the page being viewed: "verse n" is page-relative (A5).
+      // Only items on the page being viewed: "verse n" is page-relative (A5).
       if (before[k] === groupCounts[k] || verse.pageIndex !== page) continue;
+      // Never one this device hides by its own flags (S10).
+      if (!isShown(verse.pageIndex, verse.blockIndex)) continue;
       const count = groupCounts[k]!;
       const done = count >= verse.total;
       const template =

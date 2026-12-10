@@ -301,6 +301,31 @@ describe('counted sections: label caps (security L3)', () => {
     );
   });
 
+  it.each([81, 500])(
+    'reports the 32-character cap for a %i-character verse label, not the section one',
+    (length) => {
+      const top = withDoc((d) => (d.pages[0]!.blocks[3]!['label'] = 'x'.repeat(length)));
+      expect(errorOf(top)).toEqual(
+        refused('Page 1, block 4', 'too-long', 'label is longer than 32 characters'),
+      );
+      const inner = withDoc((d) => (childOf(d, 0, 2)['label'] = 'x'.repeat(length)));
+      expect(errorOf(inner)).toEqual(
+        refused('Page 1, block 3, inner block 1', 'too-long', 'label is longer than 32 characters'),
+      );
+    },
+  );
+
+  it('a long label is refused for its length before its characters are checked', () => {
+    const doc = withDoc((d) => (sectionAt(d)['label'] = `${'a'.repeat(100)}‮`));
+    expect(errorOf(doc)).toEqual(
+      refused('Page 1, block 2', 'too-long', 'label is longer than 80 characters'),
+    );
+    const verse = withDoc((d) => (d.pages[0]!.blocks[3]!['label'] = `${'a'.repeat(100)}‮`));
+    expect(errorOf(verse)).toEqual(
+      refused('Page 1, block 4', 'too-long', 'label is longer than 32 characters'),
+    );
+  });
+
   it('keeps the 32-character verse label in v2', () => {
     const doc = {
       schemaVersion: 2,
