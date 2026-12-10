@@ -1,6 +1,6 @@
 # State: #184 feat(reader): collapsible notes section linked to the page text, leader-synced
 - Path: full
-- Phase: validation
+- Phase: merged (571ff1c)
 - Branch: feat/184-reader-linked-notes
 - PR: #192 (ready for review, base `feat/186-reader-inline-emphasis`)
 - Plan approved by user: yes (Gate 2, 2026-12-09: ADR 0038 A1-G1 as recommended)

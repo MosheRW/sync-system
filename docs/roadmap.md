@@ -108,7 +108,13 @@ Still open (2026-12-08):
 - The reader image with #176 and #177 has not been built or released yet. The last reader image is 1.0.0 (`reader-v1.0.0`).
 - The 1.1.0 release of the server and the three packages is not done yet (see #129).
 - #185 `feat(reader): finished button so the group can signal the leader`: done (PR #188 merged 2026-12-10 as e1600da, ADR 0039). `docs/issues/185/`.
-- #183 `feat(reader): display verses with the hadlakat-nerot spacing and layout`, #186 `feat(reader): bold and italic inline emphasis in book content`, #184 `feat(reader): collapsible notes section linked to the page text, leader-synced` and #190 `feat(reader): repeat counter for a whole section, not only a verse` (counted sections, ADR 0040): open, stacked PRs (#183, then #186, then #184, then #190); merge bottom-up. No reader release until #190 is merged; content schema version 3 freezes with that release.
+- #183 `feat(reader): display verses with the hadlakat-nerot spacing and layout`: done (PR #189 merged 2026-12-10 as 571ff1c). `docs/issues/183/`.
+- #186 `feat(reader): bold and italic inline emphasis in book content`: done (PR #191 merged 2026-12-10 as 571ff1c). `docs/issues/186/`.
+- #184 `feat(reader): collapsible notes section linked to the page text, leader-synced`: done (PR #192 merged 2026-12-10 as 571ff1c). `docs/issues/184/`. A reconnect advisory is still awaiting the user's decision.
+- #190 `feat(reader): repeat counter for a whole section, not only a verse`: done (PR #193 merged 2026-12-10 as 571ff1c, ADR 0040). `docs/issues/190/`. PRs #189, #191, #192 and #193 were one stack, merged together.
+- Content schema v3 is complete and freezes at the next reader release (ADR 0040 F1). That release is still on the user.
+- #194 `feat(reader): notes syntax in the authoring aid`: done (PR #196 merged 2026-12-10 as eba7440). `docs/issues/194/`.
+- #195 `feat(reader): counted sections in the authoring aid`: done (PR #197 merged 2026-12-10 as eba7440). `docs/issues/195/`. PRs #196 and #197 were merged together.
 
 ## Key accepted decisions
 
