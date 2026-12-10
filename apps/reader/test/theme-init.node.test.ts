@@ -95,6 +95,16 @@ describe('public/theme-init.js', () => {
     expect(source).not.toMatch(/setItem|removeItem|clear\s*\(/);
   });
 
+  it('leaves no global behind', () => {
+    const context = createContext({
+      window: { localStorage: { getItem: () => 'dark' } },
+      document: { documentElement: { setAttribute: () => undefined } },
+    });
+    new Script(source, { filename: 'theme-init.js' }).runInContext(context);
+    expect(Object.keys(context).sort()).toEqual(['document', 'window']);
+    expect(source).not.toMatch(/\bvar\b/);
+  });
+
   it('is a classic script, tiny and sink-free (C6)', () => {
     expect(Buffer.byteLength(source)).toBeLessThanOrEqual(512);
     expect(source).not.toMatch(/\b(import|export)\b/);
