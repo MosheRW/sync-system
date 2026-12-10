@@ -6,7 +6,7 @@
 - Plan approved by user: yes (Gate 2, 2026-12-09: ADR 0038 A1-G1 as recommended)
 - Security-sensitive: yes (v3 `notes` content + peer-input position v3 decoder; see architecture.md 11)
 - Review rounds: 2
-- Last updated by: pm
+- Last updated by: triage
 - QA verdict (round 1): PASS (audit, lint, typecheck, build, unit, e2e 55/55 all green; 14/14 AC met; review comment on PR #192)
 - Stack: #183 (PR #189, bottom) → #186 (PR #191) → #184 (this) → #190; merge bottom-up. Stacked on #186 (draft PR base `feat/186-reader-inline-emphasis`).
 ## Model log
@@ -18,6 +18,7 @@
 - qa validation (round 1): opus (orchestrator choice) → PASS
 - engineer fix round 1: opus (rule) → DONE (S1 from triage.md)
 - qa validation round 2: opus (rule: round 2) → PASS
+- triage round-2: opus (rule: orchestrator choice) → PASS
 ## Gate 1 decisions (user, 2026-12-08)
 - All acceptance criteria approved; spec recommendations accepted.
 - Note text allows bold/italic (#186 syntax) but no `[^id]` markers inside
@@ -74,6 +75,11 @@
   announcement (only the open state).
 - 14/14 acceptance criteria still met. No co-author trailers on the 24
   commits (session policy). Review comment on PR #192.
+## Triage round 2 (2026-12-10, after the merge of PR #192)
+- 3 findings: Q4/Q5 (QA advisory: design F6.1 still says "silently";
+  no test pins the reconnect glow and announcement) → FOLLOW-UP-LATER,
+  one group drafted in triage.md; S2 (the `#note-…` fragment test) →
+  DISMISS, already on main (`deep-link.test.ts:55`, b5e9193).
 ## Open questions
 - Follow-up #194 (not in #184): notes syntax for the authoring aid.
 ## Deviations from plan
