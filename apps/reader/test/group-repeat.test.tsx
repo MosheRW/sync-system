@@ -332,3 +332,45 @@ describe('creating a group (#124 A2, L5)', () => {
     );
   });
 });
+
+describe('repeat counts in a book with notes (#184, ADR 0038 D1)', () => {
+  // The counted book as v3 with notes on page 1: every leader send is v3.
+  const notesBook = () => {
+    const value = countedDocValue() as { pages: Record<string, unknown>[] } & Record<
+      string,
+      unknown
+    >;
+    value['schemaVersion'] = 3;
+    value.pages[0]!['notes'] = [
+      { id: 'tea', title: 'Tea', text: 'Hot.' },
+      { id: 'bread', title: 'Bread', text: 'Warm.' },
+    ];
+    return value;
+  };
+  const notesFetch: FetchLike = () => Promise.resolve(new Response(JSON.stringify(notesBook())));
+
+  async function leadNotesBook() {
+    const client = new FakeSyncClient();
+    client.codes = CODES;
+    await renderGroupApp({ client, location: SRC, fetchImpl: notesFetch });
+    act(() =>
+      client.lead({
+        hasPosition: true,
+        position: { v: 3, pageIndex: 0, counts: [0, 0, 0], notes: [] },
+      }),
+    );
+    return client;
+  }
+
+  it('a tap sends v3 with the counts and the open notes', async () => {
+    const client = await leadNotesBook();
+    fireEvent.click(badge());
+    expect(sent(client)).toEqual([{ v: 3, pageIndex: 0, counts: [1, 0, 0], notes: [] }]);
+  });
+
+  it('a page move sends v3 with no open note', async () => {
+    const client = await leadNotesBook();
+    fireEvent.keyDown(document, { key: 'ArrowRight' });
+    expect(sent(client).at(-1)).toEqual({ v: 3, pageIndex: 1, counts: [0, 0, 0], notes: [] });
+  });
+});

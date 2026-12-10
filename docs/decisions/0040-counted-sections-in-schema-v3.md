@@ -90,8 +90,8 @@ screen and never sent, so the cap only bounds the accessible name.
    - every other v2/v3 rule for the child's type applies unchanged (fields per
      type, text lengths, `layout` (#183), inline grammar (#186), note markers
      (#184)).
-   The downstream page (heading + 1 text block, heading + 16 numbered blocks)
-   fits.
+     The downstream page (heading + 1 text block, heading + 16 numbered blocks)
+     fits.
 2. Verses only. Too narrow: the downstream passages start with a heading,
    and design D4 names headings as a name source.
 
@@ -176,15 +176,15 @@ Content (v3, extends ADR 0036, 0037, 0038):
 
 ```ts
 type ChildBlockV3 =
-  | Omit<TextBlockV3, 'when'>                        // paragraph, heading
+  | Omit<TextBlockV3, 'when'> // paragraph, heading
   | Omit<VerseBlockV3, 'when' | 'repeat'>
   | Omit<InstructionBlockV3, 'when'>;
 interface SectionBlockV3 {
   type: 'section';
-  repeat: number;            // integer 2-1000
-  blocks: ChildBlockV3[];    // 1+, page total (wrappers + children) <= 1000
-  label?: string;            // 1-80, short-label rules
-  when?: string;             // declared flag ID
+  repeat: number; // integer 2-1000
+  blocks: ChildBlockV3[]; // 1+, page total (wrappers + children) <= 1000
+  label?: string; // 1-80, short-label rules
+  when?: string; // declared flag ID
 }
 type BlockV3 = TextBlockV3 | VerseBlockV3 | InstructionBlockV3 | SectionBlockV3;
 ```

@@ -1,0 +1,172 @@
+/* Page notes (#184 design 4.1-4.4). Tokens only; logical properties. */
+
+/* 4.1 The marker: a superscript number that keeps the line height. */
+.marker {
+  position: relative;
+  inset-block-start: -0.45em;
+  padding-inline: 0.15em;
+  font-size: 0.75em;
+  font-weight: var(--weight-strong);
+  line-height: 0;
+  color: var(--color-accent);
+  text-decoration: none;
+  user-select: none;
+}
+
+.marker:hover {
+  text-decoration: underline;
+}
+
+.marker:active {
+  color: var(--color-accent-hover);
+}
+
+/* 4.2 The section: explanation, not text read aloud, so none of the spread
+   rules (scale, justify, word spacing) apply here. */
+.section {
+  padding-block-start: var(--space-4);
+  border-block-start: var(--hairline) solid var(--color-border);
+  font-family: var(--font-ui, var(--font-fallback));
+  font-size: var(--text-body);
+  line-height: var(--text-body-lh);
+  text-align: start;
+  word-spacing: normal;
+}
+
+.heading {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: var(--weight-strong);
+  color: var(--color-text-muted);
+}
+
+.caption {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+/* 4.3 One note. */
+.item {
+  margin-block-start: var(--space-2);
+  border-radius: var(--radius-md);
+  background-color: transparent;
+  transition: background-color var(--duration-page) var(--easing);
+}
+
+/* 4.4 The leader changed this note (members, 2 s): colour only. */
+.glow {
+  background-color: var(--color-accent-subtle);
+}
+
+.itemHeading {
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  inline-size: 100%;
+  min-block-size: var(--size-target);
+  padding-block: var(--space-2);
+  padding-inline: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--weight-strong);
+  text-align: start;
+  cursor: pointer;
+  /* Under the sticky header after a marker or "Show" (design 4.3). */
+  scroll-margin-block-start: calc(var(--header-block-size, 4.5rem) + var(--space-4));
+}
+
+.title:hover {
+  background-color: var(--color-surface-2);
+}
+
+.number {
+  color: var(--color-accent);
+}
+
+.titleText {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.tag {
+  font-size: var(--text-sm);
+  font-weight: normal;
+  color: var(--color-text-muted);
+}
+
+.chevron {
+  flex: none;
+  inline-size: 1.25em;
+  block-size: 1.25em;
+}
+
+.chevronOpen {
+  transform: rotate(180deg);
+}
+
+.region {
+  padding-inline-start: calc(var(--space-2) + 1.5em);
+  padding-inline-end: var(--space-2);
+  padding-block-end: var(--space-2);
+  animation: note-open var(--duration-fast) var(--easing);
+}
+
+.region[hidden] {
+  display: none;
+}
+
+@keyframes note-open {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.text {
+  margin: 0;
+  font-family: var(--font-reading, var(--font-fallback));
+  text-align: start;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--size-target);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.back:hover {
+  text-decoration: underline;
+}
+
+.backIcon {
+  inline-size: 1.25em;
+  block-size: 1.25em;
+}
+
+/* The arrow points to the inline start: mirrored in RTL (design 4.3). */
+.backIcon:dir(rtl) {
+  transform: scaleX(-1);
+}

@@ -438,4 +438,20 @@ export const he: Messages = {
   repeatResetTitle: 'לאפס את המונה?',
   repeatResetBody: 'כל חברי הקבוצה יראו אותו חוזר ל-0.',
   repeatResetConfirm: 'איפוס',
+  // #183 theme control (design 5.2)
+  themeSystem: 'לפי המערכת',
+  themeLight: 'בהיר',
+  themeDark: 'כהה',
+  themeToggleName: 'ערכת נושא: {current}. מעבר ל{next}',
+  themeAnnounce: 'ערכת נושא: {theme}',
+  // #184 page notes (design 6)
+  notesHeading: 'הערות',
+  notesLeaderCaption: 'פתיחה או סגירה של הערה כאן חלה על כולם.',
+  notesLocalTag: 'רק אצלך',
+  notesBack: 'חזרה לטקסט',
+  notesMarkerName: 'הערה {n}: {title}',
+  notesAnnounceOpen: 'המוביל פתח את הערה {n}: {title}.',
+  notesAnnounceClose: 'המוביל סגר את הערה {n}: {title}.',
+  notesBanner: 'המוביל פתח הערה: {title}',
+  notesBannerShow: 'הצגה',
 };

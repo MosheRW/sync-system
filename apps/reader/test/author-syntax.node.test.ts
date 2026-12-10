@@ -425,3 +425,419 @@ describe('repeat count (#124, ADR 0032)', () => {
     expect(result.errors[0]!.message).toContain(message);
   });
 });
+
+describe('schema header and inline emphasis (#186, ADR 0037 E1)', () => {
+  const V3 = 'contentId: samples/test\nlang: en\nschema: 3\n\n';
+  const v3 = (text: string) => parseVerseText(V3 + text);
+  const SCHEMA_2 =
+    'asterisks are literal in a schema 2 book; add "schema: 3" to the header for bold and italic';
+
+  it('writes schema 2 without the header, and with "schema: 2"', () => {
+    expect(body('a').document.schemaVersion).toBe(2);
+    expect(parseVerseText('contentId: a/b\nschema: 2\n\na').document.schemaVersion).toBe(2);
+  });
+
+  it('writes schema 3 with "schema: 3"', () => {
+    const result = v3('**a** b');
+    expect(result.errors).toEqual([]);
+    expect(result.document.schemaVersion).toBe(3);
+    expect(Object.keys(result.document)[0]).toBe('schemaVersion');
+  });
+
+  it.each(['4', '1', 'three', '3.0', '03'])('refuses "schema: %s" without echoing it', (value) => {
+    const result = parseVerseText(`contentId: a/b\nschema: ${value}\n\na`);
+    expect(result.errors).toEqual([{ line: 2, message: 'header "schema" must be 2 or 3' }]);
+  });
+
+  it('refuses a schema header set twice', () => {
+    const result = parseVerseText('contentId: a/b\nschema: 3\nschema: 3\n\na');
+    expect(result.errors).toEqual([{ line: 3, message: 'header "schema" is set twice' }]);
+  });
+
+  it('names schema in the unknown-key message', () => {
+    expect(errorsOf('nope: x\n\na')[0]!.message).toBe(
+      'unknown header key "nope" (use contentId, title, lang, dir, flag or schema)',
+    );
+  });
+
+  it.each<[string, string, string]>([
+    [
+      'unclosed bold',
+      'The **wind',
+      '"**" at character 5 is never closed. Close it with "**", or write \\*\\* for literal asterisks.',
+    ],
+    [
+      'unclosed italic',
+      'The *wind',
+      '"*" at character 5 is never closed. Close it with "*", or write \\* for a literal asterisk.',
+    ],
+    [
+      'dangling escape',
+      'The wind\\',
+      '"\\" at the end of the text escapes nothing. Remove it, or write \\* for a literal asterisk.',
+    ],
+    [
+      'long run',
+      'a****b',
+      '"****" at character 2: use at most three asterisks, or write \\* for each literal one.',
+    ],
+  ])('reports %s on its line and column', (_what, line, message) => {
+    expect(v3(line).errors).toEqual([{ line: 5, message }]);
+  });
+
+  it('counts the column in the input line, after modifiers and indentation', () => {
+    // `  [1] @f x3 !quotes The *wind`: the `*` is the 25th character.
+    const result = parseVerseText(
+      'contentId: a/b\nschema: 3\nflag: f = F\n\n  [1] @f x3 !quotes The *wind',
+    );
+    expect(result.errors[0]!.message).toMatch(/^"\*" at character 25 /);
+  });
+
+  it('counts the column in code points', () => {
+    expect(v3('\u{1F600} *x').errors[0]!.message).toMatch(/^"\*" at character 3 /);
+  });
+
+  it('adds the start of the second half to its column', () => {
+    expect(v3('**a** b  |  c *d').errors).toEqual([
+      {
+        line: 5,
+        message:
+          '"*" at character 15 is never closed. Close it with "*", or write \\* for a literal asterisk.',
+      },
+    ]);
+  });
+
+  it('never lets a run cross the halves', () => {
+    expect(v3('*a | b*').errors).toHaveLength(1);
+    expect(v3('*a | b*').errors[0]!.message).toMatch(/^"\*" at character 1 /);
+  });
+
+  it('reports every issue of a line', () => {
+    expect(v3('**a | *b').errors.map((e) => e.message.slice(0, 20))).toEqual([
+      '"**" at character 1 ',
+      '"*" at character 7 i',
+    ]);
+  });
+
+  it('keeps the text exactly as written', () => {
+    const [verse] = v3('**a** \\*b\\* [^n1]').document.pages[0]!.blocks;
+    expect(verse!.text).toBe('**a** \\*b\\* [^n1]');
+  });
+
+  it('consumes the line-start escape as today: "\\\\*" starts with a literal asterisk', () => {
+    const result = v3('\\\\*star* text');
+    expect(result.errors).toEqual([]);
+    expect(result.document.pages[0]!.blocks[0]!.text).toBe('\\*star* text');
+  });
+
+  it.each<[string, string]>([
+    ['# **Morning**', 'heading'],
+    ['> read *slowly*', 'instruction'],
+    ['[*a*] text', 'label'],
+  ])('warns that %j is a plain field', (line, field) => {
+    const result = v3(line);
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([
+      { line: 5, message: `${field} is plain text: "*" is shown as written, not as emphasis.` },
+    ]);
+  });
+
+  it('does not warn for a literal asterisk in a plain field', () => {
+    expect(v3('# 2 * 3\n[*1] text').warnings).toEqual([]);
+  });
+
+  it('warns in a schema 2 book when a verse would be emphasis', () => {
+    const result = body('**a** b\nplain 2 * 3\nx | *y*');
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([
+      { line: 5, message: SCHEMA_2 },
+      { line: 7, message: SCHEMA_2 },
+    ]);
+  });
+
+  it('accepts broken markers in a schema 2 book as text', () => {
+    const result = body('**never closed\na\\');
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+  });
+});
+
+describe('page notes (#194, ADR 0038 A1)', () => {
+  const V3 = 'contentId: samples/test\nlang: en\nschema: 3\n\n';
+  /** A schema 3 body; its first line is line 5. */
+  const v3 = (text: string) => parseVerseText(V3 + text);
+  const SHAPE =
+    'a note is written "^<id> <title> | <text>"; write \\^ for a verse that starts with "^"';
+  const MODIFIERS =
+    'a note line takes no modifiers (@flag, [label], x<N>, !option); write \\^ for verse text that starts with "^"';
+  const NEED_3 = 'notes need "schema: 3" in the header; write \\^ for a verse that starts with "^"';
+  const OUTSIDE = 'notes must be on a page with at least one verse, heading or instruction';
+
+  it('passes markers in verse text and both halves through byte for byte (AC1)', () => {
+    const result = v3(
+      'Rain[^r] falls.\nWind[^w] | and[^r] leaves\n^r Rain | Wet.\n^w Wind | Cold.',
+    );
+    expect(result.errors).toEqual([]);
+    const [page] = result.document.pages;
+    expect(page!.blocks).toEqual([
+      { type: 'verse', text: 'Rain[^r] falls.' },
+      { type: 'verse', parts: ['Wind[^w]', 'and[^r] leaves'] },
+    ]);
+  });
+
+  it('writes notes after blocks, keys in order, in file order (AC2, AC3)', () => {
+    const result = v3('^b Second | Text b.\nA[^a] and B[^b].\n# Head\n^a First | Text a.');
+    expect(result.errors).toEqual([]);
+    const [page] = result.document.pages;
+    expect(Object.keys(page!)).toEqual(['blocks', 'notes']);
+    expect(page!.notes).toEqual([
+      { id: 'b', title: 'Second', text: 'Text b.' },
+      { id: 'a', title: 'First', text: 'Text a.' },
+    ]);
+    expect(Object.keys(page!.notes![0]!)).toEqual(['id', 'title', 'text']);
+  });
+
+  it('keeps page options first: a note may come before them', () => {
+    const result = v3('^a T | x\n!quotes\nA[^a]');
+    expect(result.errors).toEqual([]);
+    expect(Object.keys(result.document.pages[0]!)).toEqual(['quoteMarks', 'blocks', 'notes']);
+  });
+
+  it('gives each page its own notes; the same id on two pages is two notes (AC2)', () => {
+    const result = v3('A[^n]\n^n One | First page.\n---\nB[^n]\n^n Two | Second page.');
+    expect(result.errors).toEqual([]);
+    expect(result.document.pages.map((page) => page.notes)).toEqual([
+      [{ id: 'n', title: 'One', text: 'First page.' }],
+      [{ id: 'n', title: 'Two', text: 'Second page.' }],
+    ]);
+  });
+
+  it('writes no notes key on a page without notes, and the same bytes as before (Q4)', () => {
+    const result = v3('A\n---\nB[^b]\n^b T | x');
+    expect(Object.keys(result.document.pages[0]!)).toEqual(['blocks']);
+    expect(JSON.stringify(v3('A *b*\n---\nC').document)).toBe(
+      '{"schemaVersion":3,"contentId":"samples/test","lang":"en","pages":[{"blocks":[{"type":"verse","text":"A *b*"}]},{"blocks":[{"type":"verse","text":"C"}]}]}',
+    );
+  });
+
+  it('maps each note to its line', () => {
+    const result = v3('A[^a]\n\n^a T | x\n---\nB[^c][^b]\n^c T | x\n^b T | y');
+    expect(result.errors).toEqual([]);
+    expect(result.sourceMap.get('Page 1, note 1')).toBe(7);
+    expect(result.sourceMap.get('Page 2, note 1')).toBe(10);
+    expect(result.sourceMap.get('Page 2, note 2')).toBe(11);
+  });
+
+  it('takes "\\^" as a verse that starts with "^" (AC14)', () => {
+    const result = v3('\\^w1 not | a note\n[1] \\^ also text');
+    expect(result.errors).toEqual([]);
+    expect(result.document.pages[0]!.blocks).toEqual([
+      { type: 'verse', parts: ['^w1 not', 'a note'] },
+      { type: 'verse', label: '1', text: '^ also text' },
+    ]);
+    expect(result.document.pages[0]!.notes).toBeUndefined();
+  });
+
+  it.each(['^', '^ x | y', '^w1', '^w1 title', '^w1 | text', '^w1 title |', '^w1 title|text'])(
+    'refuses the malformed note line %j on its line (AC9)',
+    (line) => {
+      expect(v3(`A\n${line}`).errors).toEqual([{ line: 6, message: SHAPE }]);
+    },
+  );
+
+  it.each(['@f ^w1 T | x', '[1] ^w1 T | x', 'x3 ^w1 T | x', '!quotes ^w1 T | x', '@f ^'])(
+    'refuses modifiers before a note: %j',
+    (line) => {
+      const result = parseVerseText(`contentId: a/b\nschema: 3\nflag: f = F\n\nA\n${line}`);
+      expect(result.errors).toEqual([{ line: 6, message: MODIFIERS }]);
+    },
+  );
+
+  it('refuses "[^" in label position under schema 3 and points at the escape (D-b)', () => {
+    expect(v3('[^w1] text').errors).toEqual([
+      {
+        line: 5,
+        message:
+          'a label cannot start with "^"; write \\[^ for a verse that starts with a note marker',
+      },
+    ]);
+    const escaped = v3('\\[^w1] text\n^w1 T | x');
+    expect(escaped.errors).toEqual([]);
+    expect(escaped.document.pages[0]!.blocks[0]!.text).toBe('[^w1] text');
+  });
+
+  it('keeps "[^...]" a label under schema 2 (D-b)', () => {
+    const result = body('[^w1] text');
+    expect(result.errors).toEqual([]);
+    expect(result.document.pages[0]!.blocks[0]!.label).toBe('^w1');
+  });
+
+  describe('schema 2 (AC6, D-a)', () => {
+    it('refuses a well-formed note line, with and without "schema: 2"', () => {
+      expect(body('A\n^w1 Title | Text').errors).toEqual([{ line: 6, message: NEED_3 }]);
+      expect(parseVerseText('contentId: a/b\nschema: 2\n\nA\n^w1 T | x').errors).toEqual([
+        { line: 5, message: NEED_3 },
+      ]);
+    });
+
+    it.each<[string, AuthoredBlockLike]>([
+      ['^abc', { type: 'verse', text: '^abc' }],
+      ['^ x | y', { type: 'verse', parts: ['^ x', 'y'] }],
+      ['^w1 x', { type: 'verse', text: '^w1 x' }],
+      ['\\^w1 T | x', { type: 'verse', parts: ['^w1 T', 'x'] }],
+      ['@f ^w1 T | x', { type: 'verse', parts: ['^w1 T', 'x'], when: 'f' }],
+    ])('keeps %j a verse, as before', (line, block) => {
+      const result = parseVerseText(`contentId: a/b\nflag: f = F\n\n${line}`);
+      expect(result.errors).toEqual([]);
+      expect(result.warnings).toEqual([]);
+      expect(result.document.pages[0]!.blocks).toEqual([block]);
+    });
+
+    it('leaves "[^w1]" in a verse alone, with no diagnostic', () => {
+      const result = body('Rain[^w1] falls.');
+      expect(result.errors).toEqual([]);
+      expect(result.warnings).toEqual([]);
+    });
+  });
+
+  describe('notes outside a page body (AC9)', () => {
+    it('refuses notes between two breaks, once, on the first note line', () => {
+      expect(v3('A\n---\n^a T | x\n^b T | y\n---\nB').errors).toEqual([
+        { line: 7, message: OUTSIDE },
+      ]);
+    });
+
+    it('refuses notes after a trailing break', () => {
+      expect(v3('A\n---\n^a T | x').errors).toEqual([{ line: 7, message: OUTSIDE }]);
+    });
+
+    it('refuses a body of notes only', () => {
+      expect(v3('^a T | x\n!quotes').errors).toEqual([{ line: 5, message: OUTSIDE }]);
+    });
+
+    it('refuses notes after two breaks once, next to the empty-page error', () => {
+      expect(v3('A\n---\n---\n^a T | x').errors).toEqual([
+        { line: 7, message: 'page break after a page with no verses, headings or instructions' },
+        { line: 8, message: OUTSIDE },
+      ]);
+    });
+  });
+
+  it('reports emphasis mistakes in the note text with the input column', () => {
+    expect(v3('A\n  ^n Title | The **wind').errors).toEqual([
+      {
+        line: 6,
+        message:
+          '"**" at character 18 is never closed. Close it with "**", or write \\*\\* for literal asterisks.',
+      },
+    ]);
+  });
+
+  it('warns once about a control character in a note line', () => {
+    expect(v3(`A[^n]\n^n T${char(1)} | x${char(2)}`).warnings).toEqual([
+      { line: 6, message: 'text contains the control character U+0001; it is kept as written' },
+    ]);
+  });
+
+  it('keeps one note more than the reader allows per page (security C7)', () => {
+    const notes = Array.from({ length: 30 }, (_, i) => `^n${i} T | x`).join('\n');
+    const markers = Array.from({ length: 30 }, (_, i) => `[^n${i}]`).join(' ');
+    const result = v3(`Text ${markers}\n${notes}`);
+    expect(result.errors).toEqual([]);
+    expect(result.document.pages[0]!.notes).toHaveLength(21);
+  });
+});
+
+type AuthoredBlockLike = { type: string; text?: string; parts?: [string, string]; when?: string };
+
+describe('note markers and their notes (#194, AC7-AC10, AC12)', () => {
+  const V3 = 'contentId: samples/test\nlang: en\nschema: 3\n\n';
+  /** A schema 3 body; its first line is line 5. */
+  const v3 = (text: string) => parseVerseText(V3 + text);
+  const unknown = (id: string) =>
+    `[^${id}] points to no note on this page. Add a note with id "${id}" or remove the marker.`;
+  const unreferenced = (id: string) =>
+    `note "${id}" is not referenced on this page; check its id or add [^${id}] to a verse`;
+
+  it('refuses a marker with no note, on the block line, once per line (AC7)', () => {
+    const result = v3('Rain[^w3] and[^w3] | again[^w3]\n^w1 T | x\nWind[^w1]');
+    expect(result.errors).toEqual([{ line: 5, message: unknown('w3') }]);
+  });
+
+  it('refuses a marker naming a note of another page (AC7)', () => {
+    const result = v3('A[^a]\n^a T | x\n---\nB[^a]');
+    expect(result.errors).toEqual([{ line: 8, message: unknown('a') }]);
+  });
+
+  it('counts markers in hidden, labelled and repeated verses as references', () => {
+    const result = parseVerseText(
+      'contentId: a/b\nschema: 3\nflag: f = F\n\n@f [1] x2 Rain[^a]\n^a T | x',
+    );
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('does not count a marker in a heading or instruction (plain text)', () => {
+    const result = v3('# Head[^a]\n> Read[^a]\nVerse\n^a T | x');
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([{ line: 8, message: unreferenced('a') }]);
+  });
+
+  it('refuses an id declared twice on a page, naming both lines (AC9)', () => {
+    const result = v3('A[^w1]\n^w1 One | x\n^w1 Two | y');
+    expect(result.errors).toEqual([
+      { line: 7, message: 'note "w1" is declared twice on this page (first on line 6)' },
+    ]);
+  });
+
+  it('refuses a marker in a note text, on the note line (AC8)', () => {
+    const result = v3('A[^a][^b]\n^a T | see [^b] and [^b]\n^b T | x');
+    expect(result.errors).toEqual([
+      { line: 6, message: 'a note cannot link to another note: remove [^b]' },
+    ]);
+  });
+
+  it('warns about a note no marker names, output still written (Q2, AC10)', () => {
+    const result = v3('A[^a]\n^a T | x\n^w2 T | y');
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([{ line: 7, message: unreferenced('w2') }]);
+    expect(result.document.pages[0]!.notes).toHaveLength(2);
+  });
+
+  it('warns that a note title is plain text (ADR 0038 A1)', () => {
+    const result = v3('A[^a]\n^a The **wind** [^b] | x');
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([
+      { line: 6, message: 'note title is plain text: "*" is shown as written, not as emphasis.' },
+      {
+        line: 6,
+        message: 'note title is plain text: [^b] is shown as written, not as a note link',
+      },
+    ]);
+  });
+
+  it('reports page checks after the line checks, each on its own line (D-c)', () => {
+    const result = v3('A[^x]\n^a T | x\n**bad');
+    expect(result.errors.map((e) => e.line)).toEqual([7, 5]);
+    expect(result.warnings).toEqual([{ line: 6, message: unreferenced('a') }]);
+  });
+
+  it('checks no markers in a schema 2 book', () => {
+    expect(body('A[^x]\n# B[^y]').errors).toEqual([]);
+  });
+
+  it(`caps marker errors at 100 plus "and N more errors" (AC12)`, () => {
+    const lines = Array.from({ length: 130 }, (_, i) => `v[^m${i}]`).join('\n');
+    const result = v3(lines);
+    expect(result.errors).toHaveLength(101);
+    expect(result.errors[100]).toEqual({ line: null, message: 'and 30 more errors' });
+  });
+
+  it(`caps unreferenced warnings at 100 plus "and N more warnings" (AC12)`, () => {
+    const notes = Array.from({ length: 120 }, (_, i) => `^n${i} T | x`).join('\n');
+    const result = v3(`A\n${notes}`);
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toHaveLength(101);
+    expect(result.warnings[100]).toEqual({ line: null, message: 'and 20 more warnings' });
+  });
+});

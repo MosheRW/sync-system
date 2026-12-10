@@ -1,14 +1,32 @@
-import { CONTENT_LIMITS_V2 } from '../../src/content/limits.js';
+import {
+  codePointPosition,
+  hasEmphasis,
+  inlineIssueMessage,
+  parseInline,
+} from '../../src/content/inline.js';
+import { CONTENT_LIMITS_V2, CONTENT_LIMITS_V3 } from '../../src/content/limits.js';
 import { pathLabel } from '../../src/content/parse.js';
 import { truncate } from '../../src/content/quote.js';
 import type { DisplayOption } from '../../src/content/schema-v2.js';
+import { richTextsOf } from '../../src/content/notes.js';
+import {
+  type AuthoredNote,
+  checkPageNotes,
+  markerIds,
+  markerOf,
+  type NoteMention,
+  parseNoteLine,
+} from './notes.js';
+
+export type { AuthoredNote } from './notes.js';
 
 // The verse text format (#125 architecture section 4): lines -> a schema v2
-// document object, a source map onto the reader's error paths, and the
-// syntax diagnostics. Pure: no I/O, no length or range checks (the reader's
-// `parseContentText` owns those, AC2). Linear scanning with `startsWith` and
-// `indexOf`; every lookup keyed by file text is a `Map` and every object is
-// built with fixed keys (security C6, C7).
+// document object (v3 with the `schema: 3` header, #186 ADR 0037 E1), a
+// source map onto the reader's error paths, and the syntax diagnostics.
+// Pure: no I/O, no length or range checks (the reader's `parseContentText`
+// owns those, AC2). Linear scanning with `startsWith` and `indexOf`; every
+// lookup keyed by file text is a `Map` and every object is built with fixed
+// keys (security C6, C7).
 
 /** A problem or a warning. `line` is 1-based; `null` when no line applies. */
 export interface Diagnostic {
@@ -38,10 +56,13 @@ export interface AuthoredPage {
   quoteMarks?: boolean;
   justify?: boolean;
   blocks: AuthoredBlock[];
+  /** Only on a page with at least one note (#194); never empty. */
+  notes?: AuthoredNote[];
 }
 
 export interface AuthoredDocument {
-  schemaVersion: 2;
+  /** 2 unless the header says `schema: 3` (#186, ADR 0037 E1). */
+  schemaVersion: 2 | 3;
   contentId?: string;
   title?: string;
   lang?: string;
@@ -78,7 +99,7 @@ const OPTION_TOKENS = new Map<string, readonly [DisplayOption, boolean]>([
   ['!no-justify', ['justify', false]],
 ]);
 
-type HeaderKey = 'contentId' | 'title' | 'lang' | 'dir' | 'flag';
+type HeaderKey = 'contentId' | 'title' | 'lang' | 'dir' | 'flag' | 'schema';
 
 const HEADER_KEYS = new Map<string, HeaderKey>([
   ['contentId', 'contentId'],
@@ -86,7 +107,24 @@ const HEADER_KEYS = new Map<string, HeaderKey>([
   ['lang', 'lang'],
   ['dir', 'dir'],
   ['flag', 'flag'],
+  ['schema', 'schema'],
 ]);
+
+/** Warning for what would be emphasis in a schema 2 book (#186 design 6). */
+export const SCHEMA_2_EMPHASIS_WARNING =
+  'asterisks are literal in a schema 2 book; add "schema: 3" to the header for bold and italic';
+
+/** Fields shown as written in a schema 3 book (ADR 0037 C1, ADR 0038 A1). */
+type PlainField = 'heading' | 'instruction' | 'label' | 'note title';
+
+/** Warning for emphasis markers in a plain field of a schema 3 book (ADR 0037 C1). */
+export function plainFieldWarning(field: PlainField): string {
+  return `${field} is plain text: "*" is shown as written, not as emphasis.`;
+}
+
+function parsesToEmphasis(text: string): boolean {
+  return hasEmphasis(parseInline(text).nodes);
+}
 
 /**
  * Pages and blocks per page kept beyond the reader's caps: one more than it
@@ -95,6 +133,24 @@ const HEADER_KEYS = new Map<string, HeaderKey>([
  */
 const KEEP_PAGES = CONTENT_LIMITS_V2.pages + 1;
 const KEEP_BLOCKS = CONTENT_LIMITS_V2.blocksPerPage + 1;
+/** Notes per page kept: one more than the reader allows, as for blocks (#194). */
+const KEEP_NOTES = CONTENT_LIMITS_V3.notesPerPage + 1;
+
+/** A `^` line that is not `^<id> <title> | <text>` (#194 Q1). */
+export const NOTE_SHAPE_ERROR =
+  'a note is written "^<id> <title> | <text>"; write \\^ for a verse that starts with "^"';
+/** A note line after `@flag`, `[label]`, `x<N>` or `!option`. */
+export const NOTE_MODIFIERS_ERROR =
+  'a note line takes no modifiers (@flag, [label], x<N>, !option); write \\^ for verse text that starts with "^"';
+/** A well-formed note line in a schema 2 book (AC6, D-a). */
+export const NOTES_NEED_SCHEMA_3_ERROR =
+  'notes need "schema: 3" in the header; write \\^ for a verse that starts with "^"';
+/** Notes on a page with no block (AC9). */
+export const NOTES_OUTSIDE_PAGE_ERROR =
+  'notes must be on a page with at least one verse, heading or instruction';
+/** `[^...]` in label position in a schema 3 book (D-b). */
+export const NOTE_LABEL_ERROR =
+  'a label cannot start with "^"; write \\[^ for a verse that starts with a note marker';
 
 /** Primary language subtags written right to left (warning only, Q6). */
 const RTL_LANGUAGES = new Set(['he', 'yi', 'ar', 'fa', 'ur']);
@@ -127,6 +183,13 @@ export function trimSpaces(value: string): string {
   while (start < end && isBlank(value.charCodeAt(start))) start++;
   while (end > start && isBlank(value.charCodeAt(end - 1))) end--;
   return value.slice(start, end);
+}
+
+/** Spaces and tabs at the start of a string. */
+function leadingBlanks(value: string): number {
+  let count = 0;
+  while (count < value.length && isBlank(value.charCodeAt(count))) count++;
+  return count;
 }
 
 function quoted(value: string): string {
@@ -181,11 +244,54 @@ function isOptionLine(line: string): boolean {
   return line.startsWith('!') && tokens(line).every((token) => token.startsWith('!'));
 }
 
+/** What a trimmed body line is, decided by its first characters only. */
+type LineKind = 'blank' | 'break' | 'options' | 'note' | 'block';
+
+/** A note line exists in schema 3 books only (AC6); `\^` is a verse. */
+function lineKind(line: string, schema: 2 | 3): LineKind {
+  if (line === '') return 'blank';
+  if (line === '---') return 'break';
+  if (isOptionLine(line)) return 'options';
+  if (schema === 3 && line.startsWith('^')) return 'note';
+  return 'block';
+}
+
+/** The page being read: what it keeps until its break or the end. */
+interface PageDraft {
+  blocks: AuthoredBlock[];
+  /** At most `KEEP_NOTES`, in file order. */
+  notes: AuthoredNote[];
+  /** Every well-formed note line of the page, kept or not, in file order. */
+  declared: NoteMention[];
+  /** Schema 3: the markers of every block line, kept or not, once per id and line. */
+  markers: NoteMention[];
+  options: Options;
+  /** The page's line for the source map: its break, or its first option or block line. */
+  firstLine: number | null;
+}
+
+function newPageDraft(breakLine: number | null): PageDraft {
+  return {
+    blocks: [],
+    notes: [],
+    declared: [],
+    markers: [],
+    options: new Map(),
+    firstLine: breakLine,
+  };
+}
+
 class Parser {
   readonly errors: Diagnostic[] = [];
   readonly warnings: Diagnostic[] = [];
   readonly sourceMap = new Map<string, number>();
   hasErrors = false;
+  /** The output schema version, from the `schema` header (default 2). */
+  schemaVersion: 2 | 3 = 2;
+  /** Spaces and tabs before the trimmed line, for inline columns. */
+  lineLead = 0;
+  /** The untrimmed line, for inline columns in code points. */
+  rawLine = '';
   droppedErrors = 0;
   droppedWarnings = 0;
 
@@ -233,7 +339,7 @@ class Parser {
     const bodyStart = this.header(lines, head);
     if (bodyStart !== null) this.body(lines, bodyStart, pages);
     // Built last, so the keys come out in the fixed order (AC3).
-    return { schemaVersion: 2, ...head, pages };
+    return { schemaVersion: this.schemaVersion, ...head, pages };
   }
 
   /** Header lines up to the first blank line. Returns the body's first index. */
@@ -265,7 +371,7 @@ class Parser {
       if (!key) {
         this.error(
           lineNo,
-          `unknown header key ${quoted(rawKey)} (use contentId, title, lang, dir or flag)`,
+          `unknown header key ${quoted(rawKey)} (use contentId, title, lang, dir, flag or schema)`,
         );
         continue;
       }
@@ -307,6 +413,13 @@ class Parser {
     applyOptions(document, bookOptions);
     if (flags.length > 0) document.flags = flags;
 
+    // `schema: 2 | 3` (#186, ADR 0037 E1). The value is never echoed (L3).
+    const schema = values.get('schema');
+    if (schema === '3') this.schemaVersion = 3;
+    else if (schema !== undefined && schema !== '2') {
+      this.error(valueLines.get('schema') ?? null, 'header "schema" must be 2 or 3');
+    }
+
     if (dir === 'ltr' && lang !== undefined) {
       const primary = (lang.split('-')[0] ?? '').toLowerCase();
       if (RTL_LANGUAGES.has(primary)) {
@@ -328,67 +441,134 @@ class Parser {
   }
 
   body(lines: readonly string[], start: number, pages: AuthoredPage[]) {
-    let page: AuthoredPage = { blocks: [] };
-    let pageOptions: Options = new Map();
-    let pageLine: number | null = null;
+    let draft = newPageDraft(null);
     let breakLine: number | null = null;
     // A break already reported as following an empty page is not reported
     // again as a break at the end (`a`, `---`, `---` is one error).
     let reportedBreak: number | null = null;
     const finish = () => {
-      if (page.blocks.length === 0 || pages.length >= KEEP_PAGES) return;
+      if (draft.blocks.length === 0) return;
+      // A page without blocks already has its one error (AC9).
+      checkPageNotes(draft, this);
+      if (pages.length >= KEEP_PAGES) return;
       const options: DisplayTarget = {};
-      applyOptions(options, pageOptions);
-      if (pageLine !== null) {
-        this.sourceMap.set(pathLabel(['pages', pages.length]), pageLine);
+      applyOptions(options, draft.options);
+      if (draft.firstLine !== null) {
+        this.sourceMap.set(pathLabel(['pages', pages.length]), draft.firstLine);
       }
-      pages.push({ ...options, blocks: page.blocks });
+      const page: AuthoredPage = { ...options, blocks: draft.blocks };
+      if (draft.notes.length > 0) page.notes = draft.notes;
+      pages.push(page);
     };
 
     for (let index = start; index < lines.length; index++) {
       const lineNo = index + 1;
-      const line = trimSpaces(lines[index]!);
-      if (line === '') continue;
-      if (line === '---') {
-        if (page.blocks.length === 0) {
-          this.error(lineNo, 'page break after a page with no verses, headings or instructions');
-          reportedBreak = lineNo;
-        }
-        finish();
-        page = { blocks: [] };
-        pageOptions = new Map();
-        pageLine = lineNo;
-        breakLine = lineNo;
-        continue;
+      const raw = lines[index]!;
+      const line = trimSpaces(raw);
+      const kind = lineKind(line, this.schemaVersion);
+      if (kind === 'blank') continue;
+      this.rawLine = raw;
+      this.lineLead = leadingBlanks(raw);
+      switch (kind) {
+        case 'break':
+          if (draft.blocks.length === 0) {
+            const firstNote = draft.declared[0];
+            if (firstNote) this.error(firstNote.line, NOTES_OUTSIDE_PAGE_ERROR);
+            else {
+              this.error(
+                lineNo,
+                'page break after a page with no verses, headings or instructions',
+              );
+            }
+            reportedBreak = lineNo;
+          }
+          finish();
+          draft = newPageDraft(lineNo);
+          breakLine = lineNo;
+          break;
+        case 'options':
+          if (draft.blocks.length > 0) {
+            this.error(lineNo, "page options must come before the page's first block");
+            break;
+          }
+          draft.firstLine ??= lineNo;
+          this.addOptions(lineNo, tokens(line), draft.options);
+          break;
+        case 'note':
+          this.addNote(lineNo, line, draft, pages.length);
+          break;
+        case 'block':
+          if (this.schemaVersion === 2 && parseNoteLine(line) !== null) {
+            this.error(lineNo, NOTES_NEED_SCHEMA_3_ERROR);
+            break;
+          }
+          this.addBlock(lineNo, line, draft, pages.length);
+          break;
       }
-      if (isOptionLine(line)) {
-        if (page.blocks.length > 0) {
-          this.error(lineNo, "page options must come before the page's first block");
-          continue;
-        }
-        pageLine ??= lineNo;
-        this.addOptions(lineNo, tokens(line), pageOptions);
-        continue;
-      }
-      const block = this.block(lineNo, line);
-      if (!block) continue;
-      pageLine ??= lineNo;
-      if (page.blocks.length >= KEEP_BLOCKS) continue;
-      this.sourceMap.set(pathLabel(['pages', pages.length, 'blocks', page.blocks.length]), lineNo);
-      page.blocks.push(block);
     }
 
-    if (page.blocks.length === 0 && breakLine !== null && breakLine === pageLine) {
+    const firstNote = draft.declared[0];
+    if (draft.blocks.length === 0 && firstNote) {
+      this.error(firstNote.line, NOTES_OUTSIDE_PAGE_ERROR);
+    } else if (draft.blocks.length === 0 && breakLine !== null && breakLine === draft.firstLine) {
       if (breakLine !== reportedBreak) {
         this.error(breakLine, 'page break at the end: the last page has no blocks');
       }
-    } else if (page.blocks.length === 0 && pageLine !== null) {
-      this.error(pageLine, 'page options with no blocks after them');
+    } else if (draft.blocks.length === 0 && draft.firstLine !== null) {
+      this.error(draft.firstLine, 'page options with no blocks after them');
     }
     finish();
     if (pages.length === 0 && !this.hasErrors) {
       this.error(lines.length, 'no verses, headings or instructions after the header');
     }
+  }
+
+  /** A block line: parsed, then kept on the page up to `KEEP_BLOCKS`. */
+  addBlock(lineNo: number, line: string, draft: PageDraft, pageIndex: number) {
+    const block = this.block(lineNo, line);
+    if (!block) return;
+    draft.firstLine ??= lineNo;
+    if (this.schemaVersion === 3) {
+      const ids = new Set<string>();
+      for (const text of richTextsOf(block)) for (const id of markerIds(text)) ids.add(id);
+      for (const id of ids) draft.markers.push({ id, line: lineNo });
+    }
+    if (draft.blocks.length >= KEEP_BLOCKS) return;
+    this.sourceMap.set(pathLabel(['pages', pageIndex, 'blocks', draft.blocks.length]), lineNo);
+    draft.blocks.push(block);
+  }
+
+  /**
+   * A schema 3 note line (#194): checked, then kept on the page up to
+   * `KEEP_NOTES`. Its text is rich text (column in the input line), its
+   * title plain.
+   */
+  addNote(lineNo: number, line: string, draft: PageDraft, pageIndex: number) {
+    const note = parseNoteLine(line);
+    if (!note) {
+      this.error(lineNo, NOTE_SHAPE_ERROR);
+      return;
+    }
+    draft.firstLine ??= lineNo;
+    draft.declared.push({ id: note.id, line: lineNo });
+    this.checkRichText(lineNo, [[note.text, note.textStart]]);
+    // No links between notes (AC8, ADR 0038 B1).
+    for (const id of markerIds(note.text)) {
+      this.error(lineNo, `a note cannot link to another note: remove ${markerOf(id)}`);
+    }
+    // The title is plain text (ADR 0038 A1).
+    this.checkPlainField(lineNo, 'note title', note.title);
+    for (const id of markerIds(note.title)) {
+      this.warn(
+        lineNo,
+        `note title is plain text: ${markerOf(id)} is shown as written, not as a note link`,
+      );
+    }
+    this.checkControls(lineNo, line);
+    if (draft.notes.length >= KEEP_NOTES) return;
+    this.sourceMap.set(pathLabel(['pages', pageIndex, 'notes', draft.notes.length]), lineNo);
+    // Fixed keys, in the output order (AC3, security C6).
+    draft.notes.push({ id: note.id, title: note.title, text: note.text });
   }
 
   /** One block line: modifiers, then the kind marker, then the text. */
@@ -424,6 +604,10 @@ class Parser {
         }
         if (label !== undefined) {
           this.error(lineNo, 'a line has at most one label');
+          return null;
+        }
+        if (this.schemaVersion === 3 && value.startsWith('^')) {
+          this.error(lineNo, NOTE_LABEL_ERROR);
           return null;
         }
         label = value;
@@ -477,6 +661,11 @@ class Parser {
     const rest = line.slice(pos);
     let type: AuthoredBlock['type'] = 'verse';
     let body = rest;
+    if (!escaped && this.schemaVersion === 3 && rest.startsWith('^')) {
+      // Only reached after a modifier: a bare `^` line is a note line.
+      this.error(lineNo, NOTE_MODIFIERS_ERROR);
+      return null;
+    }
     if (!escaped) {
       const marker = rest.charAt(0);
       if (marker === '#' || marker === '>') {
@@ -495,6 +684,8 @@ class Parser {
       }
     }
     const text = trimSpaces(body);
+    // Where the text starts in the trimmed line, for inline columns.
+    const textStart = line.length - body.length + leadingBlanks(body);
     if (text === '') {
       this.error(lineNo, type === 'verse' ? 'no text after the markers' : `${type} with no text`);
       return null;
@@ -514,6 +705,7 @@ class Parser {
         return null;
       }
       this.checkControls(lineNo, text);
+      this.checkPlainField(lineNo, type, text);
       const block: AuthoredBlock = { type, text };
       if (when !== undefined) block.when = when;
       return block;
@@ -521,10 +713,20 @@ class Parser {
 
     const block: AuthoredBlock = { type: 'verse' };
     if (label !== undefined) block.label = label;
+    if (label !== undefined) this.checkPlainField(lineNo, 'label', label);
     const parts = this.parts(lineNo, text);
     if (parts === null) return null;
-    if (parts === undefined) block.text = text;
-    else block.parts = parts;
+    if (parts === undefined) {
+      block.text = text;
+      this.checkRichText(lineNo, [[text, textStart]]);
+    } else {
+      block.parts = parts;
+      const second = text.indexOf(' | ') + 3;
+      this.checkRichText(lineNo, [
+        [parts[0], textStart],
+        [parts[1], textStart + second + leadingBlanks(text.slice(second))],
+      ]);
+    }
     if (when !== undefined) block.when = when;
     if (repeat !== undefined) block.repeat = repeat;
     applyOptions(block, options);
@@ -556,6 +758,34 @@ class Parser {
       return null;
     }
     return [first, second];
+  }
+
+  /**
+   * Inline emphasis in verse text and halves (#186, ADR 0037). Schema 3:
+   * every issue is an error with its 1-based code-point column in the input
+   * line. Schema 2: a warning when a field would be emphasis in v3. The text
+   * is never changed. `fields` are [text, start in the trimmed line].
+   */
+  checkRichText(lineNo: number, fields: readonly (readonly [string, number])[]) {
+    if (this.schemaVersion === 2) {
+      if (fields.some(([text]) => parsesToEmphasis(text))) {
+        this.warn(lineNo, SCHEMA_2_EMPHASIS_WARNING);
+      }
+      return;
+    }
+    for (const [text, start] of fields) {
+      for (const issue of parseInline(text).issues) {
+        const offset = this.lineLead + start + issue.offset;
+        this.error(lineNo, inlineIssueMessage(issue.code, codePointPosition(this.rawLine, offset)));
+      }
+    }
+  }
+
+  /** Schema 3: a plain field with what would be emphasis gets a warning (C1). */
+  checkPlainField(lineNo: number, field: PlainField, text: string) {
+    if (this.schemaVersion === 3 && parsesToEmphasis(text)) {
+      this.warn(lineNo, plainFieldWarning(field));
+    }
   }
 
   /** Warns about control characters in text (Gate 2, security L4); never changes them. */

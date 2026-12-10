@@ -1,8 +1,9 @@
 // @vitest-environment node
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CONTENT_LIMITS_V2 } from '../src/content/limits.js';
+import { CONTENT_LIMITS_V2, CONTENT_LIMITS_V3 } from '../src/content/limits.js';
 import { parseContentText } from '../src/content/parse.js';
 import { MAX_INPUT_BYTES } from '../tools/author/cli.js';
 import { MAX_ERRORS, convertVerseText } from '../tools/author/convert.js';
@@ -18,6 +19,7 @@ const FIXTURES = [
   'psalm-23-kjv.txt',
   'psalm-23-mixed.txt',
   'psalm-136-repeat.txt',
+  'emphasis-mixed.txt',
 ];
 
 function converted(text: string): string {
@@ -299,5 +301,192 @@ describe('repeat counts pass the #124 parser (AC12)', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.errors).toEqual([{ line, message: readerDetail(text) }]);
+  });
+});
+
+describe('inline emphasis through the aid (#186, ADR 0037 E1)', () => {
+  const V2_FIXTURES = FIXTURES.filter((name) => name !== 'emphasis-mixed.txt');
+
+  it('writes a v3 book the reader takes unchanged, strings as written', () => {
+    const input = fixture('emphasis-mixed.txt');
+    const result = convertVerseText(input);
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    const doc = JSON.parse(result.json) as {
+      schemaVersion: number;
+      pages: { blocks: { text?: string; parts?: string[] }[] }[];
+    };
+    expect(doc.schemaVersion).toBe(3);
+    const parsed = parseContentText(result.json);
+    expect(parsed.ok).toBe(true);
+    const texts = doc.pages.flatMap((page) => page.blocks.flatMap((b) => b.parts ?? [b.text]));
+    expect(texts).toContain('**הרוח** נושבת *בין* העצים');
+    expect(texts).toContain('הגשם יורד \\*בשקט\\* על האבנים');
+    expect(texts).toContain('\\*כוכבית* בתחילת השורה');
+    expect(texts).toContain('Rain falls on 2 * 3 stones\\[^n1].');
+    // The only warning is the instruction with emphasis markers (plain, C1).
+    expect(result.warnings).toEqual([
+      {
+        line: 9,
+        message: 'instruction is plain text: "*" is shown as written, not as emphasis.',
+      },
+    ]);
+  });
+
+  it.each(V2_FIXTURES)('%s still converts to schema 2 with no new warning', (name) => {
+    const result = convertVerseText(fixture(name));
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    expect((JSON.parse(result.json) as { schemaVersion: number }).schemaVersion).toBe(2);
+    expect(result.warnings.map((w) => w.message).join('\n')).not.toContain('schema');
+  });
+
+  it('gives the same bytes with "schema: 2" as without it', () => {
+    const text = fixture('verses-he.txt');
+    expect(converted(text.replace('\n', '\nschema: 2\n'))).toBe(converted(text));
+  });
+
+  it('refuses a marker with no note on its line, before the reader runs (#194 AC7)', () => {
+    const result = convertVerseText('contentId: a/b\nschema: 3\n\nRain[^rain] falls.\n');
+    expect(result).toEqual({
+      ok: false,
+      errors: [
+        {
+          line: 4,
+          message:
+            '[^rain] points to no note on this page. Add a note with id "rain" or remove the marker.',
+        },
+      ],
+      warnings: [],
+    });
+  });
+
+  it('refuses a broken marker with its line, before the reader runs', () => {
+    const result = convertVerseText('contentId: a/b\nschema: 3\n\nok\nThe **wind\n');
+    expect(result).toEqual({
+      ok: false,
+      errors: [
+        {
+          line: 5,
+          message:
+            '"**" at character 5 is never closed. Close it with "**", or write \\*\\* for literal asterisks.',
+        },
+      ],
+      warnings: [],
+    });
+  });
+});
+
+describe('page notes through the reader (#194)', () => {
+  const NOTE_FIXTURES = ['notes-he.txt', 'notes-en.txt'];
+  const V3 = 'contentId: a/b\nschema: 3\n\n';
+
+  it.each(NOTE_FIXTURES)('%s converts and the reader takes it unchanged (AC13)', (name) => {
+    const json = converted(fixture(name));
+    const parsed = parseContentText(json);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.document).toStrictEqual(JSON.parse(json));
+  });
+
+  it.each(NOTE_FIXTURES)('%s keeps every note value code unit for code unit', (name) => {
+    const input = fixture(name);
+    const doc = JSON.parse(converted(input)) as {
+      pages: { notes?: { id: string; title: string; text: string }[] }[];
+    };
+    const notes = doc.pages.flatMap((page) => page.notes ?? []);
+    expect(notes.length).toBeGreaterThan(1);
+    for (const note of notes) {
+      expect(input).toContain(`^${note.id} ${note.title} | ${note.text}`);
+    }
+  });
+
+  it('writes the RTL fixture: same id on two pages, unreferenced note warned (AC2, AC10)', () => {
+    const result = convertVerseText(fixture('notes-he.txt'));
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    const doc = JSON.parse(result.json) as {
+      dir: string;
+      pages: { notes: { id: string; title: string }[] }[];
+    };
+    expect(doc.dir).toBe('rtl');
+    expect(doc.pages.map((page) => page.notes.map((note) => note.id))).toEqual([
+      ['ruach', 'tzel'],
+      ['ruach'],
+    ]);
+    expect(result.warnings).toEqual([
+      {
+        line: 11,
+        message:
+          'note "tzel" is not referenced on this page; check its id or add [^tzel] to a verse',
+      },
+    ]);
+  });
+
+  it('writes the LTR fixture: a marker in each half, a "\\^" verse, no warning (AC1, AC14)', () => {
+    const result = convertVerseText(fixture('notes-en.txt'));
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    expect(result.warnings).toEqual([]);
+    const doc = JSON.parse(result.json) as {
+      pages: { blocks: { text?: string; parts?: string[] }[] }[];
+    };
+    const [, twoPart, caret] = doc.pages[0]!.blocks;
+    expect(twoPart!.parts).toEqual([
+      'The path[^path] turns left',
+      'at the bridge[^bridge] by the mill',
+    ]);
+    expect(caret!.text).toMatch(/^\^ marks a note line/);
+  });
+
+  it('gives the same bytes for the same input (AC3)', () => {
+    expect(converted(fixture('notes-he.txt'))).toBe(converted(fixture('notes-he.txt')));
+  });
+
+  // SHA-256 of each output as written before #194 (a4a9a5f): byte-identical (AC4, Q4).
+  it.each<[string, string]>([
+    ['verses-he.txt', '19b8a6af93e0684ded14c0691606e5191cd96fdc3bc569d40a83036c8a5e1243'],
+    ['psalm-23-kjv.txt', '1e2385cf56f1a1ea2d2a89a46c0d60a36b8392af4c3f30b01e00656fc9ca966f'],
+    ['psalm-23-mixed.txt', '2609cdec59fe2edd3ce5e7b393aeb0b85e716a9b216c9a43de9969e999087d41'],
+    ['psalm-136-repeat.txt', '6fd59d89a92d8ca15258261c83f2cf12d0c3631b36ef7f7e77bda0fc7181875e'],
+    ['emphasis-mixed.txt', '41dc78e96de1183ad79200df4008998d0e76826146cb21f297c1e6ab12fd776d'],
+  ])('%s converts to the same bytes as before notes (AC4)', (name, sha256) => {
+    const json = converted(fixture(name));
+    expect(createHash('sha256').update(json).digest('hex')).toBe(sha256);
+    expect(json).not.toContain('"notes"');
+  });
+
+  it.each<[string, string, number]>([
+    ['a bad note ID', 'A\n^-bad Title | Text.', 5],
+    [
+      'a title over the limit',
+      `A[^n]\n^n ${'t'.repeat(CONTENT_LIMITS_V3.noteTitleLength + 1)} | x`,
+      5,
+    ],
+    [
+      'a text over the limit',
+      `A[^n]\n^n T | ${'x'.repeat(CONTENT_LIMITS_V3.noteTextLength + 1)}`,
+      5,
+    ],
+    ['a bidi control in a title', `A[^n]\nB\n^n T${String.fromCodePoint(0x202e)} | x`, 6],
+  ])('maps the reader refusing %s to the note line (AC9)', (_what, body, line) => {
+    const text = V3 + body;
+    const result = convertVerseText(text);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors).toEqual([{ line, message: readerDetail(text) }]);
+  });
+
+  it('maps more notes than the reader allows to the page line', () => {
+    const count = CONTENT_LIMITS_V3.notesPerPage + 1;
+    const markers = Array.from({ length: count }, (_, i) => `[^n${i}]`).join(' ');
+    const notes = Array.from({ length: count }, (_, i) => `^n${i} T | x`).join('\n');
+    const text = `${V3}A\n---\nB ${markers}\n${notes}`;
+    const result = convertVerseText(text);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors).toEqual([{ line: 5, message: readerDetail(text) }]);
+    expect(result.errors[0]!.message).toBe(`has more than ${CONTENT_LIMITS_V3.notesPerPage} notes`);
+  });
+
+  it('defines no note limit or id shape in the aid (AC13)', () => {
+    const source = readFileSync(join(root, 'tools', 'author', 'notes.ts'), 'utf8');
+    expect(source).not.toMatch(/\b(20|32|80|2000)\b/);
+    expect(source).not.toMatch(/NOTE_ID_PATTERN|RegExp|new RegExp|\/\^\[/);
   });
 });

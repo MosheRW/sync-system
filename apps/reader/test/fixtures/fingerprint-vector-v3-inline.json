@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 3,
+  "contentId": "acme/fingerprint-vector-v3-inline",
+  "title": "*טיול* בגשם",
+  "dir": "rtl",
+  "lang": "he",
+  "pages": [
+    {
+      "firstWordEmphasis": true,
+      "blocks": [
+        { "type": "heading", "text": "**בוקר**" },
+        { "type": "verse", "label": "*1", "text": "**הרוח** נושבת *בין* העצים" },
+        { "type": "verse", "parts": ["***השמים*** בהירים", "והדרך \\* ארוכה\\[^n1]"] }
+      ]
+    },
+    {
+      "dir": "ltr",
+      "lang": "en",
+      "blocks": [
+        { "type": "paragraph", "text": "The path turns *left* at the \\\\ old **bridge**." },
+        { "type": "verse", "text": "Rain falls \\[softly] on 2 * 3 stones." }
+      ]
+    }
+  ]
+}

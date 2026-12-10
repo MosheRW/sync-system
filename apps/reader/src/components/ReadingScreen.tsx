@@ -1,22 +1,33 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { LoadedContent } from '../content/loader.js';
+import type { Block, ContentDocument, Page } from '../content/schema.js';
 import { buildRepeatTable } from '../content/repeat.js';
-import { documentDir } from '../direction/effective.js';
+import {
+  blockDir,
+  documentDir,
+  documentLayout,
+  effectiveLang,
+  usesSpread,
+} from '../direction/effective.js';
 import { type FlagStore, createFlagStore } from '../flags/flag-store.js';
 import { type Flags, useFlags } from '../flags/use-flags.js';
 import { useI18n } from '../i18n/index.js';
+import { useLastLineFit } from '../layout/use-last-line-fit.js';
 import { type MoveSource, usePageNavigation } from '../navigation/use-page-navigation.js';
 import { useScrollAnchor } from '../navigation/use-scroll-anchor.js';
+import { useSoloNotes } from '../notes/use-solo-notes.js';
+import type { NotesView } from '../notes/view.js';
 import { useRepeatCounts } from '../repeat/use-repeat-counts.js';
 import { type RepeatView, countInfo } from '../repeat/view.js';
 import { AllHiddenNotice, pageFlags } from './AllHiddenNotice.js';
 import { PageView, visibleBlocks } from './ContentBlock.js';
 import { LiveAnnouncer } from './LiveAnnouncer.js';
 import { PageNav } from './PageNav.js';
-import { ReaderHeader } from './ReaderHeader.js';
+import { type BannerSection, ReaderHeader } from './ReaderHeader.js';
 import styles from './ReadingScreen.module.css';
 import { verseName } from './RepeatCounter.js';
 import { SectionsButton } from './SectionsButton.js';
+import { ThemeToggle } from './ThemeToggle.js';
 import { WhatToShowSheet } from './WhatToShowSheet.js';
 
 export interface ReadingScreenProps {
@@ -62,6 +73,27 @@ export interface ReadingScreenProps {
    * counts, in memory only (solo, D3). Own taps are announced here either way.
    */
   repeat?: RepeatView;
+  /**
+   * The notes' open state from the group code (#184). Absent: the reader's
+   * own, in memory only, reset on every page change.
+   */
+  notes?: NotesView;
+}
+
+/**
+ * Banner line 2 (#183 design 5.1): the text of the first visible heading
+ * block of the page, line breaks collapsed, in its own direction and
+ * language; `null` when the page shows none (no carry-forward).
+ */
+function bannerSection(
+  doc: ContentDocument,
+  page: Page,
+  shown: readonly { block: Block }[],
+): BannerSection | null {
+  const heading = shown.find(({ block }) => (block.type ?? 'paragraph') === 'heading')?.block;
+  if (heading === undefined) return null;
+  const text = (heading.text ?? '').replace(/\s*[\r\n]+\s*/g, ' ');
+  return { text, dir: blockDir(doc, page, heading), lang: effectiveLang(doc, page, heading) };
 }
 
 /** No storage: choices last until the page closes. */
@@ -93,10 +125,13 @@ export function ReadingScreen({
   flagStore = null,
   inGroup = false,
   repeat,
+  notes,
 }: ReadingScreenProps) {
   const { t, format } = useI18n();
   const { document: doc } = content;
   const docDir = documentDir(doc);
+  // The document's layout sets the column and the header (#183 rows e, g).
+  const spreadDoc = documentLayout(doc) === 'spread';
   const total = doc.pages.length;
   const articleRef = useRef<HTMLElement>(null);
   // Swipes count anywhere between the header and the nav bar, not only
@@ -110,6 +145,9 @@ export function ReadingScreen({
   const [announcement, setAnnouncement] = useState('');
   const [assertive, setAssertive] = useState('');
   const page = doc.pages[nav.index] ?? doc.pages[0]!;
+  // Page notes (#184): the group's view, or the reader's own.
+  const soloNotes = useSoloNotes(nav.index);
+  const notesView = notes ?? soloNotes;
   // The reader's own flags (#123): never sent, never in the page index (AC16, AC19).
   const stored = useFlags(doc, flagStore ?? MEMORY_FLAGS);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -186,7 +224,17 @@ export function ReadingScreen({
       },
     };
   }, [repeat, table, soloCounts, soloCount, soloReset, t, format]);
-  const allHidden = visibleBlocks(page, flags.on).length === 0;
+  // The short-last-line rule (#183 row a): only books with a spread level.
+  const spreadAnywhere = useMemo(() => usesSpread(doc), [doc]);
+  useLastLineFit(
+    articleRef,
+    spreadAnywhere,
+    `${nav.index}-${nav.endNudge?.count ?? 0}-${[...flags.on].join(',')}`,
+  );
+  const shown = visibleBlocks(page, flags.on);
+  const allHidden = shown.length === 0;
+  // Banner line 2 (#183 design 5.1): the page's first visible heading.
+  const section = spreadDoc ? bannerSection(doc, page, shown) : null;
   const allHiddenRef = useRef(allHidden);
   allHiddenRef.current = allHidden;
   const screenRef = useRef<HTMLDivElement>(null);
@@ -287,7 +335,7 @@ export function ReadingScreen({
           ref={articleRef}
           id={ARTICLE_ID}
           tabIndex={-1}
-          className={styles.article}
+          className={spreadDoc ? `${styles.article} ${styles.articleSpread}` : styles.article}
           dir={docDir}
           lang={doc.lang}
           aria-label={doc.title?.replace(/\s*[\r\n]+\s*/g, ' ') ?? t.readingFallbackName}
@@ -301,6 +349,7 @@ export function ReadingScreen({
               page={page}
               pageIndex={nav.index}
               repeat={repeatView}
+              notes={notesView}
               on={flags.on}
               allHidden={
                 <AllHiddenNotice
@@ -344,6 +393,9 @@ export function ReadingScreen({
         }
         endSlot={headerEndSlot}
         below={belowHeader}
+        themeSlot={<ThemeToggle onAnnounce={setAnnouncement} />}
+        variant={spreadDoc ? 'banner' : 'standard'}
+        section={section}
       />
       {aside !== undefined && aside !== null ? (
         <div className={styles.withPanel}>

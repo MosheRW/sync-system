@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 3,
+  "contentId": "samples/notes-mixed",
+  "title": "Notes on a walk",
+  "lang": "en",
+  "dir": "ltr",
+  "flags": [{ "id": "evening", "label": "Evening walk" }],
+  "pages": [
+    {
+      "blocks": [
+        { "type": "heading", "text": "Morning" },
+        { "type": "verse", "text": "We left the house when the fog[^fog] was still low." },
+        {
+          "type": "verse",
+          "parts": ["The old oak[^oak] stands by the gate", "its leaves are *still* green"]
+        },
+        { "text": "Past the oak[^oak] the path turns toward the river[^river]." },
+        { "text": "In the evening the lamps[^lamps] come on.", "when": "evening" }
+      ],
+      "notes": [
+        {
+          "id": "oak",
+          "title": "The old oak",
+          "text": "Planted **long** ago.\nIts trunk is wide."
+        },
+        { "id": "fog", "title": "Fog", "text": "It lifts *slowly* once the sun is up." },
+        { "id": "river", "title": "The river", "text": "Shallow in summer, fast in spring." },
+        { "id": "lamps", "title": "Street lamps", "text": "Yellow light along the path." },
+        { "id": "map", "title": "A map of the walk", "text": "Gate, oak, river, home." }
+      ]
+    },
+    {
+      "dir": "rtl",
+      "lang": "he",
+      "blocks": [
+        { "type": "heading", "text": "במטבח" },
+        { "type": "verse", "text": "המרק[^soup] מתבשל על האש.", "repeat": 3 },
+        { "text": "הלחם[^bread] חם, והמרק[^soup] כמעט מוכן." }
+      ],
+      "notes": [
+        { "id": "soup", "title": "מרק ירקות", "text": "גזר, תפוחי אדמה **ובצל**." },
+        { "id": "bread", "title": "לחם", "text": "נאפה *בבוקר*." }
+      ]
+    },
+    {
+      "blocks": [{ "text": "A page without notes: the walk home in the rain." }]
+    },
+    {
+      "layout": "spread",
+      "blocks": [
+        { "type": "heading", "text": "Trees" },
+        { "type": "verse", "text": "Birch and pine and the tall elm[^elm] by the wall." }
+      ],
+      "notes": [{ "id": "elm", "title": "The elm", "text": "The tallest tree on the street." }]
+    }
+  ]
+}

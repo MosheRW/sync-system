@@ -438,3 +438,50 @@ describe('clean terminal output (security C5)', () => {
     expect(hasUnsafe(stderr)).toBe(false);
   });
 });
+
+describe('inline emphasis errors (#186)', () => {
+  it('exits 1 for a broken marker in a schema 3 book and writes nothing', async () => {
+    write('in.txt', 'contentId: a/b\nschema: 3\n\nok\nThe *wind\n');
+    const { code, stderr } = await run(['in.txt']);
+    expect(code).toBe(EXIT_INVALID);
+    expect(stderr).toBe(
+      'in.txt:5: error: "*" at character 5 is never closed. Close it with "*", or write \\* for a literal asterisk.\n',
+    );
+    expect(existsSync(file('in.json'))).toBe(false);
+  });
+
+  it('writes a schema 3 book with emphasis', async () => {
+    write('in.txt', 'contentId: a/b\nschema: 3\n\n**ok** *fine*\n');
+    const { code } = await run(['in.txt']);
+    expect(code).toBe(EXIT_OK);
+    expect(JSON.parse(read('in.json'))).toMatchObject({ schemaVersion: 3 });
+  });
+});
+
+describe('page notes (#194, AC10, AC11)', () => {
+  it('exits 1 for a marker with no note and writes nothing', async () => {
+    write('in.txt', 'contentId: a/b\nschema: 3\n\nRain[^w3] falls.\n');
+    const { code, stderr } = await run(['in.txt']);
+    expect(code).toBe(EXIT_INVALID);
+    expect(stderr).toBe(
+      'in.txt:4: error: [^w3] points to no note on this page. Add a note with id "w3" or remove the marker.\n',
+    );
+    expect(existsSync(file('in.json'))).toBe(false);
+  });
+
+  it('exits 0 for an unreferenced note, with the warning on stderr', async () => {
+    write(
+      'in.txt',
+      'contentId: a/b\nschema: 3\n\nRain[^r] falls.\n^r Rain | Wet.\n^w2 Wind | Cold.\n',
+    );
+    const { code, stderr } = await run(['in.txt']);
+    expect(code).toBe(EXIT_OK);
+    expect(stderr.split('\n')[0]).toBe(
+      'in.txt:6: warning: note "w2" is not referenced on this page; check its id or add [^w2] to a verse',
+    );
+    expect(JSON.parse(read('in.json'))).toMatchObject({
+      schemaVersion: 3,
+      pages: [{ notes: [{ id: 'r' }, { id: 'w2' }] }],
+    });
+  });
+});

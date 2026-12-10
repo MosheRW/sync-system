@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 3,
+  "contentId": "acme/fingerprint-vector-v3-notes",
+  "title": "Notes on a walk",
+  "lang": "en",
+  "pages": [
+    {
+      "blocks": [
+        { "type": "heading", "text": "Morning" },
+        { "type": "verse", "text": "The oak[^oak] stands by the **gate**." },
+        { "type": "verse", "parts": ["Rain[^rain] on the road", "and the oak[^oak] again"] }
+      ],
+      "notes": [
+        { "id": "rain", "title": "Rain", "text": "It fell *softly*, then stopped." },
+        { "id": "oak", "title": "The old oak", "text": "Planted long ago.\nStill green." },
+        { "id": "map", "title": "A map", "text": "The path turns **left**." }
+      ]
+    },
+    {
+      "dir": "rtl",
+      "lang": "he",
+      "blocks": [{ "type": "paragraph", "text": "המטבח[^pot] חם." }],
+      "notes": [{ "id": "pot", "title": "הסיר", "text": "מרק **ירקות**." }]
+    }
+  ]
+}

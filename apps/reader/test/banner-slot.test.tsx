@@ -241,3 +241,44 @@ describe('ReadingScreen banner slot and assertive channel (#25 D1, D4)', () => {
     expect(document.querySelector('[aria-live="polite"]')!.textContent).toBe('');
   });
 });
+
+describe('note banner in the slot (#184 design 4.4, D5)', () => {
+  const NOTE: Banner = { row: 7, kind: 'note', pageIndex: 0, noteIndex: 2, title: 'The rain' };
+
+  function NoteHarness({
+    announce,
+    onShow,
+  }: {
+    announce: (text: string) => void;
+    onShow: (page: number, note: number) => void;
+  }) {
+    const slot = useBannerSlot(MEMBER, announce);
+    return (
+      <>
+        <button type="button" onClick={() => slot.show(NOTE)}>
+          show
+        </button>
+        <BannerSlot slot={slot} onDismissed={() => {}} onShowNote={onShow} />
+      </>
+    );
+  }
+
+  it('shows the title as an isolate, announces once and offers "Show"', () => {
+    const announce = vi.fn();
+    const onShow = vi.fn();
+    render(
+      <I18nProvider lang="en">
+        <NoteHarness announce={announce} onShow={onShow} />
+      </I18nProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'show' }));
+    const status = screen.getByRole('status');
+    expect(status.textContent).toContain('The leader opened a note: The rain');
+    expect(status.querySelector('bdi')!.textContent).toBe('The rain');
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenCalledWith('The leader opened a note: The rain');
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    expect(onShow).toHaveBeenCalledWith(0, 2);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+});
