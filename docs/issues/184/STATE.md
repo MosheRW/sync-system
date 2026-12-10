@@ -6,7 +6,7 @@
 - Plan approved by user: yes (Gate 2, 2026-12-09: ADR 0038 A1-G1 as recommended)
 - Security-sensitive: yes (v3 `notes` content + peer-input position v3 decoder; see architecture.md 11)
 - Review rounds: 1
-- Last updated by: qa
+- Last updated by: engineer
 - QA verdict (round 1): PASS (audit, lint, typecheck, build, unit, e2e 55/55 all green; 14/14 AC met; review comment on PR #192)
 - Stack: #183 (PR #189, bottom) → #186 (PR #191) → #184 (this) → #190; merge bottom-up. Stacked on #186 (draft PR base `feat/186-reader-inline-emphasis`).
 ## Model log
@@ -16,6 +16,7 @@
 - engineer implement: opus (rule: security-sensitive plan) → stopped at chunk 4 on a usage limit (chunks 1-3 pushed, nothing stashed)
 - engineer continue: opus (rule) → DONE (chunks 4-10, #185 merged in via feat/186)
 - qa validation (round 1): opus (orchestrator choice) → PASS
+- engineer fix round 1: opus (rule) → DONE (S1 from triage.md)
 ## Gate 1 decisions (user, 2026-12-08)
 - All acceptance criteria approved; spec recommendations accepted.
 - Note text allows bold/italic (#186 syntax) but no `[^id]` markers inside
@@ -50,12 +51,18 @@
   leader changes that note; page change resets), F1 (`sendSamePage` with
   `keepFinished` for same-page updates only), G1 (v3 freezes at the first
   release after #190). Design defaults as in design.md.
+## Fix round 1 (engineer, 2026-12-10)
+- Merged origin/feat/186-reader-inline-emphasis (#183 and #186 round 1
+  fixes).
+- S1: `deep-link.test.ts` dispatches a `hashchange` with `#note-r1-0`
+  through `stripLaterTickets`: the hash stays, `replaceState` and
+  `onIgnored` are never called. Test only; the code was already correct.
+- Q3 resolved (user, 2026-12-10): on reconnect, a note the leader changed
+  while the member was away keeps the glow and the announcement, as built
+  (architecture 4.5). Design F6.1 ("apply silently") is superseded for
+  the reconnect case. No code change.
 ## Open questions
 - Follow-up #194 (not in #184): notes syntax for the authoring aid.
-- Triage round 1, Q3 (ASK-USER): on reconnect, should a note the leader
-  changed while the member was away glow and be announced (as built,
-  architecture 4.5, recommended) or apply silently (design F6.1)? See
-  `docs/issues/184/triage.md`.
 ## Deviations from plan
 - #186's fixtures and sample used `[^n1]` as a placeholder with no note,
   which B1 refuses: escaped to `\[^n1]` in `content/samples/emphasis-mixed.json`,
