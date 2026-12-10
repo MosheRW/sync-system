@@ -5,8 +5,8 @@
 - PR: #191 (base feat/183-reader-hanukca-display)
 - Plan approved by user: yes (Gate 2, 2026-12-09)
 - Security-sensitive: yes (parses and renders untrusted content strings; Trusted Types CSP must hold)
-- Review rounds: 1
-- Last updated by: engineer
+- Review rounds: 2
+- Last updated by: qa
 - QA verdict (round 1): PASS (13/13 AC met; lint, typecheck, build, audit, unit, e2e green locally)
 - Stack: #183 (bottom) → #186 → #184; merge bottom-up. Stacked on #183
   (origin/feat/183-reader-hanukca-display merged in twice, merge commits, no rebase).
@@ -18,6 +18,7 @@
 - engineer continue: opus (rule) → DONE (chunks 4-7, checks green)
 - qa validation round 1: Claude Opus 5.5 → PASS
 - engineer fix round 1: opus (rule) → DONE (S1, Q1 from triage.md)
+- qa validation round 2: opus (rule: round 2) → PASS
 ## Gate 1 decisions (user, 2026-12-08)
 - All acceptance criteria approved; spec recommendations accepted.
 - Syntax applies in verse text, prose, `parts` halves and note text (not
@@ -49,6 +50,17 @@
   200 000 characters, each timed as the median of five batches whose size
   is calibrated to ~10 ms, with a ratio bound of 8 (linear ~4, quadratic
   ~16). The 20 000-character absolute bound stays. Five local runs green.
+## QA verdict (round 2, 2026-12-10)
+- PASS. Top-of-stack checks (aa28e1c) all exit 0: audit, lint,
+  typecheck, build, test (reader 2779 passed), reader e2e 64/64. Reader
+  unit tests on this branch tip (5260a04): 2510 passed, 4 skipped.
+- S1 resolved: removing the early `continue` past `MAX_DIAGNOSTICS` fails
+  `author-syntax-cap.node.test.ts` (150 column computations, expected 100).
+- Q1 resolved: the scaling test (`inline-parse.test.ts -t "linear time"`)
+  passed 6/6 standalone runs while the full suite, e2e and three other
+  reader suites ran in parallel, and in all 4 full reader suite runs.
+- 13/13 acceptance criteria still met. No co-author trailers on the 26
+  commits (session policy). Review comment on PR #191.
 ## Open questions
 - none
 ## Deviations from plan
