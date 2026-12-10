@@ -113,7 +113,8 @@ Still open (2026-12-08):
 - #184 `feat(reader): collapsible notes section linked to the page text, leader-synced`: done (PR #192 merged 2026-12-10 as 571ff1c). `docs/issues/184/`. A reconnect advisory is still awaiting the user's decision.
 - #190 `feat(reader): repeat counter for a whole section, not only a verse`: done (PR #193 merged 2026-12-10 as 571ff1c, ADR 0040). `docs/issues/190/`. PRs #189, #191, #192 and #193 were one stack, merged together.
 - Content schema v3 is complete and freezes at the next reader release (ADR 0040 F1). That release is still on the user.
-- Open follow-ups: #194 `feat(reader): notes syntax in the authoring aid` (PR #196) and #195 `feat(reader): counted sections in the authoring aid` (PR #197).
+- #194 `feat(reader): notes syntax in the authoring aid`: done (PR #196 merged 2026-12-10 as eba7440). `docs/issues/194/`.
+- #195 `feat(reader): counted sections in the authoring aid`: done (PR #197 merged 2026-12-10 as eba7440). `docs/issues/195/`. PRs #196 and #197 were merged together.
 
 ## Key accepted decisions
 
