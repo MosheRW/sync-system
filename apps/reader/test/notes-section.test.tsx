@@ -124,9 +124,10 @@ describe('note markers (design 4.1)', () => {
 
 describe('notes section (design 4.2, 4.3)', () => {
   it('lists the notes in number order, all collapsed on first display', () => {
+    // A space between number and title: the name reads "1 The old oak".
     renderReading(walk());
     const buttons = within(section()).getAllByRole('button');
-    expect(buttons.map((b) => b.textContent)).toEqual(['1The old oak', '2The wind', '3A map']);
+    expect(buttons.map((b) => b.textContent)).toEqual(['1 The old oak', '2 The wind', '3 A map']);
     for (const button of buttons) {
       expect(button.getAttribute('aria-expanded')).toBe('false');
       const region = document.getElementById(button.getAttribute('aria-controls')!)!;

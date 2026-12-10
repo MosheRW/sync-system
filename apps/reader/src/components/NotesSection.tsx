@@ -124,7 +124,7 @@ function NoteItem({
         >
           <bdi dir="ltr" className={styles.number}>
             {note.number}
-          </bdi>
+          </bdi>{' '}
           <span className={styles.titleText}>
             <PlainText text={note.title} dir={dir} {...(lang ? { lang } : {})} singleLine />
           </span>
