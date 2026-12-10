@@ -148,6 +148,41 @@ test.describe('page notes in a group (#184)', () => {
   });
 });
 
+test("a leader note toggle keeps a member's finished flag; a page move clears it (#185, F1)", async ({
+  pages,
+}) => {
+  const { leader, codes } = await lead(pages);
+  const member = await pages.open();
+  await member.goto(`${readerUrl()}${NOTES_PATH}`);
+  await joinWithCodes(member, codes);
+
+  // The finished button is on for members (the leader's side panel, desktop width).
+  const panel = leader.getByRole('complementary', { name: 'Your group' });
+  const toggle = panel.getByRole('switch', { name: /^Finished button for members/ });
+  if ((await toggle.getAttribute('aria-checked')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+
+  const finished = member.getByRole('button', { name: 'Finished', exact: true });
+  await finished.click();
+  await expect(finished).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.getByText('1/1 finished')).toBeVisible({
+    timeout: 5_000,
+  });
+
+  // Opening and closing a note is a same-page update: the flag stays.
+  await note(leader, 2).click();
+  await expectOpen(member, 2, true);
+  await note(leader, 2).click();
+  await expectOpen(member, 2, false);
+  await expect(finished).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.getByText('1/1 finished')).toBeVisible();
+
+  // A page move resets it.
+  await turn(leader, 'ArrowRight');
+  await expect(member.getByText('2 / 4', { exact: true })).toBeVisible();
+  await expect(finished).toHaveAttribute('aria-pressed', 'false', { timeout: 5_000 });
+});
+
 test.describe('page notes on one screen (#184)', () => {
   test('marker, back link and keyboard', async ({ pages }) => {
     const page = await pages.open();
