@@ -51,7 +51,8 @@ service, `name: devops-<id>` as the project):
 com.sync-system.owner=devops-agent
 com.sync-system.request=<id>          # <yyyymmdd>-<short-slug>
 com.sync-system.created=<ISO-8601 UTC>
-com.sync-system.ttl-hours=<n>         # default 24; 0 = until the user says done
+com.sync-system.ttl-hours=<n>         # 0 = until the user says done; default 24,
+                                      # 0 for production or public runs
 com.sync-system.purpose=<one line>
 ```
 
@@ -66,7 +67,8 @@ com.sync-system.purpose=<one line>
   `docker stop` + `docker rm` for those containers only. Volumes and images
   are removed only after the user says yes to that list, each time.
   The same yes covers the request's remote folder, which cleanup then
-  removes, except files a production stack still uses.
+  removes, except files a production stack still uses. A production or
+  public stack is never stopped without the user's yes, whatever its TTL.
 - Containers without your owner label are never yours, whatever their name.
   You never stop, restart, remove or exec into them. You may list them.
 
