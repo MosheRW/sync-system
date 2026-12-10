@@ -457,3 +457,31 @@ describe('inline emphasis errors (#186)', () => {
     expect(JSON.parse(read('in.json'))).toMatchObject({ schemaVersion: 3 });
   });
 });
+
+describe('page notes (#194, AC10, AC11)', () => {
+  it('exits 1 for a marker with no note and writes nothing', async () => {
+    write('in.txt', 'contentId: a/b\nschema: 3\n\nRain[^w3] falls.\n');
+    const { code, stderr } = await run(['in.txt']);
+    expect(code).toBe(EXIT_INVALID);
+    expect(stderr).toBe(
+      'in.txt:4: error: [^w3] points to no note on this page. Add a note with id "w3" or remove the marker.\n',
+    );
+    expect(existsSync(file('in.json'))).toBe(false);
+  });
+
+  it('exits 0 for an unreferenced note, with the warning on stderr', async () => {
+    write(
+      'in.txt',
+      'contentId: a/b\nschema: 3\n\nRain[^r] falls.\n^r Rain | Wet.\n^w2 Wind | Cold.\n',
+    );
+    const { code, stderr } = await run(['in.txt']);
+    expect(code).toBe(EXIT_OK);
+    expect(stderr.split('\n')[0]).toBe(
+      'in.txt:6: warning: note "w2" is not referenced on this page; check its id or add [^w2] to a verse',
+    );
+    expect(JSON.parse(read('in.json'))).toMatchObject({
+      schemaVersion: 3,
+      pages: [{ notes: [{ id: 'r' }, { id: 'w2' }] }],
+    });
+  });
+});
