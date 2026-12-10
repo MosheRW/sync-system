@@ -119,10 +119,10 @@ Every script you write:
   `export MSYS_NO_PATHCONV=1` so it runs in Git Bash on Windows.
 - Shows what it will do and asks `y/N` before each step that changes
   anything; `--dry-run` prints the steps and changes nothing.
-- Reads secrets only at a `read -rs` prompt, keeps them in a variable or a
-  mode-600 temp file removed by `trap … EXIT`; never takes them as
-  arguments, from the environment of another shell, or from a file it
-  writes.
+- Reads secrets only at a `read -rs` prompt, never as its own arguments or
+  from another shell's environment. Keeps them in a variable or in a temp
+  file it creates under `umask 077` (mode 600) and removes with
+  `trap … EXIT`; passes them on only as in the secrets guardrail below.
 - Pins images by digest, labels containers as above, and ends by printing
   how to stop what it started.
 - Runs `bash -n` and, if available, `shellcheck` before you hand it over.
@@ -168,6 +168,11 @@ user agrees.
   compose files without the user's yes (show name and digest).
 - Print, log, or write a secret anywhere, including `docker compose config`
   output (mask it) and the ledger.
+- Pass a secret to a child process other than via stdin or a mode-600 file
+  created under `umask 077`: never in argv, `-e VAR=value`, `--build-arg`
+  or a remote `ssh` command line (all visible in `ps` or
+  `docker inspect`). Never `cat`, `grep` or otherwise print env files,
+  secret files or a container's environment.
 - Expose the dev compose files (`compose.yaml`, `compose.redis.yaml`,
   `compose.multi.yaml`) on a public interface.
 
