@@ -1,4 +1,4 @@
-import type { GroupState, Position } from '@mosherw/sync-system-react';
+import type { GroupState, JsonObject, Position } from '@mosherw/sync-system-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { verseName } from '../components/RepeatCounter.js';
 import type { RepeatTable } from '../content/repeat.js';
@@ -7,7 +7,8 @@ import { type RemoteAnnouncer, createRemoteAnnouncer } from '../repeat/announce-
 import { type Counts, reset as resetCount, sameCounts, tap, zeros } from '../repeat/counts.js';
 import { useRepeatCounts } from '../repeat/use-repeat-counts.js';
 import { type RepeatView, countInfo } from '../repeat/view.js';
-import { decodeGroupPosition, encodePosition } from './position.js';
+import { decodeGroupPosition } from './position.js';
+import { sendSamePage } from './same-page.js';
 
 export interface GroupRepeatOptions {
   table: RepeatTable;
@@ -21,6 +22,11 @@ export interface GroupRepeatOptions {
   leaderActivity: () => void;
   announce: (text: string) => void;
   i18n: I18n;
+  /**
+   * The leader position for a page with these counts (#184): adds the
+   * leader's open notes in a notes book (v3), so a count never drops them.
+   */
+  compose: (page: number, counts: readonly number[]) => JsonObject;
 }
 
 /** A group reset waiting for its confirmation (D1). */
@@ -133,12 +139,15 @@ export function useGroupRepeat(options: GroupRepeatOptions): GroupRepeat {
   const leadingRef = useRef(leading);
   leadingRef.current = leading;
 
-  /** One position update with these counts on the group's page (C5, C6). */
+  /**
+   * One position update with these counts on the group's page (C5, C6): a
+   * same-page update, so it keeps members' finished flags (ADR 0038 F1).
+   */
   const send = useCallback((counts: Counts) => {
-    const { position: current, ownIndex, leaderActivity } = optionsRef.current;
-    const page = decodedRef.current?.pageIndex ?? ownIndex();
-    // The hook returns an ActionResult and never throws (security M1).
-    current.updatePosition(encodePosition(page, counts));
+    const { position: current, ownIndex, leaderActivity, compose } = optionsRef.current;
+    const groupPage = decodedRef.current?.pageIndex ?? null;
+    const page = groupPage ?? ownIndex();
+    sendSamePage(current, compose(page, counts), page, groupPage);
     leaderActivity();
   }, []);
 

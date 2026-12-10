@@ -130,11 +130,13 @@ export function buildPageNoteTable(page: NotePageSource): PageNoteTable | null {
  * book without any note, which keeps today's v1/v2 positions.
  */
 export function pageNoteCounts(doc: {
-  readonly pages: readonly { readonly notes?: readonly unknown[] | undefined }[];
+  readonly pages: readonly object[];
 }): readonly number[] | null {
   let any = false;
   const counts = doc.pages.map((page) => {
-    const n = page.notes?.length ?? 0;
+    // Only a v3 page has `notes` (a validated array when present).
+    const notes = (page as { notes?: unknown }).notes;
+    const n = Array.isArray(notes) ? notes.length : 0;
     if (n > 0) any = true;
     return n;
   });
