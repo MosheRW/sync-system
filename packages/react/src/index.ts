@@ -47,6 +47,8 @@ export type {
   QrTicketOptions,
   ViceLeader,
 } from './hooks/leader.js';
+export { useFinished } from './hooks/finished.js';
+export type { Finished } from './hooks/finished.js';
 export { useLeadership } from './hooks/leadership.js';
 export type { Leadership } from './hooks/leadership.js';
 export { usePreview } from './hooks/preview.js';
@@ -103,6 +105,8 @@ export type {
   ConnectionState,
   CreatedGroup,
   CreateGroupOptions,
+  FinishedEnabledChangedEvent,
+  FinishedState,
   GroupEndedInfo,
   GroupEndedReason,
   GroupIdEvent,
@@ -146,5 +150,6 @@ export type {
   SyncClientSnapshot,
   SyncIndicator,
   TokenStatus,
+  UpdatePositionOptions,
   ViceChangedEvent,
 } from '@mosherw/sync-system-client';

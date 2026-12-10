@@ -15,6 +15,7 @@ import {
   type SyncClientEvents,
   type SyncClientLike,
   type SyncClientSnapshot,
+  type UpdatePositionOptions,
   SyncClientError,
 } from '@mosherw/sync-system-react';
 
@@ -85,6 +86,7 @@ export function activeGroup(
     locked: false,
     leader: { status: 'online' as const },
     takeBackAvailable: false,
+    finished: null,
     ...extra,
   });
 }
@@ -323,8 +325,8 @@ export class FakeSyncClient implements SyncClientLike {
   leaveGroup(): Promise<void> {
     return this.#call('leaveGroup', []);
   }
-  updatePosition(position: JsonValue): void {
-    this.#record('updatePosition', [position]);
+  updatePosition(position: JsonValue, options?: UpdatePositionOptions): void {
+    this.#record('updatePosition', options === undefined ? [position] : [position, options]);
     const group = this.snapshot.group;
     if (this.snapshot.connection.status !== 'connected') throw new SyncClientError('NOT_CONNECTED');
     if (group?.status !== 'active') throw new SyncClientError('NOT_IN_GROUP');
@@ -356,6 +358,12 @@ export class FakeSyncClient implements SyncClientLike {
   }
   unlockGroup(): Promise<void> {
     return this.#call('unlockGroup', []);
+  }
+  setFinished(finished: boolean): Promise<void> {
+    return this.#call('setFinished', [finished]);
+  }
+  setFinishedEnabled(enabled: boolean): Promise<void> {
+    return this.#call('setFinishedEnabled', [enabled]);
   }
   removeMember(participantId: string): Promise<readonly string[]> {
     return this.#call('removeMember', [participantId]);

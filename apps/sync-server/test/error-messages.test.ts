@@ -29,6 +29,9 @@ const NAMES: Record<string, RegExp> = {
   'leader.activity': /leader activity/i,
   'keepalive.ack': /keep-alive/i,
   'leader.takeBack': /take.?back/i,
+  'finished.set': /finished/i,
+  'finished.enable': /turn on the finished button|turning on the finished button/i,
+  'finished.disable': /turn off the finished button|turning off the finished button/i,
 };
 
 describe('per-action error texts (#7 A1)', () => {
@@ -64,6 +67,9 @@ describe('per-action error texts (#7 A1)', () => {
         'leader.activity': 'Too many leader activity signals',
         'keepalive.ack': 'Too many keep-alive answers',
         'leader.takeBack': 'Too many take-backs',
+        'finished.set': 'Too many finished presses; try again in a moment',
+        'finished.enable': 'Too many times turning on the finished button',
+        'finished.disable': 'Too many times turning off the finished button',
       },
       NOT_LEADER: {
         'position.update': 'Only the leader can update the position',
@@ -80,11 +86,14 @@ describe('per-action error texts (#7 A1)', () => {
         'member.remove': 'Only the leader can remove members',
         'leader.activity': 'Only the leader can send leader activity',
         'keepalive.ack': 'Only the leader can answer the keep-alive',
+        'finished.enable': 'Only the leader can turn on the finished button',
+        'finished.disable': 'Only the leader can turn off the finished button',
       },
       NOT_ALLOWED: {
         'vice.set': 'This participant cannot be the vice-leader now',
         'member.remove': 'This participant cannot be removed',
         'leader.takeBack': 'Only the displaced leader can take back the lead',
+        'finished.set': 'The leader has no finished button',
       },
     });
   });

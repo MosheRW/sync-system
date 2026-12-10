@@ -7,6 +7,7 @@ import type {
   LeaderLifecycle,
   SyncClientError,
   SyncClientSnapshot,
+  UpdatePositionOptions,
 } from '@mosherw/sync-system-client';
 import { useCallback, useMemo, useState } from 'react';
 import { notConnectedResult, toSyncError, useStoreAction } from '../action.js';
@@ -57,7 +58,10 @@ export interface Position {
    * The core `updatePosition` (leader only), which throws synchronously on
    * a local error: wrapped, so it returns `{ ok: false, error }` instead.
    */
-  readonly updatePosition: (position: JsonValue) => ActionResult<void>;
+  readonly updatePosition: (
+    position: JsonValue,
+    options?: UpdatePositionOptions,
+  ) => ActionResult<void>;
   /** The last local error of `updatePosition`; cleared by a success. */
   readonly error: SyncClientError | null;
 }
@@ -99,7 +103,7 @@ export function usePosition(): Position {
   const view = useStoreSelector(store, pickSnapshot, selectPosition, samePosition);
   const [error, setError] = useState<SyncClientError | null>(null);
   const updatePosition = useCallback(
-    (position: JsonValue): ActionResult<void> => {
+    (position: JsonValue, options?: UpdatePositionOptions): ActionResult<void> => {
       const client = store.client;
       if (client === null) {
         const result = notConnectedResult();
@@ -107,7 +111,9 @@ export function usePosition(): Position {
         return result;
       }
       try {
-        client.updatePosition(position);
+        // `keepFinished` (#185): a same-page change keeps the finished flags.
+        if (options === undefined) client.updatePosition(position);
+        else client.updatePosition(position, options);
         setError(null);
         return Object.freeze({ ok: true as const, value: undefined });
       } catch (caught) {

@@ -36,6 +36,7 @@ export function record(overrides: Partial<GroupRecord> = {}): GroupRecord {
     roster: [],
     nextAdmissionSeq: 0,
     nextGuestNumber: 1,
+    finished: { enabled: true, round: 0, pids: [] },
     leaderOnline: true,
     blockList: [],
     joinMethods: ['A', 'D'],
@@ -220,6 +221,38 @@ export function groupStoreContract(label: string, harness: GroupStoreHarness): v
       expect(read.codes).toEqual(codes);
       expect(read.joinMethods).toEqual(['A', 'D']);
       expect(await store.setCodes('app-b', ID, codes)).toBeUndefined();
+    });
+
+    it('round-trips the finished flags through patch, with copies (#185)', async () => {
+      await store.create(record({ participantIds: ['leader', 'a', 'b'] }));
+      expect((await store.get('app-a', ID))!.finished).toEqual({
+        enabled: true,
+        round: 0,
+        pids: [],
+      });
+      const finished = { enabled: true, round: 3, pids: ['a', 'b'] };
+      const updated = (await store.patch('app-a', ID, { finished }))!;
+      expect(updated.finished).toEqual(finished);
+      expect(updated.finished).not.toBe(finished);
+      (updated.finished.pids as string[]).push('sneaky');
+      expect((await store.get('app-a', ID))!.finished).toEqual(finished);
+      const off = { enabled: false, round: 4, pids: [] };
+      await store.patch('app-a', ID, { finished: off });
+      expect((await store.get('app-a', ID))!.finished).toEqual(off);
+    });
+
+    it('drops the finished flag of a removed or blocked member (#185, C7)', async () => {
+      await store.create(
+        record({
+          participantIds: ['leader', 'a', 'b', 'c'],
+          finished: { enabled: true, round: 1, pids: ['a', 'b', 'c'] },
+        }),
+      );
+      await store.removeParticipant('app-a', ID, 'a');
+      expect((await store.get('app-a', ID))!.finished.pids).toEqual(['b', 'c']);
+      await store.setBlockList('app-a', ID, ['b']);
+      const read = (await store.get('app-a', ID))!;
+      expect(read.finished).toEqual({ enabled: true, round: 1, pids: ['c'] });
     });
   });
 }

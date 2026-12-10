@@ -1,5 +1,8 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import type { ReactNode } from 'react';
+import { PageNav } from '../src/components/PageNav.js';
+import { I18nProvider } from '../src/i18n/index.js';
 import { loaded, pagedDoc, renderReading } from './helpers/render.js';
 
 function navButtons() {
@@ -135,5 +138,26 @@ describe('page navigation (AC13)', () => {
     expect(progress.getAttribute('dir')).toBe('rtl');
     expect(progress.getAttribute('max')).toBe('4');
     expect(progress.getAttribute('value')).toBe('1');
+  });
+});
+
+describe('the extra row (#185 design 3)', () => {
+  const nav = (extra?: ReactNode) =>
+    render(
+      <I18nProvider lang="en">
+        <PageNav docDir="ltr" index={0} total={3} onAction={() => undefined} extra={extra} />
+      </I18nProvider>,
+    );
+
+  it('renders nothing extra without content', () => {
+    nav();
+    const bar = screen.getByRole('navigation', { name: 'Pages' });
+    expect(Array.from(bar.children).map((el) => el.tagName)).toEqual(['PROGRESS', 'DIV']);
+  });
+
+  it('puts the row between the progress bar and the buttons', () => {
+    nav(<p>row</p>);
+    const bar = screen.getByRole('navigation', { name: 'Pages' });
+    expect(Array.from(bar.children).map((el) => el.tagName)).toEqual(['PROGRESS', 'P', 'DIV']);
   });
 });

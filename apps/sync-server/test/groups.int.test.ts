@@ -93,6 +93,7 @@ describe('group join (AC12)', () => {
       metadata: METADATA,
       token: expect.any(String) as string,
       leaderOnline: true,
+      finished: { enabled: true, round: 0 },
       hasPosition: true,
       position: { page: 3 },
     });

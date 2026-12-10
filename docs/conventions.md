@@ -3,7 +3,7 @@
 The project's accepted choices in one page. Accepted ADRs in
 [`docs/decisions/`](decisions/) hold the reasoning; this file holds the
 result. Change a choice with a new ADR, never by editing this file alone.
-The next free ADR number is 0037.
+The next free ADR number is 0037 (0037, 0038 and 0040 are claimed by the stacked PRs; 0039 is taken by #185).
 
 ## Repository and tooling
 
@@ -235,3 +235,20 @@ Rules that follow from these choices:
   on the whole value before use, and never print a rejected value or any key
   material.
 - Commit scope for these files: `compose`.
+
+## Finished button (#185)
+
+| Decision             | Choice                                                                                                                                                                                                                              | ADR                                                   |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Where the flags live | On the group record, `finished: { enabled, round, pids }`, changed only in the locked group task; memory store: process memory; Redis store: `enabled` in the document, `round` + `pids` in the position key, under the group's TTL | [0039](decisions/0039-finished-flags-on-the-group.md) |
+| Page moves           | Every accepted `position.update` without `keepFinished: true` clears the flags and raises `round`; a press names its `round` and applies only to that exact round                                                                   | [0039](decisions/0039-finished-flags-on-the-group.md) |
+| Limits               | `finished.set` 10 per connection per 10 s and 20 per group per second per instance, both before the lock; switch 10 per group per minute; counts to the leader coalesced to one per 250 ms per group per instance                   | [0039](decisions/0039-finished-flags-on-the-group.md) |
+| Count visibility     | Only `(finished, total)`, only to the current leader; shown whenever `total > 0` (no small-group hiding; the limit is documented)                                                                                                   | [0039](decisions/0039-finished-flags-on-the-group.md) |
+
+Rules that follow from these choices:
+
+- No log line, metric label, error detail or client frame carries a
+  participant ID, a flag, a `round` or a count for this feature, except
+  the count frame to the leader and the member's own flag and round.
+- A leader client sending a same-page update passes `keepFinished: true`;
+  the client throttle merges it with AND.

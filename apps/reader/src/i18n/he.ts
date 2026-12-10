@@ -444,4 +444,17 @@ export const he: Messages = {
   themeDark: 'כהה',
   themeToggleName: 'ערכת נושא: {current}. מעבר ל{next}',
   themeAnnounce: 'ערכת נושא: {theme}',
+  // #185 finished button (design 7)
+  finishedButton: 'סיימתי',
+  finishedCount: 'סיימו {finished} מתוך {total}',
+  finishedCountSpoken: 'סיימו {finished} מתוך {total}',
+  finishedTooFast: 'מהר מדי. אפשר לנסות שוב עוד רגע.',
+  finishedSwitchLabel: 'כפתור "סיימתי" לחברי הקבוצה',
+  finishedSwitchHint: 'חברים יכולים לסמן בשקט שסיימו את העמוד. אתה רואה רק מספר.',
+  finishedOn: 'פועל',
+  finishedOff: 'כבוי',
+  announceFinishedOn: 'כפתור "סיימתי" פועל אצל החברים.',
+  announceFinishedOff: 'כפתור "סיימתי" כבוי אצל החברים.',
+  announceFinishedAll: 'כולם סיימו את העמוד.',
+  announceFinishedMemberOff: 'המוביל כיבה את כפתור "סיימתי".',
 };

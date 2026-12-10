@@ -36,6 +36,7 @@ function record(id: string): GroupRecord {
     displacedLeaderId: MEMBER,
     keepAlivePending: false,
     locked: false,
+    finished: { enabled: true, round: 0, pids: [] },
   } as unknown as GroupRecord;
 }
 
@@ -71,6 +72,7 @@ function controlsFor(records: Map<string, GroupRecord>): LeaderControls {
     codesPayload: () => ({}) as never,
     get: (r) => Promise.resolve(r),
     takeBackFor: () => Promise.resolve({ type: 'activity.ack' } as ServerMessage),
+    finishedCountChanged: () => undefined,
     now: () => 1_000,
   };
   return new LeaderControls(host, createLogger({ level: 'trace', destination: new LogCapture() }));
@@ -89,6 +91,7 @@ async function chargeEveryLimiter(controls: LeaderControls, gid: string): Promis
     await controls.removeMember(s, { type: 'member.remove', participantId: MEMBER }),
     await controls.leaderActivity(s, { type: 'leader.activity' }),
     await controls.takeBack(s, { type: 'leader.takeBack' }),
+    await controls.setFinishedEnabled(s, { type: 'finished.disable' }),
   ];
   for (const reply of replies) expect(reply.type).not.toBe('error');
 }
@@ -101,12 +104,12 @@ describe('LeaderControls per-group budgets (#13 RC2)', () => {
     ]);
     const controls = controlsFor(records);
     await chargeEveryLimiter(controls, 'G1');
-    // One key in each of the five limiters.
-    expect(controls.limiterSize).toBe(5);
+    // One key in each of the six limiters.
+    expect(controls.limiterSize).toBe(6);
     await chargeEveryLimiter(controls, 'G2');
-    expect(controls.limiterSize).toBe(10);
+    expect(controls.limiterSize).toBe(12);
     controls.forgetGroup('app-a', 'G1');
-    expect(controls.limiterSize).toBe(5);
+    expect(controls.limiterSize).toBe(6);
     controls.forgetGroup('app-a', 'G2');
     expect(controls.limiterSize).toBe(0);
   });

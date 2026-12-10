@@ -22,6 +22,14 @@ reader release ([ADR 0023](../../docs/decisions/0023-reader-version-tag-and-imag
   `reader:v1:theme` (only `light` or `dark`; system stores nothing), applies
   to every screen before the first paint through the same-origin script
   `/theme-init.js` (no CSP change), and is never sent.
+- Finished button (#185,
+  [ADR 0039](../../docs/decisions/0039-finished-flags-on-the-group.md)):
+  in a group, members get a "Finished" toggle in the page bar while they
+  are on the group's page; the leader sees "n/t finished" there and in the
+  Group panel, never who, and hears "Everyone has finished this page."
+  once per page. The leader turns it on or off for the group ("Finished
+  button for members", on by default). Flags reset when the leader turns
+  the page; repeat-counter taps on the same page keep them.
 - Your own books and fonts (#177,
   [ADR 0035](../../docs/decisions/0035-reader-host-mounted-books-and-fonts.md)):
   the production server reads `books/<namespace>/<slug>.json` and
