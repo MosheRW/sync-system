@@ -2,7 +2,7 @@
 - Path: full
 - Phase: implementation
 - Branch: feat/190-reader-section-repeat
-- PR: #193 (draft, base `feat/184-reader-linked-notes`)
+- PR: #193 (ready for review, base `feat/184-reader-linked-notes`)
 - Plan approved by user: yes (Gate 2, 2026-12-09)
 - Security-sensitive: yes (new nested `section` structure in untrusted v3 content; position decoder length now covers sections; see architecture.md 11)
 - Review rounds: 0
@@ -12,6 +12,7 @@
 - pm grooming: sonnet (default) → DONE
 - architect architecture: opus (default) → DONE (ADR 0040 Proposed; recommends engineer on opus)
 - security plan: opus (rule) → PASS (0 critical, 0 high, 1 medium M1, 3 low L1-L3; required controls S1-S14 in security.md)
+- engineer implement: opus (architect's `Implementer model:`) → DONE (9 chunks; all local checks green)
 ## Gate 1 decisions (user, 2026-12-09)
 - Counted section = a wrapper block (`section` with `repeat` and its own `blocks`); cannot cross pages; ADR decides details.
 - A verse with its own `repeat` inside a counted section is forbidden (validator error).
@@ -26,5 +27,14 @@
 - Required security controls S1-S14 (incl. the M1 fix) and L1-L3 are part of the plan.
 ## Open questions
 - none
+## Implementation notes
+- `keepFinished` (ADR 0039): #185 is merged into the stack, so it is covered both by the unit test (`group-repeat.test.tsx`, `updatePosition` second argument for a section tap, a section Reset and a page move) and by the browser test (`e2e/sections.spec.ts`: a member's finished flag survives a section tap, a page move clears it).
+- Section names (S7, M1, L1): `headingName` in `content/repeat.ts` slices the heading to 320 UTF-16 units (no split surrogate pair), strips bidi controls (the exported `BIDI_CONTROL`), collapses white space with `/\s+/g`, trims, cuts to 80 code points with "…". It runs once per loaded book inside `buildRepeatTable` (memoised per document); `countedName` only wraps the stored string. The 20 000-character hostile heading test runs well under 20 ms.
+- Child mode (S9, L2): `RepeatSection` renders children through `SectionChild`, which renders nothing for a nested section or an unknown type and passes no index, page index or repeat view.
 ## Deviations from plan
-- Design 6.1: the section group is named with `aria-label` (same computed, truncated name) instead of `aria-labelledby` the heading (architecture.md 2); Gate 2 may veto.
+- Design 6.1: the section group is named with `aria-label` (same computed, truncated name) instead of `aria-labelledby` the heading (architecture.md 2); accepted at Gate 2.
+- Label caps (architecture 5.1 / security L3): one v3 `label` field of `shortLabel(80)` plus an object-level refinement that reports a non-section label over 32 with the structure step's own "label is longer than 32 characters" (v2 field definitions untouched; v2 output unchanged). Side effect: a v3 verse label longer than 80 reports the 80 cap (it is still refused). v3 is unreleased (ADR 0040 F1).
+- `RepeatView` gains `itemAt(pageIndex, blockIndex)` (architecture 4.1 allowed it) so a section is named before its counts are known.
+- `repeatSectionN` (i18n) and the section branch of `countedName` landed in chunk 4 with the table (their test needs both), not chunk 5.
+- The #186 inline-grammar and #184 note-reference validation hooks walk section children in chunk 3 (rule 14 is part of validation); chunk 6 covers the renderer-side walks (note numbering, back links, banner).
+- `canonical-json.ts`: only the depth comment changed (7 levels), `MAX_DEPTH` stays 32 (S14).
