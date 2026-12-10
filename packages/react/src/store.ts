@@ -45,6 +45,7 @@ const EVENTS = [
   'rosterChanged',
   'viceChanged',
   'lockChanged',
+  'finishedEnabledChanged',
   'keepAlive',
   'keepAliveCleared',
   'nowLeading',

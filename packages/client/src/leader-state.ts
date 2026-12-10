@@ -79,6 +79,7 @@ function copyState(state: LeaderState): LeaderState {
     handoff: state.handoff,
   };
   if (state.viceId !== undefined) copy.viceId = state.viceId;
+  if (state.finishedEnabled !== undefined) copy.finishedEnabled = state.finishedEnabled;
   return copy;
 }
 

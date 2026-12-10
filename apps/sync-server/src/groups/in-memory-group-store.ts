@@ -6,6 +6,7 @@ import {
   type GroupRecord,
   type GroupStore,
   connectedCount,
+  withoutFinished,
 } from './group-store.js';
 
 function keyOf(namespace: string, id: string): string {
@@ -22,6 +23,7 @@ function copy(record: GroupRecord): GroupRecord {
     codes: { ...record.codes },
     // Entries are never mutated in place, so a copy of the array is enough.
     roster: [...record.roster],
+    finished: { ...record.finished, pids: [...record.finished.pids] },
   };
 }
 
@@ -80,6 +82,8 @@ export class InMemoryGroupStore implements GroupStore {
     // The leader's slot is reserved while it is offline (architecture 3).
     if (participantId !== record.leaderId) {
       record.participantIds = record.participantIds.filter((p) => p !== participantId);
+      // #185 (security C7): a detached member keeps no finished flag.
+      record.finished = withoutFinished(record, [participantId]);
     }
     return Promise.resolve({ connected: connectedCount(record) });
   }
@@ -116,6 +120,7 @@ export class InMemoryGroupStore implements GroupStore {
     const blocked = new Set(blockList);
     const removed = record.participantIds.filter((p) => p !== record.leaderId && blocked.has(p));
     record.participantIds = record.participantIds.filter((p) => !removed.includes(p));
+    record.finished = withoutFinished(record, removed);
     return Promise.resolve({ removed });
   }
 
@@ -124,6 +129,9 @@ export class InMemoryGroupStore implements GroupStore {
     if (!record) return Promise.resolve(undefined);
     // `copy` of the patch, so the caller keeps no reference into the store.
     Object.assign(record, copy({ ...record, ...patch }));
+    // #185 (security C7): a leadership or membership change never leaves a
+    // flag on the leader or on a pid that is not an attached member.
+    record.finished = withoutFinished(record, []);
     return Promise.resolve(copy(record));
   }
 

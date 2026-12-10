@@ -51,6 +51,8 @@ describe('join by group ID is gone (#10 AC36, R15)', () => {
       removeMember: true,
       leaderActivity: true,
       takeBack: true,
+      setFinished: true,
+      setFinishedEnabled: true,
       disconnect: true,
     };
     expect(Object.keys(actions)).not.toContain('join');
