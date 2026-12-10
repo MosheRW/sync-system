@@ -6,7 +6,7 @@
 - Plan approved by user: yes (Gate 2, 2026-12-09)
 - Security-sensitive: yes (new nested `section` structure in untrusted v3 content; position decoder length now covers sections; see architecture.md 11)
 - Review rounds: 1
-- Last updated by: qa
+- Last updated by: engineer
 - Stack: #183 (bottom) → #186 → #184 → #190; merge bottom-up. Stacked on #184.
 ## Model log
 - pm grooming: sonnet (default) → DONE
@@ -14,6 +14,7 @@
 - security plan: opus (rule) → PASS (0 critical, 0 high, 1 medium M1, 3 low L1-L3; required controls S1-S14 in security.md)
 - engineer implement: opus (architect's `Implementer model:`) → DONE (9 chunks; all local checks green)
 - qa validation round 1: opus (orchestrator) → FAIL (1 blocking: S10, a flag-hidden section is still announced to a member, `use-group-repeat.ts:288-300`; 2 advisory: v3 verse label >80 reports the 80 cap; #186 timing test `inline-parse.test.ts` is environment-sensitive, fix on #186). Checks 7/7 green, ACs 15/15 met.
+- engineer fix round 1: opus (rule) → DONE (Q1, Q2 from triage.md)
 ## Gate 1 decisions (user, 2026-12-09)
 - Counted section = a wrapper block (`section` with `repeat` and its own `blocks`); cannot cross pages; ADR decides details.
 - A verse with its own `repeat` inside a counted section is forbidden (validator error).
@@ -28,6 +29,29 @@
 - Required security controls S1-S14 (incl. the M1 fix) and L1-L3 are part of the plan.
 ## QA verdict
 - Round 1 (2026-12-10): FAIL. Blocking: S10 (hidden section announced to a member). Advisory: verse label >80 error text; #186 timing test flaky in constrained containers (raw ratio 3.7-6.1 locally, linear). Review comment on PR #193.
+## Fix round 1 (engineer, 2026-12-10)
+- Merged origin/feat/184-reader-linked-notes (the #183, #186 and #184
+  round 1 fixes).
+- Q1 (S10, blocking): `useGroupRepeat` takes `isShown(pageIndex,
+  blockIndex)`, read through `optionsRef` like `ownIndex`; a remote change
+  to a counted item this device hides by its own flags is skipped, for
+  sections and verses alike. `ReadingScreen` reports its flags through a
+  new `onFlagsChange` prop (effect on mount and on each change);
+  `GroupReading` keeps them in a ref and checks the top-level block with
+  the new `blockShown` (`ContentBlock.tsx`, also used by `visibleBlocks`).
+  The baseline still moves on every change, so turning the flag on never
+  replays an old change. Tests (`group-repeat.test.tsx`): a member with
+  the flag off hears nothing for the hidden verse (#124 book) or section
+  (sections book); after turning the flag on in What to show, the next
+  change is announced.
+- Q2: the v3 `label` field no longer has its own length cap; the
+  character checks (well-formed, bidi) run only for a label of at most 80
+  (zod `when`), so the length bound still comes first (S2).
+  `labelCapByType` now applies both caps: 80 on a section, 32 on any
+  other block. Tests: an 81- and a 500-character verse label report the
+  32 cap at the top level and inside a section; a long label with a bidi
+  control is refused for its length. Supersedes the "Side effect" note in
+  the label-caps deviation below.
 ## Open questions
 - none
 ## Implementation notes
