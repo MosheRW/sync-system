@@ -20,7 +20,6 @@ import {
   documentFieldsV2,
   hasBidiControl,
   pageFieldsV2,
-  shortLabel,
 } from './schema-v2.js';
 import { z } from './zod.js';
 
@@ -50,38 +49,60 @@ const layout = z.enum(LAYOUTS);
 /** The v3 block types: the v2 ones plus `section` (#190, ADR 0040 A1). */
 export const BLOCK_TYPES_V3 = ['paragraph', 'heading', 'verse', 'instruction', 'section'] as const;
 
+/** Only a label within the largest cap gets its characters checked (security S2). */
+const withinLabelCap = (payload: { readonly value: unknown }): boolean =>
+  typeof payload.value === 'string' && payload.value.length <= CONTENT_LIMITS_V3.sectionLabelLength;
+
+/**
+ * A v3 block `label`: `shortLabel`'s checks with no length cap of its own.
+ * The cap depends on the block type, so `labelCapByType` applies it; a label
+ * over the largest cap (80) is never scanned for its characters, so the
+ * bound still comes before the bidi check (S2).
+ */
+const labelV3 = z
+  .string()
+  .min(1)
+  .refine(isWellFormedText, { ...WELL_FORMED, when: withinLabelCap })
+  .refine((value) => !hasBidiControl(value), {
+    message: 'contains a bidi control character',
+    when: withinLabelCap,
+  });
+
 /**
  * Every v3 block field: the v2 ones plus `layout`, the `section` type, and
- * a `label` of up to 80 characters (a section's, ADR 0040 A1). Every other
- * type keeps the 32-character label cap of ADR 0028 through
- * `labelCapByType` (security L3); the v2 field definitions are untouched.
+ * a `label` whose cap depends on the type (`labelCapByType`): 80 characters
+ * on a section (ADR 0040 A1), the 32 of ADR 0028 on every other type
+ * (security L3). The v2 field definitions are untouched.
  */
 export const blockFieldsV3 = {
   ...blockFieldsV2,
   type: z.enum(BLOCK_TYPES_V3).optional(),
-  label: shortLabel(CONTENT_LIMITS_V3.sectionLabelLength).optional(),
+  label: labelV3.optional(),
   layout: layout.optional(),
 };
 
 /**
- * A `label` longer than 32 characters on any block but a section: the
- * structure step's own "too long" issue, with the verse cap (security L3).
+ * A `label` over its block type's cap: 80 characters on a section, 32 on
+ * any other block (security L3, QA round 1 Q2: an 81+ character verse label
+ * reports the 32 cap). The structure step's own "too long" issue.
  */
 function labelCapByType(
   block: { readonly type?: string | undefined; readonly label?: string | undefined },
   ctx: z.RefinementCtx,
 ): void {
   const label = block.label;
-  if (label === undefined || block.type === 'section') return;
-  if (label.length <= CONTENT_LIMITS_V3.labelLength) return;
+  if (label === undefined) return;
+  const maximum =
+    block.type === 'section' ? CONTENT_LIMITS_V3.sectionLabelLength : CONTENT_LIMITS_V3.labelLength;
+  if (label.length <= maximum) return;
   ctx.addIssue({
     code: 'too_big',
     origin: 'string',
-    maximum: CONTENT_LIMITS_V3.labelLength,
+    maximum,
     inclusive: true,
     input: label,
     path: ['label'],
-    message: `label is longer than ${CONTENT_LIMITS_V3.labelLength} characters`,
+    message: `label is longer than ${maximum} characters`,
   });
 }
 
