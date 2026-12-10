@@ -3,7 +3,7 @@
 The project's accepted choices in one page. Accepted ADRs in
 [`docs/decisions/`](decisions/) hold the reasoning; this file holds the
 result. Change a choice with a new ADR, never by editing this file alone.
-The next free ADR number is 0037 (0037, 0038 and 0040 are claimed by the stacked PRs; 0039 is taken by #185).
+The next free ADR number is 0041 (0037, 0038 and 0040 are claimed by the stacked PRs #191, #192 and #193; 0039 is taken by #185).
 
 ## Repository and tooling
 
