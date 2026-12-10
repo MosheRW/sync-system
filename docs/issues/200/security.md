@@ -308,3 +308,120 @@ Advisory notes that need no finding of their own are folded into the controls
 - A user-installed `.git/hooks/pre-push` runs during step 1/R1's host
   `git push`. The repo sets no `core.hooksPath`, and no token exists at that
   point, so I can find no path to a token.
+
+---
+
+## Round 2
+
+Mode: plan, round 2. Reviewed: `architecture.md` at 1b43e9e (whole file, with
+its new "Security (plan review round 1)" section), the ADR 0036 / 0037
+consequence lines added in the same commit.
+
+**Verdict: PASS**: 0 critical, 0 high, 1 medium, 5 low (all advisory). H1 is
+resolved. Every round 1 control is in the plan as binding text, not just by
+name. The four deviations are accepted.
+
+### H1: resolved by C1 as written
+
+Checked against the plan text, not the summary:
+
+- **Call sites (C1.1):** "Approach" and the C1 section name the function set
+  (`phase_*`, `step_*`, `r[0-9]_*`, `reader_*`, `image_bump_build`,
+  `build_container`, `push_image`, `check_release_builder`,
+  `ensure_release_builder`, `*_guard`, `remove_release_dir`, `require_*`,
+  `state_load`, `state_set`). These are banned after `if`/`while`/`until`/`!`/
+  `&&`/`||`, inside `$( )` and before `&&`/`||`. The dispatcher runs the step,
+  then `state_set` on the next line. Only `confirm`, `ask_info` and
+  `state_done` may be conditions, and their bodies use explicit status checks.
+- **Explicit guards (C1.2):** every command from my list is there, plus the
+  `test "$(git rev-parse HEAD)" = …` / `test -z "$(git status …)"` host
+  checks. `die` always `exit`s.
+- **`inherit_errexit` (C1.3):** comes right after `set -euo pipefail`. bash
+  older than 4.4 is refused first. `local`/`declare`/`readonly x="$(…)"` is
+  banned.
+- **Tests (C1.4):** S7 covers the static rule, the guard list and `die`'s
+  body. B7 runs failing stubs through the real dispatcher (R2 `docker start`,
+  step 1 `git merge-base`, `git bundle create`, `docker cp`). It asserts
+  exit 1, no `done`, and no `git tag -a`/`--push` in the argv log.
+
+Both evidence paths from round 1 are closed. Step 1's `merge-base` now has
+`|| die` and its step is called plainly. R2's `docker start` has `|| die` and
+`r2_checks` is called plainly. See M4 for the one gap left in the
+"safe with errexit off" claim. It is defence in depth, not a reachable path
+while C1.1/S7 hold.
+
+### Round 1 findings
+
+| # | Round 1 | Status | Where in the plan |
+|---|---|---|---|
+| H1 | High | Resolved | Approach; C1; S7; B7 |
+| M1 | Medium | Resolved | unset list incl. `NPM_TOKEN T SAME S OK`; `local`; S2; B8 (see L7) |
+| M2 | Medium | Resolved | "Preconditions of a live run" (all subcommands: script-dir/top-level/prefix; live: tracked, `diff --quiet`, index bits); residual-risk wording; B11 |
+| M3 | Medium | Resolved | State file contract token keys; `PROMPTED` + trap reminder; B10 |
+| L1 | Low | Resolved | C5; ADR 0036 consequences; B6 additions |
+| L2 | Low | Resolved | CLI contract (`--ref` resolves as `refs/heads/`/`refs/tags/` and equals `--commit`); ADR 0037; B3 |
+| L3 | Low | Resolved | `mktemp` state write, `umask 077`, `HOME`/repo checks; B4 |
+| L4 | Low | Resolved | C8 (`case`, `*) die`, markers incl. the new server marker) |
+| L5 | Low | Resolved | C9 Phase A path allow-list, staging by name |
+| L6 | Low | Resolved (live only, accepted) | C10; B9 |
+
+### Deviations: all accepted
+
+1. **C4, one token key per step (`step4_token`, `step6_token`, `r4_token`):**
+   accepted. Server and reader have separate state files, so a shared
+   `push_token` would only make the names worse. Condition: `push_image`
+   asks for two tokens, so `step6_token`/`r4_token=requested` is written
+   **before the first** of its two prompts, not before each.
+2. **C4, resume trigger `*_token=requested`:** accepted. It is stricter
+   than my wording and catches a re-run of step 4 after an earlier
+   confirmation. Condition: at that confirmation, any answer other than the
+   exact `yes` stops the run (exit 1) and leaves the key at `requested`. It
+   never records `revoked` and never continues. A dry run never reads the
+   live state (C5), so it never shows this prompt.
+3. **C12, `flush_input` = `while IFS= read -r -s -t 0.1 -n 1000 _; do :; done`:**
+   accepted. The correction is right: my `read -t 0` loop never consumes
+   anything. I checked this in Git Bash (bash 5.2.37): the `-t 0` loop does
+   not end, and the `-t 0.1` loop drains pending input and ends. One
+   consequence for the tests is in L7.
+4. **C10, refusals for live runs only, warnings for dry runs, plus the
+   `GIT_DIR`/`GIT_WORK_TREE`/`GIT_INDEX_FILE`/`GIT_OBJECT_DIRECTORY`/
+   `GIT_ALTERNATE_OBJECT_DIRECTORIES`/`GIT_COMMON_DIR` refusals:** accepted.
+   A dry run holds no credential and cannot reach a live path (C5). The
+   `GIT_*` additions close a real mistake path around C3. Ordering is in L8.
+
+### New findings (round 2), all advisory
+
+| # | Sev | Location | Issue | Fix |
+|---|---|---|---|---|
+| M4 | Medium | architecture.md C1.2 ("A step stays safe with errexit off"), B7 ("deliberate `if step_x` wrapper … proves the explicit guard stopped it") | `die` is `exit 1`. Inside a `name() ( … )` subshell function it ends **only that subshell**. If a guard helper is a subshell function (`release_dir_guard`, `require_clean_head`, `check_release_builder`, `require_live`, or `build_container` called from `r2_checks`) and its caller runs with errexit suppressed, the caller goes on to its next line. Verified: `f() ( exit 1 ); g() { f; echo after; }; if g; then …` prints `after`. So the claim holds one level deep only. B7's wrapper around an outer step would either fail confusingly or pass for the wrong reason. Not reachable while C1.1/S7 hold, so not blocking. | (a) Helpers that only check and `die` (`die`, `require_*`, `*_guard`, `check_release_builder`, `require_clean_head`, `check_version`) are **brace** functions `name() { … }`, so their `exit` ends the step's subshell. Only steps and credential functions that need their own `trap`/`local` stay subshell functions. S7 asserts this split. (b) B7's `if` wrapper wraps the function that holds the failing guard (`build_container`, `step_1_tag`), plus one case with a nested brace guard (`release_dir_guard` failing inside a step). It asserts the argv log, not the exit code. (c) Reword C1.2 to "each function body stops itself; stopping the caller relies on plain calls (C1.1)". |
+| L7 | Low | Test plan B8 (and B10's credential case) | `flush_input` drains a pipe too (verified). In B8, the "fake answer on the prompt's stdin" is swallowed, so `read -rs` hits EOF and the function stops before any `docker`/`curl` call. "Neither name appears in the env dump" then passes without testing anything. | The harness overrides `flush_input` after sourcing (as it does for `require_tty`/`require_live`). B8 also asserts the stubs **were** called and that `docker exec -i` / `docker login --password-stdin` received the fake token on stdin. |
+| L8 | Low | `release.sh` order ("Files to create"), C10 | In bash's default mode an imported function shadows builtins, including `set`, `shopt`, `umask`, `declare` and `trap`. In the planned order `set -euo pipefail`, `shopt`, `umask` and `IFS` run **before** the C10 check. An exported `set`/`shopt` function would run first and could turn errexit off. A hostile `declare` defeats `declare -F` itself. | Make the C10 *detection* the very first statements after the bash-version check: `declare -F`, `trap -p`, `BASH_ENV`/`ENV`, `$-`/`SHELLOPTS`, the `GIT_*` names. Store the result. Make the refuse-or-warn *decision* after argument parsing, before anything else runs. S1/S7 assert the order. `RELEASING.md` residual risk says plainly that a deliberately hostile environment (one that overrides `declare` itself, or uses `BASH_ENV`, which runs before line 1) is out of reach. |
+| L9 | Low | "Approach" unset list; CLI contract ("no environment variable changes behaviour") | The unset list names the old block variables only. Globals the new script adds (the dry-run/live mode variable, `PROMPTED`, `SCRIPT_DIR`, any `DIR`/`H`/`C`, etc.) can come in from the environment. An inherited `PROMPTED=1` gives false revoke reminders. An inherited mode variable read before it is set flips gating. | Every global the script reads is in the unset list, or is assigned before its first read. `PROMPTED=0` is set before the `trap … EXIT` in each credential function. The mode variable is `readonly` once set. A static test compares the UPPERCASE names assigned in `script` against the unset list. |
+| L10 | Low | "Preconditions of a live run" (`require_reviewed_code` in `common.sh`) | `require_reviewed_code` lives in `common.sh`, so `release.sh` sources the files before it checks that they are tracked and unmodified. In the mistake case this check exists for (a half-edited `common.sh`), the edited file's top-level code has already run. | For a live run, `release.sh` does the tracked / `git diff --quiet HEAD -- scripts/release` / index-bit checks **before** sourcing, in its own body (a few lines). `require_reviewed_code` can stay as the re-check. |
+| L11 | Low | Credential handling (step 4 `docker exec -i`, `push_image`), C10 list | The npm token goes to the daemon picked by `DOCKER_HOST`/`DOCKER_CONTEXT` (or the current docker context) over the Docker API. If the maintainer's shell points at a remote daemon, the token and the publish leave the machine. The same holds for the pasted blocks today, so this is not a regression. `GIT_CONFIG_COUNT`/`GIT_CONFIG_PARAMETERS` can change what the C3 git checks see, the same way the `GIT_DIR` family can. | Live runs refuse `DOCKER_HOST`/`DOCKER_CONTEXT` if set, and print `docker context show` in the y/N text before each token prompt. Add `GIT_CONFIG_COUNT` and `GIT_CONFIG_PARAMETERS` to the C10 `GIT_*` refusals. |
+
+## Required controls (final list for the engineer)
+
+C1-C12 as written in architecture.md "Security (plan review round 1)",
+with the four accepted deviations and these conditions:
+
+- C4: write `<step>_token=requested` before the **first** prompt of
+  `push_image`. At the resume revocation question, anything but `yes` stops
+  the run and leaves `requested`.
+- C1: guard helpers are brace functions; the reworded C1.2 and the B7
+  wrapper placement follow M4. This is advisory, but it is cheap and it makes
+  B7 test what it claims to test.
+- C10: detection comes first in `release.sh` (L8).
+
+Advisory (medium/low, not blocking): M4, L7, L8, L9, L10, L11 above.
+
+## What I will check in code mode (additions to round 1)
+
+- `PROMPTED=0` before the trap. The `requested` key is written after the y/N
+  and before the first `read -rs`. Revocation No-path exits.
+- Which functions are subshell functions and which are brace functions. Where
+  B7's `if` wrapper sits.
+- B8 overrides `flush_input` and asserts the stubs were really called.
+- `release.sh` line order: version check, C10 detection, `set`/`shopt`/
+  `umask`, unset, C3, args, decision, sourcing.
+- No `trap` body ends in `exit` (it would hide a failed step's status).
