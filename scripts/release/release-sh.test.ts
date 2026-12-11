@@ -230,9 +230,15 @@ function cloneWithScripts(dest: string, commit: boolean, extra: Record<string, s
   const git = (...args: string[]): void => {
     execFileSync('git', ['-C', posix(dest), ...args], { stdio: 'ignore' });
   };
-  // a named branch, also when the source checkout is a detached tag (the build container);
-  // -C, because a clone of a release-sh-test checkout (D1's nested clone) already has it
-  git('switch', '--quiet', '-C', 'release-sh-test');
+  // a named branch, also when the source checkout is a detached tag (the build container).
+  // D1's nested clone (inside the build container) is a clone of a release-sh-test checkout:
+  // that branch is already there and is the clone's default branch, where Phase A refuses
+  // to run, so it gets another name; -C creates or resets either one.
+  const current = execFileSync('git', ['-C', posix(dest), 'rev-parse', '--abbrev-ref', 'HEAD'], {
+    encoding: 'utf8',
+  }).trim();
+  const branch = current === 'release-sh-test' ? 'release-sh-test-nested' : 'release-sh-test';
+  git('switch', '--quiet', '-C', branch);
   git('add', '--', 'scripts/release', ...Object.keys(extra));
   git(
     '-c',
