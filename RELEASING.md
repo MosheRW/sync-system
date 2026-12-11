@@ -4,7 +4,10 @@ How the maintainer releases the three npm packages and the server image, by
 hand, without GitHub Actions. The decisions behind it are
 [ADR 0016](docs/decisions/0016-versioning-and-npm-release.md) (versions, npm)
 and [ADR 0017](docs/decisions/0017-server-image-publishing.md) (image); the
-version rules are [`docs/versioning.md`](docs/versioning.md).
+version rules are [`docs/versioning.md`](docs/versioning.md). The steps run
+through one interactive script, `scripts/release/release.sh`
+([ADR 0036](docs/decisions/0036-release-script-dry-run-without-a-terminal.md)); this file
+says what each step does and why, and what to do by hand around it.
 
 The reading app's image has its own standalone release: see
 [Reader image release](#reader-image-release).
@@ -24,39 +27,43 @@ that holds a credential runs no project code. Three places:
 | The build container   | install, audit, lint, typecheck, test, build, smoke, `pack:check`              | none, ever                                   |
 | The publish container | `npm publish` of three checked tarballs; no clone, no install, no project code | the npm token only (step 4)                  |
 
+`release.sh` runs on the host. It runs no project code there: every `node`,
+`pnpm` and `npx` runs inside a container.
+
 ## Before you start
 
 - Docker with `buildx` (Docker Desktop is fine), `git`, `gh` (logged in),
-  `bash`.
-- **The blocks are bash, never PowerShell or cmd.** There
-  `( set -euo pipefail`, `$V` and `read -rs` mean something else or nothing
-  (PowerShell stops with `ParserError: Missing closing ')'`). On Windows run
-  them in Git Bash. From a PowerShell terminal, start bash in it first:
+  `bash` 4.4 or newer.
+- **The script is bash, never PowerShell or cmd.** There `$V` and `read -rs`
+  mean something else or nothing (PowerShell stops with
+  `ParserError: Missing closing ')'` on bash syntax). On Windows run it in
+  Git Bash. From a PowerShell terminal, start bash in it first:
   `& "C:\Program Files\Git\bin\bash.exe" -l` (the prompt changes to `$`),
-  then paste the [Phase B setup](#phase-b-release-maintainer-only-after-the-merge)
-  and the blocks there. Alternative: save one block to a `.sh` file
-  **outside the repo** and run `& "C:\Program Files\Git\bin\bash.exe" <file>`.
-  A script does not see variables exported in another shell, so start the
-  file with the Phase B setup lines (and `M`, see
-  [Resume in another terminal](#resume-in-another-terminal)). Never write a
-  token into such a file: blocks read tokens only at their prompt. Delete
-  the file after the release.
-- Every block starts with `export MSYS_NO_PATHCONV=1` so container paths
-  such as `/release/...` are not rewritten in Git Bash, and converts host
-  paths with `cygpath -m`.
-- **Paste a token only right after its token prompt is visible.** If the
-  block has already stopped (a failed check, Ctrl-C), the paste lands at the
-  shell prompt, and PowerShell writes it to its history file at once. If a
-  token is ever pasted at a shell prompt (PowerShell or bash), revoke it now,
-  create a new one, and remove the line from the history file (PowerShell:
-  the file `(Get-PSReadLineOption).HistorySavePath` names; bash:
-  `history -d <number>`, and `~/.bash_history`).
-- **Paste each block as one piece and only that block.** Each credential
-  block is one `( set -euo pipefail; ... )` subshell, so its `trap ... EXIT`
-  cleanup runs when the block ends (or fails), not when the terminal closes.
-  Never turn on shell tracing (`-x`) in a block: it would print the token.
-- The container images are pinned by digest. Bump the Node image only on
-  purpose, like this ([ADR 0020](docs/decisions/0020-deterministic-packed-manifests.md)):
+  then run `bash scripts/release/release.sh ...` there. Alternative: put the
+  command in a `.sh` file **outside the repo** and run
+  `& "C:\Program Files\Git\bin\bash.exe" <file>`; the script still needs your
+  terminal for its prompts. Never write a token into such a file: the script
+  reads tokens only at its prompts. Delete the file after the release.
+- The script exports `MSYS_NO_PATHCONV=1`, so container paths such as
+  `/release/...` are not rewritten in Git Bash, and converts host paths with
+  `cygpath -m`.
+- **Paste a token only right after its token prompt is visible** (the prompt
+  ends with `paste the token now:`). Right before each token prompt the
+  script discards anything typed ahead. If the script has already stopped
+  (a failed check, Ctrl-C), a paste lands at the shell prompt, and PowerShell
+  writes it to its history file at once. If a token is ever pasted at a
+  shell prompt (PowerShell or bash), revoke it now, create a new one, and
+  remove the line from the history file (PowerShell: the file
+  `(Get-PSReadLineOption).HistorySavePath` names; bash: `history -d <number>`,
+  and `~/.bash_history`).
+- Never run the script with shell tracing (`bash -x`, or `xtrace` in
+  `SHELLOPTS`): it would print the token, so the script refuses to start.
+- The container images are pinned by tag and digest in one file,
+  `scripts/release/sh/pins.sh` (`NODE_IMAGE`, `REDIS_IMAGE`,
+  `GITLEAKS_IMAGE`, `BUILDKIT_IMAGE`;
+  [ADR 0037](docs/decisions/0037-node-image-bump-entry-in-release-script.md)). Every step
+  reads them from there. Bump the Node image only on purpose, like this
+  ([ADR 0020](docs/decisions/0020-deterministic-packed-manifests.md)):
   - Make the bump its own PR, reviewed by a second person (or a second
     session) who re-runs the checks below.
   - Run `docker buildx imagetools inspect docker.io/library/node:24` (or the
@@ -71,27 +78,28 @@ that holds a credential runs no project code. Three places:
     `main` with the current pin
     ([ADR 0029](docs/decisions/0029-node-image-bump-verification.md)).
     In Git Bash, from the repo root on the bump branch (still the same
-    commit as `main`), in the terminal you keep for the whole bump:
+    commit as `main`, clean), in the terminal you keep for the whole bump:
 
     ```sh
-    export REL="$(mktemp -d)" MODE=image-bump
-    export OLD_M="$(git rev-parse main)"
-    export REF=main M="$OLD_M"
+    export REL="$(mktemp -d)" OLD_M="$(git rev-parse main)"
+    bash scripts/release/release.sh image-bump-build --ref main --commit "$OLD_M" --dir "$REL"
+    mv "$REL/out" "$REL/old"
     ```
 
-    Run the [step 2](#2-build-container-no-credential) block once, then
-    `mv "$REL/out" "$REL/old"`. `MODE=image-bump` runs the release commands
-    (`pnpm pack:check`), with no registry lookup.
+    `image-bump-build` runs the [step 2](#2-build-container-no-credential)
+    build with `MODE=image-bump`: the release commands (`pnpm pack:check`),
+    with no registry lookup, into the `mktemp -d` folder only. It asks for
+    no token and changes nothing outside that folder.
 
-  - Replace the digest in every block (and in this file's dry run). Record
-    the old and new index digests and the `linux/amd64` manifest digest in
-    the PR. Commit it, then
-    `export REF="$(git rev-parse --abbrev-ref HEAD)" M="$(git rev-parse HEAD)"`.
-  - Run the step 2 block (copied again, with the new digest; `MODE=image-bump`
-    is still set) **twice**, each run on its own (nothing else heavy on
-    the machine). Step 2 deletes `$REL/out`, so save the first file before
-    the second run with
-    `cp "$REL/out/INTEGRITY.txt" "$REL/integrity-run1.txt"`, then
+  - Replace the digest in `scripts/release/sh/pins.sh` (the only place it
+    is written). Record the old and new index digests and the `linux/amd64`
+    manifest digest in the PR. Commit it, then
+    `export M="$(git rev-parse HEAD)"`.
+  - Run
+    `bash scripts/release/release.sh image-bump-build --ref "$(git rev-parse --abbrev-ref HEAD)" --commit "$M" --dir "$REL"`
+    **twice**, each run on its own (nothing else heavy on the machine).
+    Each run deletes `$REL/out`, so save the first file before the second
+    run with `cp "$REL/out/INTEGRITY.txt" "$REL/integrity-run1.txt"`, then
     `diff "$REL/integrity-run1.txt" "$REL/out/INTEGRITY.txt"` must print
     nothing. The two runs must be identical. Their values are the new
     baseline; record them in the PR.
@@ -103,7 +111,7 @@ that holds a credential runs no project code. Three places:
     ```sh
     ( set -euo pipefail
       export MSYS_NO_PATHCONV=1
-      PIN() { git show "$1":RELEASING.md | sed -n "s/^NODE_IMAGE='\(node:[^']*\)'\$/\1/p"; }
+      PIN() { git show "$1":scripts/release/sh/pins.sh | sed -n "s/^NODE_IMAGE='\(node:[^']*\)'\$/\1/p"; }
       OLD_NODE_IMAGE="$(PIN "$OLD_M")"; NEW_NODE_IMAGE="$(PIN "$M")"
       [[ "$OLD_NODE_IMAGE" =~ ^node:24@sha256:[0-9a-f]{64}$ ]] || { echo 'OLD_NODE_IMAGE is not a pinned Node 24 digest'; exit 1; }
       [[ "$NEW_NODE_IMAGE" =~ ^node:24@sha256:[0-9a-f]{64}$ ]] || { echo 'the new NODE_IMAGE is not a pinned Node 24 digest'; exit 1; }
@@ -134,79 +142,130 @@ that holds a credential runs no project code. Three places:
     [Known limits](#known-limits)). The next packages release (with a
     version bump) publishes tarballs built on the new digest, and the #92
     check of the [Dry run (QA)](#dry-run-qa) applies from that version on.
-    Then run `rm -rf "$REL"` and `unset MODE REF M OLD_M REL`.
-
-```sh
-# the Node 24 image, pinned by digest (bump deliberately, see above)
-NODE_IMAGE='node:24@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496'
-# the secret scanner for step 0, pinned by tag and digest
-GITLEAKS_IMAGE='zricethezav/gitleaks:v8.24.0@sha256:2bcceac45179b3a91bff11a824d0fb952585b429e54fc928728b1d4d5c3e5176'
-```
+    Then run `rm -rf "$REL"` and `unset M OLD_M REL`.
 
 Bump the gitleaks image the same way, in its own reviewed PR:
 `docker buildx imagetools inspect zricethezav/gitleaks:<tag>` shows the new
-index digest, and the step 0 scan with the new reference still prints
-`no leaks found`.
+index digest, and the step 0 scan with the new `GITLEAKS_IMAGE` still
+prints `no leaks found`.
 
 The `sync-release` builder of [step 6](#6-the-server-image-on-the-host)
-runs a BuildKit image pinned by tag and digest:
-`moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c`.
-When you start each release, check the
+runs the BuildKit image `BUILDKIT_IMAGE` of `pins.sh`, pinned by tag and
+digest. When you start each release, check the
 [moby/buildkit security advisories](https://github.com/moby/buildkit/security/advisories):
 if the pinned version is affected, bump it first, in its own PR. Bump it
 only in its own reviewed PR: `docker buildx imagetools inspect moby/buildkit:<vX.Y.Z>`
 on a release tag (never `latest`, `buildx-stable-1`, `master`, `nightly`
 or an rc) must show the new index digest with `attestation-manifest`
 entries, and `--format '{{json .Provenance}}'` must show the build from
-`https://github.com/moby/buildkit.git#refs/tags/<vX.Y.Z>`. Replace the
-reference in every `docker buildx create` line and in the `BK=` line of
-both push blocks (the release-files test requires them identical), record the old and new index digests in the PR,
-and on the host run `docker buildx rm sync-release` before the next
-release.
+`https://github.com/moby/buildkit.git#refs/tags/<vX.Y.Z>`. Replace
+`BUILDKIT_IMAGE` in `pins.sh` (every `docker buildx create` the script runs
+and both builder checks read it), record the old and new index digests in
+the PR, and on the host run `docker buildx rm sync-release` before the next
+release (the script offers to create it again on the new pin).
+
+## Running the script
+
+From the repo root, in Git Bash (or bash on Linux and macOS):
+
+```sh
+bash scripts/release/release.sh phase-a [--dry-run]
+bash scripts/release/release.sh phase-b --version X.Y.Z [--pr N] [--dry-run]
+bash scripts/release/release.sh reader --version X.Y.Z [--commit <40 hex>] [--accept-unfixed N[,N...]] [--dry-run]
+bash scripts/release/release.sh image-bump-build --ref <ref> --commit <40 hex> --dir <mktemp -d folder>
+bash scripts/release/release.sh --help
+```
+
+- **Check out the release commit yourself.** Run a live `phase-b` or
+  `reader` from a clone with no local changes, at the commit you release
+  (`git switch --detach <M>`, or the tag on a resume), started from that
+  clone's root. Never run a live subcommand from a PR branch or from
+  another clone. The script checks this: it stops unless it is the
+  `release.sh` of the clone you are in, its files are tracked and equal to
+  `HEAD` (no local edit, no assume-unchanged or skip-worktree bit), the tree
+  is clean and `HEAD` is the commit being released. These checks catch
+  mistakes, not malice: a modified script could simply skip them, so the
+  control is that you run the reviewed code at the released commit.
+- **A live run needs a terminal.** Without one on standard input it stops at
+  once: `a live release needs a terminal (run it yourself in Git Bash); for
+QA use --dry-run`. Every tag, push, publish, login, release and folder
+  removal waits for a `[y/N]` (anything but `y` is No); the revocation
+  questions want the exact word `yes`. A token is read only at its own
+  prompt, never as an argument or from the environment.
+- **It refuses a changed shell in a live run.** Exported shell functions,
+  `BASH_ENV`/`ENV`, `DEBUG`/`ERR`/`RETURN` traps, `errtrace`/`functrace`,
+  the `GIT_DIR`-style overrides, `GIT_CONFIG_COUNT`/`GIT_CONFIG_PARAMETERS`
+  `DOCKER_HOST`/`DOCKER_CONTEXT`, `GH_REPO`/`GH_HOST` and `BUILDX_BUILDER`
+  each stop it, with the name; start a fresh terminal without them. A dry
+  run only warns. It also clears `CDPATH`. Before every token prompt it
+  shows the current Docker context (`docker context show`, read before the
+  logins' temporary config): tokens go only to the engine of the context
+  you expect.
+- **`--dry-run`** runs the same checks without a tag, a token, a login, a
+  push or a publish, in its own `mktemp -d` folder that it removes on exit.
+  It runs with or without a terminal (that is how QA runs it), never asks a
+  `[y/N]` (it would stop with "confirm reached in a dry run"), and prints
+  `[dry run] skipped: ...` for every step it does not run and
+  `[dry run] auto-answered: ...` for every informational question. It never
+  reads, resumes or removes a live `$HOME/sync-release-*` folder.
+- **Resume.** A live run keeps its progress in `state` inside its release
+  folder (`$HOME/sync-release-$V`, or `$HOME/sync-release-reader-$RV`):
+  `key=value` lines, mode 600, never a secret, never run as code. Run the
+  same command again; it lists the done steps and asks
+  `Resume at the next step? [y/N]`. Each step still checks reality before it
+  acts (the tag on origin, what npm already has, an existing GitHub
+  release). A token the earlier run asked for whose revocation was never
+  confirmed (`step4_token`, `step6_token` or `r4_token` still `requested`)
+  makes the run start with the revocation question. A damaged state file
+  stops the run: see [Manual recovery](#manual-recovery).
+- Exit codes: `0` done, `1` a check failed or you said No (it says which
+  check), `2` a usage error.
 
 ## Phase A: the release PR
 
 1. Every user-visible change adds a changeset (`pnpm changeset`) in its PR.
-2. On a release branch: `pnpm changeset version`. It bumps the fixed group
-   (protocol, client, react, server) to one version and writes the
-   `CHANGELOG.md` files. Commit them with the message
-   `chore(release): version packages for X.Y.Z`.
-3. Review the versions and changelogs, run the [dry run](#dry-run-qa), and
-   merge the PR. What `main` then says is exactly what gets released.
+2. On a release branch with a clean tree:
+   `bash scripts/release/release.sh phase-a`. It lists the pending
+   changesets and, after a `[y/N]`, runs `pnpm changeset version`. That
+   bumps the fixed group (protocol, client, react, server) to one version
+   and writes the `CHANGELOG.md` files; the script checks the four versions
+   agree and that nothing else changed (the four `package.json`, the four
+   `CHANGELOG.md` and the consumed `.changeset/*.md` files only), stages
+   those by name and, after a `[y/N]`, commits them as
+   `chore(release): version packages for X.Y.Z`. It then offers the
+   [dry run](#dry-run-qa) and the push of the branch (never `main`).
+3. Open the PR, review the versions and changelogs, and merge it yourself.
+   The script only reports the PR's state (read-only); it never waits for a
+   reviewer, merges, approves or closes. What `main` then says is exactly
+   what gets released.
 
 ## Phase B: release (maintainer only, after the merge)
 
-Set these in your shell first (none of them is a secret):
+Check out the merge commit you release (see [Which PR](#which-pr)) in a
+clean clone, then from its root:
 
 ```sh
-unset REF MODE SRC_URL M REL IMG        # left over from a dry run, an older V or a bad V
-export V=1.0.0                          # the version on main
-export PR=0                             # the merged PR to release, see "Which PR" below
-if [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  export REL="$HOME/sync-release-$V"    # outside the repo; the same in every terminal
-  export IMG="$REL/image"               # the step 6 clone
-else
-  echo 'set V=X.Y.Z, then paste these lines again'
-fi
-( set -euo pipefail
-  [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'set V=X.Y.Z'; exit 1; }
-  [ "${REL:-}" = "$HOME/sync-release-$V" ] || { echo 'REL is not set (Phase B setup)'; exit 1; }
-  [ ! -L "$REL" ] || { echo "$REL is a symlink"; exit 1; }
-  mkdir -p "$REL" && chmod 700 "$REL"
-)
+git switch --detach <merge commit>
+bash scripts/release/release.sh phase-b --version X.Y.Z --pr N
 ```
 
-A bad `V` leaves `REL` and `IMG` unset, so every later block stops instead
-of using an older folder.
+It checks the version (`X.Y.Z` only), takes the merge commit `M` of `--pr`,
+and stops unless `M` is on `origin/main`, the four `package.json` files are
+at the version in `M`, the tree is clean and `HEAD` is `M`. Then it creates
+the release folder `$HOME/sync-release-$V` (`chmod 700`) and runs steps 0
+to 8 in order, each recorded in the state file when it finished. A bad
+version stops it before any folder is built from it.
 
-`$REL` holds the bundle, the checked tarballs and the step 6 clone. It is
-fixed per version, so a new terminal finds the same folder. It is outside
-the working copy as long as the repo is not checked out at `$HOME` itself.
-Nothing secret is ever written there: the npm token goes only into the
-publish container, and the registry logins only into step 6's temporary
-`DOCKER_CONFIG`. `chmod 700` keeps other users out on Linux and macOS; on
-Windows it does nothing in Git Bash, and the user profile's permissions do
-that.
+`$HOME/sync-release-$V` holds the bundle, the checked tarballs, the step 6
+clone, the release notes draft and the state file. It is fixed per version,
+so a resumed run finds the same folder. The script refuses a `HOME` that is
+empty, `/` or relative, and a folder that is, contains or is inside the
+repo (so it is outside the working copy as long as the repo is not checked
+out at `$HOME` itself). Nothing secret is ever written there: the npm token
+goes only into the publish container, and the registry logins only into
+step 6's temporary `DOCKER_CONFIG`. `chmod 700` keeps other users out on
+Linux and macOS; on Windows it does nothing in Git Bash, and the user
+profile's permissions do that.
 
 ### Which PR
 
@@ -214,40 +273,32 @@ that.
 the release PR of Phase A. When there is no separate release PR (the
 versions reached `main` through another PR), or other PRs were merged after
 it, use the newest merged PR on `main`: 1.0.0 was the merge commit of #68
-(`d37f1b3`), not of the PR that set the versions. List the candidates:
+(`d37f1b3`), not of the PR that set the versions. Without `--pr`, the
+script lists the candidates (`gh pr list --state merged --base main` with
+each `mergeCommit`) and asks for the number.
 
-```sh
-gh pr list --state merged --base main --limit 10 --json number,title,mergedAt,mergeCommit \
-  --jq '.[] | "\(.number) \(.mergedAt) \(.mergeCommit.oid[0:7]) \(.title)"'
-```
-
-Step 1 refuses a merge commit that is not on `origin/main` or where any of
-the four `package.json` files is not at `V`, so a wrong pick stops there.
+A merge commit that is not on `origin/main`, or where any of the four
+`package.json` files is not at `V`, stops the script, so a wrong pick stops
+there.
 
 ### Resume in another terminal
 
-Every block reads `V`, `PR`, `REL`, `IMG` and (from step 2 on) `M` from the
-shell, and a new terminal has none of them. Run the
-[Phase B setup](#phase-b-release-maintainer-only-after-the-merge) lines
-again with the same `V` and `PR`, then, if step 1 is done, take `M` from the
-tag step 1 made (in the same clone; never run step 1 again):
+Run the same command again in a new terminal, from the same clone at the
+same commit. The state file replaces the old `export M=...` lines: after
+step 1, the script takes `M` from the tag step 1 made
+(`refs/tags/v$V^{commit}`), checks it is a full commit on `origin/main` and
+equal to the commit in the state file and to `HEAD`, and never runs step 1
+again. Check that `M` equals the one in the release notes draft.
 
-```sh
-export M="$(git rev-parse "refs/tags/v$V^{commit}")"
-( set -euo pipefail
-  [[ "$M" =~ ^[0-9a-f]{40}$ ]] || { echo "no tag v$V here: run step 1 first"; exit 1; }
-  git fetch origin
-  git merge-base --is-ancestor "$M" origin/main || { echo 'M is not on origin/main'; exit 1; }
-  echo "M=$M: it must equal the M in the release notes draft; stop if it differs"
-)
-```
-
-A token never survives a block, so a resume always starts the credential
-step again (step 3 for npm, the step 6 push block) with a new token.
+A token never survives a run, so a resume always starts the credential
+step again (step 3 for npm, the step 6 push) with a new token.
 
 ### 0. First release only: ownership checklist (before the repo goes public)
 
-Do all of this **before** the repository is made public:
+The script asks whether this is the first release (default No). If yes, it
+asks you to confirm each item below, runs the secret scan, and waits until
+the repository is public. Do all of this **before** the repository is made
+public:
 
 - [ ] npm: signed in on the host for these checks only, `npm whoami`
       prints **your** npm user `moshe-winberg` (`mosherw` is the npm
@@ -266,26 +317,15 @@ Do all of this **before** the repository is made public:
       empty placeholder against look-alikes: never push to it.
 - [ ] GHCR: the `ghcr.io/mosherw` namespace is your GitHub account.
 - [ ] Scan the full history for secrets with the pinned gitleaks image
-      (`GITLEAKS_IMAGE` from [Before you start](#before-you-start)). Run
-      the block from the repo root on an up-to-date `main`. The repo is
-      mounted read-only, the container has no network and gets no
-      credentials, and `--redact` keeps any value out of the output. It
+      (`GITLEAKS_IMAGE` in `pins.sh`); the script runs it from the repo root.
+      The repo is mounted read-only, the container has no network and gets
+      no credentials, and `--redact` keeps any value out of the output. It
       must print `no leaks found`. Gitleaks reads the reviewed false
       positives from the root `.gitleaksignore` with no flag. A new
       finding is either a real secret (stop: rotate it; history is not
       rewritten without a decision) or a test value (add its fingerprint
       in a reviewed PR, per
       [ADR 0022](docs/decisions/0022-secret-scan-suppressions.md)).
-
-      ```sh
-      ( set -euo pipefail
-        export MSYS_NO_PATHCONV=1
-        [[ "${GITLEAKS_IMAGE:-}" =~ ^zricethezav/gitleaks:v[0-9.]+@sha256:[0-9a-f]{64}$ ]] || { echo 'set GITLEAKS_IMAGE (Before you start)'; exit 1; }
-        D="$(pwd)"; if command -v cygpath >/dev/null; then D="$(cygpath -m "$D")"; fi
-        docker run --rm --network none -v "$D:/repo:ro" "$GITLEAKS_IMAGE" git /repo --redact
-      )
-      ```
-
 - [ ] Check the repo settings (Actions secrets, environments, deploy keys)
       and the issue and PR comments for secrets.
 - [ ] History is **not** rewritten (decided at #37 Gate 2: the personal
@@ -298,109 +338,46 @@ Do all of this **before** the repository is made public:
 ### 1. Tag on the host
 
 With your normal git credentials; nothing goes into a container. This is
-the only git write of the release.
-
-```sh
-( set -euo pipefail
-  [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'set V=X.Y.Z'; exit 1; }
-  git fetch origin
-  M="$(gh pr view "$PR" --json mergeCommit --jq .mergeCommit.oid)"
-  [[ "$M" =~ ^[0-9a-f]{40}$ ]] || { echo 'the PR has no merge commit'; exit 1; }
-  git merge-base --is-ancestor "$M" origin/main
-  for p in packages/protocol packages/client packages/react apps/sync-server; do
-    git show "$M:$p/package.json" | grep -q "\"version\": \"$V\"" || { echo "$p is not $V"; exit 1; }
-  done
-  git tag -a "v$V" "$M" -m "v$V"
-  git push origin "v$V"
-  echo "export M=$M"
-)
-```
-
-Run the printed `export M=...` line: later steps check every build against
-this commit. Note `M` in the release notes draft too; a
-[resumed terminal](#resume-in-another-terminal) compares against it.
+the only git write of the release. The script fetches `origin`, checks the
+merge commit again (on `origin/main`, the four versions, equal to the state
+file and to `HEAD`), and after a `[y/N]` creates the annotated tag `v$V` on
+`M` and pushes only that tag (`refs/tags/v$V`). A tag that already exists on
+the same commit (a re-run) is accepted and never moved; a tag on another
+commit stops the run. Note `M` in the release notes draft: a
+[resumed run](#resume-in-another-terminal) compares against it.
 
 ### 2. Build container (no credential)
 
 Builds and checks the tagged commit from a `git bundle` (objects and refs
 only: no remote, no credential), with a Redis sidecar for the Redis tests,
 then keeps the three checked tarballs and prints their integrity lines
-(not with `MODE=check`).
-
-```sh
-( set -euo pipefail
-  export MSYS_NO_PATHCONV=1
-  NODE_IMAGE='node:24@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496'
-  REDIS_IMAGE='redis:7.2.17-alpine@sha256:2f66de68111e64c3927859f158f8e666066dae2b97d9f82770a6f37a5aa1c335'
-  REF="${REF:-v$V}"; MODE="${MODE:-release}"
-  case "$MODE" in release|dry-run|check|image-bump) ;; *) echo 'MODE must be release, dry-run, check or image-bump'; exit 1 ;; esac
-  [[ "$M" =~ ^[0-9a-f]{40}$ ]] || { echo 'set M (step 1)'; exit 1; }
-  H="$REL"; if command -v cygpath >/dev/null; then H="$(cygpath -m "$REL")"; fi
-  rm -rf "$H/out" "$H/release.bundle"
-  git bundle create "$H/release.bundle" "$REF"
-  trap 'docker rm -f sync-release-build sync-release-redis >/dev/null 2>&1 || true; docker network rm sync-release-net >/dev/null 2>&1 || true' EXIT
-  docker network create sync-release-net >/dev/null
-  docker run -d --name sync-release-redis --network sync-release-net "$REDIS_IMAGE" \
-    redis-server --requirepass ci-only-redis-password --save '' --appendonly no --maxmemory-policy noeviction >/dev/null
-  docker create --name sync-release-build --network sync-release-net -w / \
-    -e CI=true -e SYNC_TEST_REDIS_URL=redis://:ci-only-redis-password@sync-release-redis:6379 \
-    -e REF="$REF" -e SHA="$M" -e MODE="$MODE" "$NODE_IMAGE" bash -c '
-      set -euo pipefail
-      git clone --quiet --branch "$REF" /release.bundle /src
-      cd /src
-      test "$(git rev-parse HEAD)" = "$SHA"
-      test -z "$(git status --porcelain)"
-      corepack enable
-      export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
-      pnpm install --frozen-lockfile
-      pnpm audit --audit-level=high
-      pnpm lint
-      pnpm typecheck
-      pnpm test
-      pnpm build
-      pnpm smoke
-      if [ "$MODE" = check ]; then
-        echo "MODE=check: checks passed, no npm package packed"
-      elif [ "$MODE" = dry-run ]; then
-        pnpm release:dry-run
-        mkdir /out && cp .release-out/* /out/
-        cat /out/INTEGRITY.txt
-      else
-        pnpm pack:check --out /out
-        cat /out/INTEGRITY.txt
-      fi' >/dev/null
-  docker cp "$H/release.bundle" sync-release-build:/release.bundle
-  docker start -a sync-release-build
-  if [ "$MODE" = check ]; then
-    echo '--- MODE=check: nothing to keep'
-  else
-    docker cp sync-release-build:/out "$H/out"
-    echo '--- keep these three lines (paste them into the release notes draft):'
-    cat "$H/out/INTEGRITY.txt"
-  fi
-)
-```
+(not with `MODE=check`). Inside the container it clones the bundle, checks
+the commit and a clean tree, then runs `corepack enable`,
+`pnpm install --frozen-lockfile`, `pnpm audit --audit-level=high`,
+`pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` and `pnpm smoke`,
+and finally `pnpm pack:check --out /out`.
 
 `corepack enable` checks the pnpm download against the `sha512` in the root
 `package.json`. The tests run with `CI=true`, so the Redis suites cannot be
 skipped. Keep the three printed `sha512-...` lines.
 
-`MODE` is `release` (the default, this step of Phase B), `dry-run`
+`MODE` is `release` (this step of Phase B), `dry-run`
 ([Dry run (QA)](#dry-run-qa): the #92 registry comparison), `image-bump`
 or `check` (reader
 [R2](#r2-checks-in-the-build-container-no-credential): all checks, no npm
 package packed or compared). Only the Node image bump in
-[Before you start](#before-you-start) sets `image-bump`: it runs the same
-commands as `release` (`pnpm pack:check`, no registry lookup, no
-`npm publish --dry-run`), so a value left over in a Phase B shell changes
-nothing ([ADR 0029](docs/decisions/0029-node-image-bump-verification.md)).
-Any other value stops the block at once.
+[Before you start](#before-you-start) uses `image-bump`
+(`release.sh image-bump-build`): it runs the same commands as `release`
+(`pnpm pack:check`, no registry lookup, no `npm publish --dry-run`)
+([ADR 0029](docs/decisions/0029-node-image-bump-verification.md)). The
+script sets `MODE` itself for each subcommand; no value comes from your
+shell, and any other value stops the build at once.
 
 The build container needs a Docker engine with at least 2 GB of memory and
 nothing else heavy running in it. `pnpm lint` lints one workspace directory at
 a time and peaks at about 0.7 GB of heap (#91). Exit code 137 means the engine
 ran out of memory: stop the other containers or give Docker more memory, and
-run the block again.
+run the script again (it resumes at step 2).
 
 `pnpm test` includes the CI workflow check, which accepts the paused state
 of [ADR 0018](docs/decisions/0018-ci-workflow-while-actions-is-blocked.md)
@@ -411,7 +388,9 @@ back on.
 
 ### 3. Create the npm token (right before step 4, never earlier)
 
-On npmjs.com: Access Tokens, Generate New Token, **Granular Access Token**:
+The script prints these rules and waits until you created the token (do not
+paste it yet). On npmjs.com: Access Tokens, Generate New Token,
+**Granular Access Token**:
 
 - Name `sync-system-release-vX.Y.Z`.
 - Expiration: **the shortest custom date offered (1 day)**; 7 days only if
@@ -440,85 +419,33 @@ clipboard and the clipboard history (Windows: Win+V, Clear all).
 
 A fresh container that runs no project code receives only the three
 tarballs and `INTEGRITY.txt`. Every check runs **before** the token exists
-anywhere. The token goes in once, over `docker exec -i` standard input,
-into a mode-600 `/root/.npmrc` of this container, and nowhere else: not in
-a command line, an environment variable of a container, a host file or the
-shell history. Paste only the first block below:
+anywhere: exactly those four files, regular files only, each tarball's
+packed name and version, and the sha512 recomputed and compared with
+`INTEGRITY.txt`. You confirm the three lines are the ones you kept from
+step 2 (type `yes`), then the Docker context, then the script records
+`step4_token=requested` and shows the token prompt.
 
-```sh
-( set -euo pipefail
-  export MSYS_NO_PATHCONV=1
-  NODE_IMAGE='node:24@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496'
-  [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'set V=X.Y.Z'; exit 1; }
-  C=sync-release-publish
-  H="$REL"; if command -v cygpath >/dev/null; then H="$(cygpath -m "$REL")"; fi
-  # Cleanup on every exit path (failed check, failed publish, Ctrl-C, Ctrl-D,
-  # end of block). Each command may fail without skipping the next.
-  trap 'unset NPM_TOKEN; docker exec "$C" npm logout >/dev/null 2>&1 || true; docker rm -f "$C" >/dev/null 2>&1 || true' EXIT
-  docker run -d --rm --name "$C" "$NODE_IMAGE" sleep infinity >/dev/null
-  docker cp "$H/out/." "$C:/release"
-
-  # Checks before the token exists. File names are literal, never read from
-  # INTEGRITY.txt or the directory.
-  EXPECTED="INTEGRITY.txt
-mosherw-sync-system-client-$V.tgz
-mosherw-sync-system-protocol-$V.tgz
-mosherw-sync-system-react-$V.tgz"
-  [ "$(docker exec "$C" sh -c 'ls -A /release | LC_ALL=C sort')" = "$EXPECTED" ] || { echo 'unexpected files in /release'; exit 1; }
-  [ -z "$(docker exec "$C" find /release -mindepth 1 ! -type f)" ] || { echo 'not only regular files'; exit 1; }
-  manifest () { # $1 package name, $2 tarball file name
-    docker exec "$C" sh -c 'tar -xOzf "/release/$1" package/package.json | node -e "
-      const m = JSON.parse(require(\"fs\").readFileSync(0, \"utf8\"));
-      if (m.name !== process.argv[1] || m.version !== process.argv[2]) process.exit(1);" "$2" "$3"' \
-      sh "$2" "$1" "$V" || { echo "$2: packed name or version is wrong"; exit 1; }
-  }
-  manifest @mosherw/sync-system-protocol "mosherw-sync-system-protocol-$V.tgz"
-  manifest @mosherw/sync-system-client "mosherw-sync-system-client-$V.tgz"
-  manifest @mosherw/sync-system-react "mosherw-sync-system-react-$V.tgz"
-  docker exec "$C" node -e '
-    const { createHash } = require("crypto"); const { readFileSync } = require("fs");
-    for (const f of process.argv.slice(1)) console.log(f.split("/").pop() + " sha512-" + createHash("sha512").update(readFileSync(f)).digest("base64"));' \
-    "/release/mosherw-sync-system-protocol-$V.tgz" "/release/mosherw-sync-system-client-$V.tgz" "/release/mosherw-sync-system-react-$V.tgz" > "$H/recomputed.txt"
-  diff "$H/recomputed.txt" "$H/out/INTEGRITY.txt" || { echo 'integrity differs from INTEGRITY.txt'; exit 1; }
-  cat "$H/recomputed.txt"
-  read -r -p 'Are these the three lines you kept from step 2? Type yes: ' SAME
-  [ "$SAME" = yes ] || exit 1
-
-  # The token: the only hop. read -rs does not echo; printf is a shell
-  # builtin, so the token is in no process's argument list.
-  read -rs -p 'npm token: ' NPM_TOKEN; echo
-  [ -n "${NPM_TOKEN:-}" ] || { echo 'no token'; exit 1; }
-  case "$NPM_TOKEN" in npm_*) ;; *) echo 'not an npm granular token'; exit 1 ;; esac
-  printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" | docker exec -i "$C" sh -c 'umask 077 && cat > /root/.npmrc'
-  unset NPM_TOKEN
-  [ "$(docker exec "$C" npm whoami)" = moshe-winberg ] || { echo 'npm whoami is not moshe-winberg'; exit 1; }
-
-  publish () { # $1 package name, $2 tarball file name; a re-run skips what is already there
-    if docker exec "$C" npm view "$1@$V" version >/dev/null 2>&1; then echo "$1@$V already published, skipped"; return 0; fi
-    docker exec "$C" npm publish "/release/$2" --access public --ignore-scripts
-  }
-  publish @mosherw/sync-system-protocol "mosherw-sync-system-protocol-$V.tgz"
-  publish @mosherw/sync-system-client "mosherw-sync-system-client-$V.tgz"
-  publish @mosherw/sync-system-react "mosherw-sync-system-react-$V.tgz"
-  docker exec "$C" npm logout >/dev/null 2>&1 || true
-  docker exec "$C" rm -f /root/.npmrc
-)
-```
-
-Run this check separately, after the block above has finished (do not paste it together with that block):
-
-```sh
-docker ps -a --filter name=sync-release-publish   # must list no container
-```
+The token goes in once, over `docker exec -i` standard input, into a
+mode-600 `/root/.npmrc` of this container, and nowhere else: not in a
+command line, an environment variable of a container, a host file or the
+shell history. The script checks it is an `npm_` token and that
+`npm whoami` is `moshe-winberg`, publishes each tarball by path with
+`--access public --ignore-scripts` (skipping what is already on npm), then
+logs out and removes the `.npmrc`. On every exit (a failed check, a failed
+publish, Ctrl-C) its cleanup logs out and removes the container, and if a
+token was entered and the step did not finish, it tells you to revoke it.
+After the step the script runs the check itself:
+`docker ps -a --filter name=sync-release-publish` must list no container.
 
 `npm publish <tarball>` publishes the bytes `pack:check` verified: pnpm
 already replaced the `workspace:*` ranges with the exact version and applied
 `publishConfig.exports` when it packed them. Releases always publish these
 tarballs by path, never from the workspace and never with Changesets.
 
-If the block stopped after a partial publish, the cleanup already ended the
-token's session: start again at **step 3 with a new token**; the re-run
-skips what is already published. Step 5 revokes every token created.
+If the step stopped after a partial publish, the cleanup already ended the
+token's session: revoke that token and run the script again, which starts
+at **step 3 with a new token**; the re-run skips what is already published.
+Step 5 revokes every token created.
 
 ### 5. Revoke the npm token, then verify the registry
 
@@ -526,143 +453,71 @@ On npmjs.com, Access Tokens: delete `sync-system-release-vX.Y.Z` (and any
 other token created for this release). Do this **now**, right after the
 `docker ps -a` check, even if the cleanup logged out. The page must list
 **no** token afterwards. Revoke within minutes; the expiry is only the
-backstop.
+backstop. The script waits for you to type `yes` before it goes on.
 
-Then verify (anonymous, re-run any time). The block needs no token, so it
-runs after the revocation: npm can take minutes to show a new package (at
-1.0.0 the packages of the new scope took about 2-3 minutes), and the token
-must not stay alive while you wait. Each attempt is a fresh container with
-no token, no environment variable, no volume and no standard input;
-`--prefer-online` stops npm from serving a cached "not found" again. The
-block waits about 5 minutes (30 attempts, 10 s apart). "Not visible yet"
-(`E404`, or an empty answer) is **not** an incident: run the block again a
+Then it verifies (anonymous). The check needs no token, so it runs after
+the revocation: npm can take minutes to show a new package (at 1.0.0 the
+packages of the new scope took about 2-3 minutes), and the token must not
+stay alive while you wait. Each attempt is a fresh container with no token,
+no environment variable, no volume and no standard input;
+`--prefer-online` stops npm from serving a cached "not found" again. It
+waits about 5 minutes (30 attempts, 10 s apart). "Not visible yet"
+(`E404`, or an empty answer) is **not** an incident: run the script again a
 few minutes later. Only a registry value that differs from the checked
 tarball is an INCIDENT. Re-running is safe at any time: it only reads. It
-must print three `ok` lines before you go on to step 6.
+must print three `ok` lines before step 6 starts.
 
-```sh
-( set -euo pipefail
-  export MSYS_NO_PATHCONV=1
-  NODE_IMAGE='node:24@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496'
-  [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'set V=X.Y.Z'; exit 1; }
-  H="$REL"; if command -v cygpath >/dev/null; then H="$(cygpath -m "$REL")"; fi
-  verify () { # $1 package name, $2 tarball file name: anonymous registry read, no credential
-    want="$(awk -v f="$2" '$1 == f { print $2 }' "$H/out/INTEGRITY.txt")"
-    [ -n "$want" ] || { echo "no line for $2 in INTEGRITY.txt (a local problem, not an incident)"; exit 1; }
-    echo "$2 expected $want"
-    for attempt in $(seq 30); do
-      if got="$(docker run --rm "$NODE_IMAGE" npm view "$1@$V" dist.integrity --prefer-online 2>"$H/verify-stderr.txt")"; then
-        if [ "$got" = "$want" ]; then echo "$1@$V dist.integrity ok"; return 0; fi
-        if [ -n "$got" ]; then
-          echo "$1@$V: dist.integrity differs from the checked tarball: INCIDENT (deprecate, revoke, report)"; exit 1
-        fi
-        echo "$1@$V not visible yet (empty answer), attempt $attempt of 30"
-      elif grep -q E404 "$H/verify-stderr.txt"; then
-        echo "$1@$V not visible yet (E404), attempt $attempt of 30"
-      else
-        echo "$1@$V: registry not reachable, attempt $attempt of 30"
-      fi
-      sleep 10
-    done
-    echo "$1@$V is not visible on the registry yet (not an incident): run this block again in a few minutes"; exit 1
-  }
-  verify @mosherw/sync-system-protocol "mosherw-sync-system-protocol-$V.tgz"
-  verify @mosherw/sync-system-client "mosherw-sync-system-client-$V.tgz"
-  verify @mosherw/sync-system-react "mosherw-sync-system-react-$V.tgz"
-)
-```
-
-Compare the three `expected` values the block prints with the three lines
-in the release notes draft. Only the stdout of `npm view` is compared, so an
-npm notice or warning (stderr) never counts as a different value.
+Compare the three `expected` values it prints with the three lines in the
+release notes draft. Only the stdout of `npm view` is compared, so an npm
+notice or warning (stderr) never counts as a different value.
 
 ### 6. The server image (on the host)
 
 Build from a fresh clone of the tag, check it, then push one multi-platform
 build with the same tags to both registries.
 
-Check first (no credential). It deletes an old clone before cloning, so it can
-always be run again. It runs only with the Phase B `REL` (the release folder
-of `V`) or, with `MODE=dry-run`, the dry run's `mktemp -d` folder; any other
-`REL` stops it before anything is removed. It also stops if `REL` is not an
-existing folder or if `REL` or `IMG` is a symlink (in Git Bash a junction
-counts as one too):
-
-```sh
-( set -euo pipefail
-  export MSYS_NO_PATHCONV=1
-  [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'set V=X.Y.Z'; exit 1; }
-  [[ "$M" =~ ^[0-9a-f]{40}$ ]] || { echo 'set M (step 1)'; exit 1; }
-  [ -n "${REL:-}" ] && [ "${IMG:-}" = "$REL/image" ] || { echo 'set REL and IMG (Phase B setup)'; exit 1; }
-  if [ "${MODE:-release}" = dry-run ]; then
-    TD="${TMPDIR:-/tmp}"
-    [ "$(dirname "$REL")" = "${TD%/}" ] && [[ "$(basename "$REL")" == tmp.* ]] || { echo 'MODE=dry-run: REL is not a mktemp -d folder (Dry run (QA))'; exit 1; }
-  else
-    [ "${REL:-}" = "$HOME/sync-release-$V" ] || { echo 'REL is not the release folder of V (Phase B setup)'; exit 1; }
-  fi
-  [ -d "$REL" ] && [ ! -L "$REL" ] && [ ! -L "$IMG" ] || { echo 'REL is not a folder, or REL or IMG is a symlink (Phase B setup)'; exit 1; }
-  SRC_URL="${SRC_URL:-https://github.com/MosheRW/sync-system.git}"; REF="${REF:-v$V}"
-  D="$IMG"; if command -v cygpath >/dev/null; then D="$(cygpath -m "$IMG")"; fi
-  rm -rf "$D/src"
-  mkdir -p "$D"
-  git clone --quiet --branch "$REF" --depth 1 "$SRC_URL" "$D/src"
-  [ "$(git -C "$D/src" rev-parse HEAD)" = "$M" ] || { echo 'the clone is not the release commit'; exit 1; }
-  [ -z "$(git -C "$D/src" status --porcelain --ignored)" ] || { echo 'the clone is not clean'; exit 1; }
-  docker buildx build --platform linux/amd64 --load -f "$D/src/apps/sync-server/Dockerfile" \
-    --label "org.opencontainers.image.version=$V" --label "org.opencontainers.image.revision=$M" \
-    -t "sync-release-check:$V" "$D/src"
-  trap 'docker rm -f sync-release-health >/dev/null 2>&1 || true' EXIT
-  docker create --name sync-release-health -e NODE_ENV=development -e SYNC_CONFIG_PATH=/tmp/apps.json "sync-release-check:$V" >/dev/null
-  docker cp "$D/src/config/apps.dev.json" sync-release-health:/tmp/apps.json
-  docker start sync-release-health >/dev/null
-  for attempt in 1 2 3 4 5 6 7 8 9 10; do
-    if H="$(docker exec sync-release-health node -e "fetch('http://127.0.0.1:8080/health').then(r=>r.text()).then(t=>console.log(t))" 2>/dev/null)"; then break; fi
-    sleep 1
-  done
-  echo "$H"
-  echo "$H" | grep -q "\"version\":\"$V\"" || { echo '/health version is not the tag'; exit 1; }
-  docker inspect -f '{{json .Config.Labels}}' "sync-release-check:$V"
-)
-```
+Check first (no credential). It deletes an old clone before cloning, so it
+can always be run again. It runs only in the release folder of `V` (or, in a
+dry run, the dry run's `mktemp -d` folder), and stops if the folder is not
+an existing folder or if it or its `image` folder is a symlink (in Git Bash
+a junction counts as one too). It clones the tag, checks the commit and a
+clean tree (ignored files included), builds `linux/amd64`, checks that
+`/health` reports `V` and the revision label, and only then writes the
+commit to `image/checked`, which the push requires.
 
 The push runs on the `sync-release` builder, a BuildKit container whose
-image is pinned by tag and digest. Create it on the host (your normal
-Docker config, not the push block's temporary one) before the push block:
-`docker buildx create --use --name sync-release --driver docker-container --driver-opt image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c`.
-If buildx says `sync-release` already exists, it may be an older builder on
-an unpinned BuildKit: run `docker buildx rm sync-release` and create it
-again. Then `docker buildx inspect --bootstrap sync-release`, and
-`docker inspect -f '{{.Config.Image}}' buildx_buildkit_sync-release0` must
-print the pinned reference. The push block keeps buildx's builder list in
-your host config (`BUILDX_CONFIG`) while the logins go only to its
-temporary `DOCKER_CONFIG` (into which it copies only your Docker contexts'
-names and endpoints, `contexts/meta`, so buildx can reach the builder's
-engine; no credentials, no TLS keys), prints `docker buildx inspect sync-release`
-before the first login, stops if the builder is missing, and builds with
-`--builder sync-release`. Before the first token prompt it also stops
-unless `sync-release` is a single `docker-container` node named
-`sync-release0`, bootstraps it (this may pull the pinned image with the
-Docker Hub login your host config already has; no new credential, since
-the logins have not happened yet), and stops unless
-`buildx_buildkit_sync-release0` runs exactly the pinned reference; each
-stop tells you to run `docker buildx rm sync-release` and create the
-pinned builder again. Right before `docker buildx build`, after the
-logins, it checks the builder again the same way, without bootstrapping
-it, because the logins reach BuildKit only with the build; if it stops
-there, the `trap` has logged out, and you revoke both tokens. So the
-pinned BuildKit, and no other builder, receives the registry logins and
-pushes the image. The default builder (Docker Desktop's `docker`
-driver) uses the BuildKit built into Docker itself, which is updated
-with Docker, not by this pin; the push never uses it.
+image is pinned by tag and digest (`BUILDKIT_IMAGE`). Before the check the
+script creates it, after a `[y/N]`, when it is missing
+(`docker buildx create --use --name sync-release --driver docker-container`
+with the pinned image), and offers `docker buildx rm sync-release` and a new
+create when it runs another image. The push keeps buildx's builder list in
+your host config (`BUILDX_CONFIG`) while the logins go only to a temporary
+`DOCKER_CONFIG` (into which it copies only your Docker contexts' names and
+endpoints, `contexts/meta`, so buildx can reach the builder's engine; no
+credentials, no TLS keys), and builds with `--builder sync-release`. Before
+the first token prompt it stops unless `sync-release` is a single
+`docker-container` node named `sync-release0`, bootstraps it (this may pull
+the pinned image with the Docker Hub login your host config already has; no
+new credential, since the logins have not happened yet), and stops unless
+`buildx_buildkit_sync-release0` runs exactly the pinned reference; each stop
+tells you to run `docker buildx rm sync-release` and create the pinned
+builder again. Right before `docker buildx build`, after the logins, it
+checks the builder again the same way, without bootstrapping it, because
+the logins reach BuildKit only with the build; if it stops there, the
+cleanup has logged out, and you revoke both tokens. So the pinned BuildKit,
+and no other builder, receives the registry logins and pushes the image.
+The default builder (Docker Desktop's `docker` driver) uses the BuildKit
+built into Docker itself, which is updated with Docker, not by this pin;
+the push never uses it.
 
-Create the builder and run the push block with the same current Docker
-context (`docker context show` prints it): the block's `docker inspect`
-reads the engine of the current context, while the build runs on the engine
-the builder stored when it was created, so only then does the check look at
-the BuildKit that receives the logins.
+Create the builder and run the push with the same current Docker context
+(`docker context show` prints it; the script shows it before each token
+prompt): its `docker inspect` reads the engine of the current context, while
+the build runs on the engine the builder stored when it was created, so only
+then does the check look at the BuildKit that receives the logins.
 
-Create two tokens right before the push block, each with the shortest
-expiry offered (a custom date of the next day; never "No expiration"):
+Create two tokens right before the push, each with the shortest expiry
+offered (a custom date of the next day; never "No expiration"):
 
 - GitHub: a **Tokens (classic)** personal access token from
   `https://github.com/settings/tokens/new?scopes=write:packages` (that link
@@ -670,108 +525,52 @@ expiry offered (a custom date of the next day; never "No expiration"):
   generate it, check the scope list: only `write:packages` and
   `read:packages` may be ticked. GitHub's form can tick `repo` along with
   it: if `repo` is ticked, **untick `repo`**. A `repo` token could push
-  code and move tags. A fine-grained token (`github_pat_...`) is not an alternative: GHCR refuses
-  it with "The token provided does not match expected scopes". A classic
-  token can write every package your account can, so it is revoked right
-  after the push. The push block refuses a token that does not start with
-  `ghp_`, and asks GitHub for the token's scopes (`X-OAuth-Scopes` of
-  `https://api.github.com/user`, the token sent on stdin, never as a
-  command argument): it accepts only `write:packages`, alone or with the
-  `read:packages` it implies (GitHub may list either), refuses any other
-  scope set, and stops if it cannot check them.
+  code and move tags. A fine-grained token (`github_pat_...`) is not an
+  alternative: GHCR refuses it with "The token provided does not match
+  expected scopes". A classic token can write every package your account
+  can, so it is revoked right after the push. The script refuses a token
+  that does not start with `ghp_`, and asks GitHub for the token's scopes
+  (`X-OAuth-Scopes` of `https://api.github.com/user`, the token sent on
+  stdin, never as a command argument): it accepts only `write:packages`,
+  alone or with the `read:packages` it implies (GitHub may list either),
+  refuses any other scope set, and stops if it cannot check them.
 - Docker Hub: Account settings, Personal access tokens, "Read & Write" (not
   "Read, Write & Delete").
 
-**Before the push block**, note what your platform's credential helper
-lists (it prints registry URLs and user names, no secrets): Docker Desktop
-`docker-credential-desktop list`, Windows `docker-credential-wincred list`,
-macOS `docker-credential-osxkeychain list`. Look at
-`~/.docker/config.json` too.
+**Before the push block** runs, the script prints what your platform's
+credential helper lists (registry URLs and user names, no secrets): Docker
+Desktop `docker-credential-desktop list`, Windows
+`docker-credential-wincred list`, macOS `docker-credential-osxkeychain list`.
+Look at `~/.docker/config.json` too.
 
-Then push. The block checks the clone again (a resumed terminal must not
-push a stale one), and that `REL` is the release folder of `V` and neither
-`REL` nor `IMG` is a symlink, so the image is built only from your own
-`chmod 700` folder (a dry run's `REL` never reaches the push). The registry
-logins use a temporary `DOCKER_CONFIG` (never under `$REL`), and the `trap`
-is set before the first login so both logouts and the removal of the config
-run on every exit:
+Then the push. It requires the check marker for `M` and checks the clone
+again (a resumed run must not push a stale one), and that the folder is the
+release folder of `V` and nothing in it is a symlink, so the image is built
+only from your own `chmod 700` folder (a dry run never reaches the push).
+The registry logins use a temporary `DOCKER_CONFIG` (never under the
+release folder), and the cleanup is set before the first login so both
+logouts and the removal of the config run on every exit. It records
+`step6_token=requested` before the first prompt, pushes `X.Y.Z`, `X.Y`, `X`
+and `latest` to `ghcr.io/mosherw/sync-system-server` and
+`docker.io/moshewin/sync-system-server` in one build, and records the
+manifest-list `Digest:` both registries show (it is the same image).
 
-```sh
-( set -euo pipefail
-  export MSYS_NO_PATHCONV=1
-  [[ "$M" =~ ^[0-9a-f]{40}$ ]] || { echo 'set M (step 1)'; exit 1; }
-  [[ "$V" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+$ ]] || { echo 'set V=X.Y.Z'; exit 1; }
-  MAJOR="${BASH_REMATCH[1]}"; MINOR="${BASH_REMATCH[2]}"
-  [ -n "${REL:-}" ] && [ "${IMG:-}" = "$REL/image" ] || { echo 'set REL and IMG (Phase B setup)'; exit 1; }
-  [ "${REL:-}" = "$HOME/sync-release-$V" ] || { echo 'REL is not the release folder of V (Phase B setup)'; exit 1; }
-  [ -d "$REL" ] && [ ! -L "$REL" ] && [ ! -L "$IMG" ] || { echo 'REL is not a folder, or REL or IMG is a symlink (Phase B setup)'; exit 1; }
-  D="$IMG"; if command -v cygpath >/dev/null; then D="$(cygpath -m "$IMG")"; fi
-  [ "$(git -C "$D/src" rev-parse HEAD)" = "$M" ] || { echo 'the clone is not the release commit: run the check block again'; exit 1; }
-  [ -z "$(git -C "$D/src" status --porcelain --ignored)" ] || { echo 'the clone is not clean: run the check block again'; exit 1; }
-  # buildx keeps its builders in the host config; the logins go only to the temporary one
-  HOST_CFG="${DOCKER_CONFIG:-$HOME/.docker}"; if command -v cygpath >/dev/null; then HOST_CFG="$(cygpath -m "$HOST_CFG")"; fi
-  BX="${BUILDX_CONFIG:-$HOST_CFG/buildx}"; if command -v cygpath >/dev/null; then BX="$(cygpath -m "$BX")"; fi
-  export BUILDX_CONFIG="$BX"
-  CFG="$(mktemp -d)"; if command -v cygpath >/dev/null; then CFG="$(cygpath -m "$CFG")"; fi
-  export DOCKER_CONFIG="$CFG"
-  trap 'docker logout ghcr.io >/dev/null 2>&1 || true; docker logout docker.io >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
-  # the builder's docker context: names and endpoints only, no credentials or TLS keys
-  if [ -d "$HOST_CFG/contexts/meta" ]; then mkdir -p "$CFG/contexts" && cp -R "$HOST_CFG/contexts/meta" "$CFG/contexts/"; fi
-  docker buildx inspect sync-release || { echo 'no sync-release builder: create the pinned builder first'; exit 1; }
-  # one docker-container node, sync-release0, whose container runs the pinned BuildKit (the reference of every buildx create line)
-  BK='moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c'
-  NODES="$(DOCKER_CONFIG="$HOST_CFG" docker buildx inspect sync-release | tr -d '\r')" || NODES=''
-  [ "$(grep -c '^Endpoint:' <<<"$NODES")" = 1 ] && grep -Eq '^Driver: +docker-container$' <<<"$NODES" && grep -Eq '^Name: +sync-release0$' <<<"$NODES" || { echo 'sync-release is not one docker-container node sync-release0: run docker buildx rm sync-release and create the pinned builder again (step 6)'; exit 1; }
-  DOCKER_CONFIG="$HOST_CFG" docker buildx inspect --bootstrap sync-release >/dev/null || { echo 'cannot start sync-release: run docker buildx rm sync-release and create the pinned builder again (step 6)'; exit 1; }
-  RUN="$(DOCKER_CONFIG="$HOST_CFG" docker inspect --type container -f '{{.Config.Image}}' buildx_buildkit_sync-release0 | tr -d '\r')" || RUN=''
-  [ "$RUN" = "$BK" ] || { echo "sync-release runs [$RUN], not the pinned BuildKit: run docker buildx rm sync-release and create the pinned builder again (step 6)"; exit 1; }
-  read -rs -p 'GHCR classic token (write:packages): ' T; echo
-  case "$T" in ghp_*) ;; *) echo 'not a classic GitHub token (ghp_...): GHCR needs a classic token with write:packages'; exit 1 ;; esac
-  # the token's scopes, asked with the token on stdin (never in a process argument)
-  S="$(printf 'Authorization: token %s\n' "$T" | curl -fsS -D - -H @- https://api.github.com/user | tr -d '\r' | tr '[:upper:]' '[:lower:]' | sed -n 's/^x-oauth-scopes://p' | tr ', ' '\n\n' | sed '/^$/d' | sort | tr '\n' ' ')" || { echo 'cannot check the GHCR token scopes: stop'; exit 1; }
-  case "$S" in 'write:packages '|'read:packages write:packages ') ;; *) echo "the GHCR token has the scopes [$S], not only write:packages (and read:packages): revoke it"; exit 1 ;; esac
-  printf '%s' "$T" | docker login ghcr.io -u mosherw --password-stdin
-  unset T
-  read -rs -p 'Docker Hub token: ' T; echo
-  printf '%s' "$T" | docker login docker.io -u moshewin --password-stdin
-  unset T
-  # the logins reach BuildKit only with the build: check the builder again right before it
-  NODES="$(DOCKER_CONFIG="$HOST_CFG" docker buildx inspect sync-release | tr -d '\r')" || NODES=''
-  [ "$(grep -c '^Endpoint:' <<<"$NODES")" = 1 ] && grep -Eq '^Driver: +docker-container$' <<<"$NODES" && grep -Eq '^Name: +sync-release0$' <<<"$NODES" || { echo 'sync-release is not one docker-container node sync-release0: run docker buildx rm sync-release and create the pinned builder again (step 6)'; exit 1; }
-  RUN="$(DOCKER_CONFIG="$HOST_CFG" docker inspect --type container -f '{{.Config.Image}}' buildx_buildkit_sync-release0 | tr -d '\r')" || RUN=''
-  [ "$RUN" = "$BK" ] || { echo "sync-release runs [$RUN], not the pinned BuildKit: run docker buildx rm sync-release and create the pinned builder again (step 6)"; exit 1; }
-  docker buildx build --builder sync-release --platform linux/amd64,linux/arm64 --push \
-    -f "$D/src/apps/sync-server/Dockerfile" \
-    --label "org.opencontainers.image.version=$V" --label "org.opencontainers.image.revision=$M" \
-    -t "ghcr.io/mosherw/sync-system-server:$V" -t "ghcr.io/mosherw/sync-system-server:$MAJOR.$MINOR" \
-    -t "ghcr.io/mosherw/sync-system-server:$MAJOR" -t ghcr.io/mosherw/sync-system-server:latest \
-    -t "docker.io/moshewin/sync-system-server:$V" -t "docker.io/moshewin/sync-system-server:$MAJOR.$MINOR" \
-    -t "docker.io/moshewin/sync-system-server:$MAJOR" -t docker.io/moshewin/sync-system-server:latest \
-    "$D/src"
-  docker buildx imagetools inspect "ghcr.io/mosherw/sync-system-server:$V"
-  docker buildx imagetools inspect "docker.io/moshewin/sync-system-server:$V"
-)
-```
-
-Record the manifest-list `Digest:` both inspections print (it is the same
-image).
-
-After the block, run the same credential helper `list` and look at
-`~/.docker/config.json` again:
+After the push, the script prints the same credential helper lists again;
+look at `~/.docker/config.json` again:
 
 - `ghcr.io` must not be listed. If it is, run `docker logout ghcr.io`.
-- Any other entry that is new since the list before the push block: run
+- Any other entry that is new since the list before the push: run
   `docker logout <registry>` for it.
 - `index.docker.io` (`https://index.docker.io/v1/`) cannot be checked this
   way. Docker Desktop keeps its own Docker Hub sign-in under that key, and
-  the block's `docker login docker.io` can write the release token under
+  the push's `docker login docker.io` can write the release token under
   the same key, replacing it. So that entry cannot be told apart from a
   leftover release login, and comparing it with the list from before the
   push proves no logout. Do not run `docker logout docker.io` just to clear
   it: that signs Docker Desktop out and proves nothing either. **Revoking
   the Docker Hub token (below) is the control, and it is mandatory.**
-  - If Docker Desktop shows you signed out of Docker Hub after the block
-    (the block's logout removed the shared entry), sign in again from
+  - If Docker Desktop shows you signed out of Docker Hub after the push
+    (the cleanup's logout removed the shared entry), sign in again from
     Docker Desktop if you want; that is its own sign-in, not the release
     token.
   - If Docker Desktop still shows you signed in and you did not sign in
@@ -781,20 +580,21 @@ After the block, run the same credential helper `list` and look at
 
 Then **revoke both registry tokens** (GitHub, Settings, Developer settings,
 Personal access tokens, Tokens (classic); Docker Hub, Account settings,
-Personal access tokens). This is mandatory whatever the lists show: it
-makes any copy of a release token useless, wherever it was left.
+Personal access tokens) and type `yes`. This is mandatory whatever the lists
+show: it makes any copy of a release token useless, wherever it was left.
 
-Finally switch the host back from the release builder, so later builds do
-not keep running on a pinned BuildKit that ages: `docker buildx use default`
-(or the builder you used before, e.g. `desktop-linux`). Keep `sync-release`
-if the reader release follows; `docker buildx rm sync-release` otherwise.
+Finally the script offers to switch the host back from the release builder,
+so later builds do not keep running on a pinned BuildKit that ages:
+`docker buildx use default` (or the builder you used before, e.g.
+`desktop-linux`). Say No if the reader release follows; otherwise also run
+`docker buildx rm sync-release` when you no longer need it.
 
 ### 7. GitHub release notes
 
-Write `notes.md`: the version's section from `apps/sync-server/CHANGELOG.md`
-(the same text as in the packages' changelogs), then the three integrity
-lines kept from step 2 and the image's manifest-list digest from step 6, so
-users can pin and compare:
+The script writes `notes.md` in the release folder: the version's section
+from `apps/sync-server/CHANGELOG.md` at `M` (the same text as in the
+packages' changelogs), then the three integrity lines kept from step 2 and
+the image's manifest-list digest from step 6, so users can pin and compare:
 
 ```md
 **Verify**
@@ -808,9 +608,10 @@ npm `dist.integrity`:
 Image `ghcr.io/mosherw/sync-system-server:X.Y.Z` (and docker.io): `sha256:...`
 ```
 
-```sh
-gh release create "v$V" --title "v$V" --notes-file notes.md
-```
+It shows the notes and, after a `[y/N]`, runs
+`gh release create "v$V" --verify-tag --title "v$V" --notes-file notes.md`.
+`--verify-tag` refuses when the tag is not on origin. An existing release is
+left as it is.
 
 ### 8. After the release
 
@@ -823,17 +624,12 @@ gh release create "v$V" --title "v$V" --notes-file notes.md
   use "Require two-factor authentication and disallow tokens" (it would
   refuse the step 3 token) and never "Don't require two-factor
   authentication".
-- Every release: remove the release folder (the image clone is inside it),
-  and check that the npm Access Tokens page and both registries' token
-  lists hold nothing from this release.
-
-  ```sh
-  ( set -euo pipefail
-    [[ "${V:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'set V=X.Y.Z (Phase B setup)'; exit 1; }
-    [ "${REL:-}" = "$HOME/sync-release-$V" ] || { echo 'REL is not the release folder of V (Phase B setup)'; exit 1; }
-    rm -rf "$REL"
-  )
-  ```
+- Every release: check that the npm Access Tokens page and both
+  registries' token lists hold nothing from this release (type `yes`), then
+  the script removes the release folder (the image clone and the state file
+  are inside it) after a `[y/N]`. It removes exactly
+  `$HOME/sync-release-$V` of a valid version, never a symlink, and never by
+  a glob.
 
 ## Reader image release
 
@@ -850,27 +646,33 @@ in the build container with no credential. Only the maintainer runs it;
 agents never tag, push an image or create a release.
 
 **Blocked:** do not release the reader image until #27 and #28 are closed.
-The R1 block enforces it (`BLOCKERS`); for a later release, edit that list
-to the issues that block it, or leave it empty.
+R1 enforces it (`READER_BLOCKERS` in `scripts/release/sh/reader.sh`); for a
+later release, edit that list in a reviewed PR to the issues that block it,
+or leave it empty.
 
 The reader version is bumped by hand in a reviewed PR before this section
 is run: `apps/reader/package.json`, `READER_VERSION` in
 `apps/reader/src/config/version.ts` and a `## X.Y.Z` entry in
 `apps/reader/CHANGELOG.md` (see [`docs/versioning.md`](docs/versioning.md#the-reading-app)).
-Set these in your shell first (none of them is a secret). `RV` and `RM` are
-the reader's own names, so they never mix with the packages' `V` and `M`:
+Check out the commit you tag (`RM`, normally the current `origin/main`) in a
+clean clone and run, from its root:
 
 ```sh
-export RV=1.0.0                # the reader version on main (apps/reader/package.json)
-export REL="$(mktemp -d)"      # outside the repo: R2's bundle and outputs
-export IMG="$(mktemp -d)"      # outside the repo: the fresh clone of R3 and R4
+bash scripts/release/release.sh reader --version X.Y.Z [--commit <RM>]
 ```
+
+`RV` and `RM` are the reader's own names, so they never mix with the
+packages' `V` and `M`. The reader has its own release folder,
+`$HOME/sync-release-reader-$RV` (with `image/` for the R3 and R4 clone),
+with the same guards as the server's and its own state file.
 
 Optional, before R1: run the [reader dry run](#reader-dry-run-qa) on
 `main` at the commit you will tag, so a broken build is found before the
 public tag exists.
 
 ### R0. First reader release only
+
+The script asks whether this is the first reader release (default No):
 
 - The Docker Hub repository `moshewin/sync-system-reader` exists and is
   public (create it by hand under your Docker Hub **username** `moshewin`).
@@ -882,76 +684,26 @@ public tag exists.
 ### R1. Tag on the host
 
 With your normal git credentials; nothing goes into a container. `RM` is
-the commit to tag: unless you set it, it is the current `origin/main`. The
-block checks that `RM` is on `origin/main` and carries the reader version,
-then checks every blocker issue: it must be closed as completed, and the
-merge commit of every pull request that closed it must be in `RM`. An issue
-closed without a pull request asks you to confirm by hand. An issue closed
-as anything but completed (`NOT_PLANNED`, `DUPLICATE`) stops the block,
-unless you list it in `ACCEPT_UNFIXED` (for example
-`ACCEPT_UNFIXED=28`) after deciding that the release does not need it.
-
-```sh
-( set -euo pipefail
-  BLOCKERS="27 28"
-  [[ "$RV" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'set RV=X.Y.Z'; exit 1; }
-  git fetch origin
-  RM="${RM:-$(git rev-parse origin/main)}"
-  [[ "$RM" =~ ^[0-9a-f]{40}$ ]] || { echo 'RM is not a full commit id'; exit 1; }
-  git merge-base --is-ancestor "$RM" origin/main || { echo 'RM is not on origin/main'; exit 1; }
-  git show "$RM:apps/reader/package.json" | grep -q "\"version\": \"$RV\"" || { echo "the reader is not $RV at RM"; exit 1; }
-  git show "$RM:apps/reader/package.json" | grep -q '"private": true' || { echo 'the reader is not private at RM'; exit 1; }
-  git show "$RM:apps/reader/src/config/version.ts" | grep -qF "READER_VERSION = '$RV';" || { echo "READER_VERSION is not $RV at RM"; exit 1; }
-  git show "$RM:apps/reader/CHANGELOG.md" | grep -qx "## $RV" || { echo "apps/reader/CHANGELOG.md has no ## $RV at RM"; exit 1; }
-  for n in $BLOCKERS; do
-    S="$(gh issue view "$n" --json state,stateReason --jq '.state + " " + (.stateReason // "")')"
-    echo "#$n: $S"
-    [ "${S%% *}" = CLOSED ] || { echo "#$n is open: the reader is not released yet"; exit 1; }
-    if [ "$S" != 'CLOSED COMPLETED' ]; then
-      case " ${ACCEPT_UNFIXED:-} " in
-        *" $n "*) echo "#$n accepted without a fix (ACCEPT_UNFIXED)"; continue ;;
-        *) echo "#$n was not closed as completed; set ACCEPT_UNFIXED=$n only if the release does not need it"; exit 1 ;;
-      esac
-    fi
-    PRS="$(gh issue view "$n" --json closedByPullRequestsReferences --jq '.closedByPullRequestsReferences[].url')"
-    if [ -z "$PRS" ]; then
-      echo "#$n was closed without a pull request: check by hand that its fix is in $RM"
-      read -r -p "Type yes if the fix for #$n is in $RM: " OK
-      [ "$OK" = yes ] || { echo 'not confirmed'; exit 1; }
-    fi
-    for p in $PRS; do
-      MC="$(gh pr view "$p" --json mergeCommit --jq '.mergeCommit.oid // ""')"
-      [[ "$MC" =~ ^[0-9a-f]{40}$ ]] || { echo "$p (closes #$n) is not merged"; exit 1; }
-      git merge-base --is-ancestor "$MC" "$RM" || { echo "$p (closes #$n) is not in $RM"; exit 1; }
-      echo "#$n: $p merged as $MC, which is in RM"
-    done
-  done
-  if git rev-parse -q --verify "refs/tags/reader-v$RV" >/dev/null; then echo "reader-v$RV exists locally"; exit 1; fi
-  if git ls-remote --exit-code --tags origin "refs/tags/reader-v$RV" >/dev/null; then echo "reader-v$RV exists on origin"; exit 1; fi
-  git tag -a "reader-v$RV" "$RM" -m "reader-v$RV"
-  git push origin "refs/tags/reader-v$RV"
-  echo "export RM=$RM"
-)
-```
-
-Run the printed `export RM=...` line: R2 to R4 check every build against
-this commit. The block pushes only that one tag.
+the commit to tag: `--commit`, or else the current `origin/main`. The script
+checks that `RM` is on `origin/main` and carries the reader version (the
+three version files, and `private: true`), then checks every blocker issue:
+it must be closed as completed, and the merge commit of every pull request
+that closed it must be in `RM`. An issue closed without a pull request asks
+you to confirm by hand (type `yes`). An issue closed as anything but
+completed (`NOT_PLANNED`, `DUPLICATE`) stops the run, unless you pass it
+with `--accept-unfixed` (for example `--accept-unfixed 28`) after deciding
+that the release does not need it. Then, with `HEAD` at `RM` and after a
+`[y/N]`, it creates `reader-v$RV` on `RM` and pushes only that one tag.
 
 ### R2. Checks in the build container (no credential)
 
-Run the **[step 2](#2-build-container-no-credential)** block unchanged
-(full install, audit, lint, typecheck, tests with Redis, build and smoke of
-the tagged commit), pointed at the reader tag:
-
-```sh
-export REF="reader-v$RV" M="$RM" MODE=check
-```
-
-It must finish green. `MODE=check` runs install, audit, lint, typecheck,
-tests with Redis, build and smoke, and packs or compares no npm package, so
-it does not depend on whether `packages/*` changed since their last release.
-The npm integrity check against the registry (#92) belongs to the packages
-release and its [dry run](#dry-run-qa) only. Then run `unset REF M MODE`.
+The [step 2](#2-build-container-no-credential) build (full install, audit,
+lint, typecheck, tests with Redis, build and smoke of the tagged commit),
+on the reader tag, with `MODE=check`. It must finish green. `MODE=check`
+packs or compares no npm package, so it does not depend on whether
+`packages/*` changed since their last release. The npm integrity check
+against the registry (#92) belongs to the packages release and its
+[dry run](#dry-run-qa) only.
 
 ### R3. Check the image (no credential)
 
@@ -959,48 +711,13 @@ Builds `linux/amd64` from a fresh clone of the tag and checks the running
 container: the commit, a clean tree, `/health` with the tag's version, a
 non-root user, no source maps, and the labels. Then it builds `linux/arm64`
 (build only). Only when every check passed does it write `RM` to
-`$IMG/checked`, which R4 requires. The container gets no environment
+`image/checked`, which R4 requires. The container gets no environment
 variable, no mount and no credential.
 
-```sh
-( set -euo pipefail
-  export MSYS_NO_PATHCONV=1
-  [[ "$RV" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'set RV=X.Y.Z'; exit 1; }
-  [[ "$RM" =~ ^[0-9a-f]{40}$ ]] || { echo 'set RM (R1)'; exit 1; }
-  SRC_URL="${SRC_URL:-https://github.com/MosheRW/sync-system.git}"; REF="${REF:-reader-v$RV}"
-  D="$IMG"; if command -v cygpath >/dev/null; then D="$(cygpath -m "$IMG")"; fi
-  rm -rf "$D/src" "$D/checked"
-  git clone --quiet --branch "$REF" --depth 1 "$SRC_URL" "$D/src"
-  [ "$(git -C "$D/src" rev-parse HEAD)" = "$RM" ] || { echo 'the clone is not the reader commit'; exit 1; }
-  [ -z "$(git -C "$D/src" status --porcelain --ignored)" ] || { echo 'the clone is not clean'; exit 1; }
-  docker buildx build --platform linux/amd64 --load -f "$D/src/apps/reader/Dockerfile" \
-    --label "org.opencontainers.image.version=$RV" --label "org.opencontainers.image.revision=$RM" \
-    -t "sync-reader-check:$RV" "$D/src"
-  trap 'docker rm -f sync-reader-health >/dev/null 2>&1 || true' EXIT
-  docker run -d --name sync-reader-health "sync-reader-check:$RV" >/dev/null
-  H=''
-  for attempt in 1 2 3 4 5 6 7 8 9 10; do
-    if H="$(docker exec sync-reader-health node -e "fetch('http://127.0.0.1:8080/health').then(r=>r.text()).then(t=>console.log(t))" 2>/dev/null)"; then break; fi
-    sleep 1
-  done
-  echo "$H"
-  echo "$H" | grep -qx "{\"status\":\"ok\",\"version\":\"$RV\"}" || { echo '/health version is not the tag'; exit 1; }
-  [ "$(docker exec sync-reader-health id -u)" != 0 ] || { echo 'the image runs as root'; exit 1; }
-  [ -z "$(docker exec sync-reader-health find /app/dist /app/dist-server -name '*.map')" ] || { echo 'the image has source maps'; exit 1; }
-  docker inspect -f '{{json .Config.Labels}}' "sync-reader-check:$RV"
-  [ "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "sync-reader-check:$RV")" = "$RM" ] || { echo 'wrong revision label'; exit 1; }
-  docker buildx build --platform linux/arm64 -f "$D/src/apps/reader/Dockerfile" "$D/src"
-  echo "$RM" > "$D/checked"
-  echo "R3 passed for $RM"
-)
-```
-
 The arm64 build runs under emulation and takes several minutes. R4 pushes
-with the pinned `sync-release` builder, so create it before R3 when it does
-not exist yet, and check it as in
-[step 6](#6-the-server-image-on-the-host) (R3 then builds on it too):
-`docker buildx create --use --name sync-release --driver docker-container --driver-opt image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c`.
-Optional: if a scanner is installed, run
+with the pinned `sync-release` builder; the script creates and checks it
+before R3 as in [step 6](#6-the-server-image-on-the-host) (R3 then builds on
+it too). Optional: if a scanner is installed, run
 `docker scout cves --only-severity critical,high "sync-reader-check:$RV"`
 and keep the result with the release notes draft.
 
@@ -1013,157 +730,95 @@ Create two tokens, each with the shortest expiry offered:
   ticks only `write:packages`). Before you generate it, check the scope
   list: only `write:packages` (and the `read:packages` it implies) may be
   ticked. GitHub's form can tick `repo` along with it; if `repo` is ticked,
-  untick it. A `repo` token could push code and move tags. The push block
-  checks the scopes with GitHub as in
+  untick it. A `repo` token could push code and move tags. The script
+  checks the prefix and the scopes with GitHub as in
   [step 6](#6-the-server-image-on-the-host) and refuses anything else.
 - A Docker Hub personal access token with "Read & Write" (not "Read, Write
   & Delete"). Docker Hub tokens are account-wide: this one can also push
   the server image until you revoke it.
 
-Then push. The block refuses to run unless R3 passed for `RM` on this clone
-(`$IMG/checked`), and checks the clone's commit and clean tree again before
-the first login. Before the first token prompt it checks the
-`sync-release` builder as step 6 does (one `docker-container` node
-running the pinned BuildKit) and stops otherwise, and checks it again
-right before `docker buildx build`. The logins use a temporary
-`DOCKER_CONFIG`, and the `trap` is set before the first login so both
-logouts and the removal of the config run on every exit:
+Then the push: the same code as step 6's, for the reader image. It refuses
+to run unless R3 passed for `RM` on this clone (`image/checked`), checks
+the clone's commit and clean tree again before the first login, and checks
+the `sync-release` builder before the first token prompt and again right
+before `docker buildx build`. The logins use a temporary `DOCKER_CONFIG`,
+and the cleanup is set before the first login so both logouts and the
+removal of the config run on every exit. It records the manifest-list
+digest.
 
-```sh
-( set -euo pipefail
-  export MSYS_NO_PATHCONV=1
-  [[ "$RM" =~ ^[0-9a-f]{40}$ ]] || { echo 'set RM (R1)'; exit 1; }
-  [[ "$RV" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+$ ]] || { echo 'set RV=X.Y.Z'; exit 1; }
-  MAJOR="${BASH_REMATCH[1]}"; MINOR="${BASH_REMATCH[2]}"
-  D="$IMG"; if command -v cygpath >/dev/null; then D="$(cygpath -m "$IMG")"; fi
-  [ -f "$D/checked" ] && [ "$(tail -n 1 "$D/checked")" = "$RM" ] || { echo 'R3 has not passed for RM: run R3 first'; exit 1; }
-  [ "$(git -C "$D/src" rev-parse HEAD)" = "$RM" ] || { echo 'the clone is not the reader commit'; exit 1; }
-  [ -z "$(git -C "$D/src" status --porcelain --ignored)" ] || { echo 'the clone is not clean'; exit 1; }
-  # buildx keeps its builders in the host config; the logins go only to the temporary one
-  HOST_CFG="${DOCKER_CONFIG:-$HOME/.docker}"; if command -v cygpath >/dev/null; then HOST_CFG="$(cygpath -m "$HOST_CFG")"; fi
-  BX="${BUILDX_CONFIG:-$HOST_CFG/buildx}"; if command -v cygpath >/dev/null; then BX="$(cygpath -m "$BX")"; fi
-  export BUILDX_CONFIG="$BX"
-  CFG="$(mktemp -d)"; if command -v cygpath >/dev/null; then CFG="$(cygpath -m "$CFG")"; fi
-  export DOCKER_CONFIG="$CFG"
-  trap 'docker logout ghcr.io >/dev/null 2>&1 || true; docker logout docker.io >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
-  # the builder's docker context: names and endpoints only, no credentials or TLS keys
-  if [ -d "$HOST_CFG/contexts/meta" ]; then mkdir -p "$CFG/contexts" && cp -R "$HOST_CFG/contexts/meta" "$CFG/contexts/"; fi
-  docker buildx inspect sync-release || { echo 'no sync-release builder: create the pinned builder first'; exit 1; }
-  # one docker-container node, sync-release0, whose container runs the pinned BuildKit (the reference of every buildx create line)
-  BK='moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c'
-  NODES="$(DOCKER_CONFIG="$HOST_CFG" docker buildx inspect sync-release | tr -d '\r')" || NODES=''
-  [ "$(grep -c '^Endpoint:' <<<"$NODES")" = 1 ] && grep -Eq '^Driver: +docker-container$' <<<"$NODES" && grep -Eq '^Name: +sync-release0$' <<<"$NODES" || { echo 'sync-release is not one docker-container node sync-release0: run docker buildx rm sync-release and create the pinned builder again (step 6)'; exit 1; }
-  DOCKER_CONFIG="$HOST_CFG" docker buildx inspect --bootstrap sync-release >/dev/null || { echo 'cannot start sync-release: run docker buildx rm sync-release and create the pinned builder again (step 6)'; exit 1; }
-  RUN="$(DOCKER_CONFIG="$HOST_CFG" docker inspect --type container -f '{{.Config.Image}}' buildx_buildkit_sync-release0 | tr -d '\r')" || RUN=''
-  [ "$RUN" = "$BK" ] || { echo "sync-release runs [$RUN], not the pinned BuildKit: run docker buildx rm sync-release and create the pinned builder again (step 6)"; exit 1; }
-  read -rs -p 'GHCR token (write:packages only): ' T; echo
-  # the token's scopes, asked with the token on stdin (never in a process argument)
-  S="$(printf 'Authorization: token %s\n' "$T" | curl -fsS -D - -H @- https://api.github.com/user | tr -d '\r' | tr '[:upper:]' '[:lower:]' | sed -n 's/^x-oauth-scopes://p' | tr ', ' '\n\n' | sed '/^$/d' | sort | tr '\n' ' ')" || { echo 'cannot check the GHCR token scopes: stop'; exit 1; }
-  case "$S" in 'write:packages '|'read:packages write:packages ') ;; *) echo "the GHCR token has the scopes [$S], not only write:packages (and read:packages): revoke it"; exit 1 ;; esac
-  printf '%s' "$T" | docker login ghcr.io -u mosherw --password-stdin
-  unset T
-  read -rs -p 'Docker Hub token: ' T; echo
-  printf '%s' "$T" | docker login docker.io -u moshewin --password-stdin
-  unset T
-  # the logins reach BuildKit only with the build: check the builder again right before it
-  NODES="$(DOCKER_CONFIG="$HOST_CFG" docker buildx inspect sync-release | tr -d '\r')" || NODES=''
-  [ "$(grep -c '^Endpoint:' <<<"$NODES")" = 1 ] && grep -Eq '^Driver: +docker-container$' <<<"$NODES" && grep -Eq '^Name: +sync-release0$' <<<"$NODES" || { echo 'sync-release is not one docker-container node sync-release0: run docker buildx rm sync-release and create the pinned builder again (step 6)'; exit 1; }
-  RUN="$(DOCKER_CONFIG="$HOST_CFG" docker inspect --type container -f '{{.Config.Image}}' buildx_buildkit_sync-release0 | tr -d '\r')" || RUN=''
-  [ "$RUN" = "$BK" ] || { echo "sync-release runs [$RUN], not the pinned BuildKit: run docker buildx rm sync-release and create the pinned builder again (step 6)"; exit 1; }
-  docker buildx build --builder sync-release --platform linux/amd64,linux/arm64 --push \
-    -f "$D/src/apps/reader/Dockerfile" \
-    --label "org.opencontainers.image.version=$RV" --label "org.opencontainers.image.revision=$RM" \
-    -t "ghcr.io/mosherw/sync-system-reader:$RV" -t "ghcr.io/mosherw/sync-system-reader:$MAJOR.$MINOR" \
-    -t "ghcr.io/mosherw/sync-system-reader:$MAJOR" -t ghcr.io/mosherw/sync-system-reader:latest \
-    -t "docker.io/moshewin/sync-system-reader:$RV" -t "docker.io/moshewin/sync-system-reader:$MAJOR.$MINOR" \
-    -t "docker.io/moshewin/sync-system-reader:$MAJOR" -t docker.io/moshewin/sync-system-reader:latest \
-    "$D/src"
-  docker buildx imagetools inspect "ghcr.io/mosherw/sync-system-reader:$RV"
-  docker buildx imagetools inspect "docker.io/moshewin/sync-system-reader:$RV"
-)
-```
-
-Record the manifest-list `Digest:` both inspections print (it is the same
-image). Then check that no registry login is left on the host and **revoke
-both registry tokens**, exactly as after
-[step 6](#6-the-server-image-on-the-host)'s push.
+Then check that no registry login is left on the host and **revoke both
+registry tokens**, exactly as after
+[step 6](#6-the-server-image-on-the-host)'s push; the script waits for
+`yes`.
 
 ### R5. GitHub release
 
-Write `notes.md`: the `## RV` section of `apps/reader/CHANGELOG.md`, then
-the image's manifest-list digest from R4:
+The script writes `notes.md`: the `## RV` section of
+`apps/reader/CHANGELOG.md` at `RM`, then the image's manifest-list digest
+from R4:
 
 ```md
 Image `ghcr.io/mosherw/sync-system-reader:X.Y.Z` (and docker.io): `sha256:...`
 ```
 
-```sh
-gh release create "reader-v$RV" --verify-tag --latest=false --title "Reader $RV" --notes-file notes.md
-```
-
+After a `[y/N]` it runs
+`gh release create "reader-v$RV" --verify-tag --latest=false --title "Reader $RV" --notes-file notes.md`.
 `--verify-tag` refuses when `reader-v$RV` is not on origin (instead of
 creating it on the default branch), and `--latest=false` keeps the
 packages' release as "Latest".
 
 ### R6. After the reader release
 
-- [ ] First release only: set the GHCR package `sync-system-reader` public
-      (GitHub, Packages, Package settings).
 - [ ] Pull by tag works anonymously from both registries, and the digests
-      equal R4's:
-
-```sh
-( set -euo pipefail
-  export MSYS_NO_PATHCONV=1
-  CFG="$(mktemp -d)"; if command -v cygpath >/dev/null; then CFG="$(cygpath -m "$CFG")"; fi
-  export DOCKER_CONFIG="$CFG"
-  trap 'rm -rf "$DOCKER_CONFIG"' EXIT
-  for ref in "ghcr.io/mosherw/sync-system-reader:$RV" "docker.io/moshewin/sync-system-reader:$RV"; do
-    docker pull --quiet "$ref" >/dev/null
-    echo "$ref $(docker buildx imagetools inspect "$ref" --format '{{json .Manifest.Digest}}')"
-  done
-)
-```
-
+      equal R4's: the script pulls both in a temporary, empty
+      `DOCKER_CONFIG` (removed on exit) and compares them with the recorded
+      digest.
+- [ ] First release only: set the GHCR package `sync-system-reader` public
+      (GitHub, Packages, Package settings); the script asks.
 - [ ] Both registry tokens revoked; no `ghcr.io` or `index.docker.io` login
-      left in the credential helper or `~/.docker/config.json`.
-- [ ] `rm -rf "$IMG" "$REL"`.
-- [ ] Switch the host back from the release builder: `docker buildx use default`
-      (or the builder you used before), or `docker buildx rm sync-release`.
+      left in the credential helper or `~/.docker/config.json` (type `yes`).
+- [ ] The script removes `$HOME/sync-release-reader-$RV` after a `[y/N]`.
+- [ ] Switch the host back from the release builder: the script offers
+      `docker buildx use default` (or use the builder you used before), or
+      run `docker buildx rm sync-release`.
 
 ### Reader dry run (QA)
 
-R3 without a tag, a token, a login or a push. From the repo, on the PR's
-branch, with the reader version that branch sets:
+R1's version-file checks, R2 and R3 without a tag, a token, a login or a
+push. From the repo, on the PR's branch (committed: the dry run clones it):
 
 ```sh
-export RV=1.0.0 IMG="$(mktemp -d)"
-export REF="$(git rev-parse --abbrev-ref HEAD)" RM="$(git rev-parse HEAD)"
-export SRC_URL="file://$(if command -v cygpath >/dev/null; then cygpath -m "$(pwd)"; else pwd; fi)"
+bash scripts/release/release.sh reader --dry-run
 ```
 
-Then run the **R3** block (the branch must be committed: the block clones
-it). It builds `linux/amd64`, checks `/health`, the user and the labels,
-and builds `linux/arm64`. Never run R1, R4 or R5 in a dry run. Afterwards:
-`unset REF RM SRC_URL` and `rm -rf "$IMG"`.
+It reads `RV` from `apps/reader/package.json` at `HEAD`, runs R2 with
+`MODE=check` on the branch, then R3 from your local clone (`file://` with
+the `cygpath -m` form in Git Bash) in a `mktemp -d` folder that it removes
+on exit. It builds `linux/amd64`, checks `/health`, the user and the
+labels, and builds `linux/arm64`. It never runs R1's tag, R4 or R5.
 
-Then run the container smoke of the mounted folder (#177) against the same
-code: `bash apps/reader/tools/smoke/mounted-resources.sh` builds the image
-and must end with `PASS`. It also prints the memory peak of a folder at the
-limits; it must stay under 200 MiB (`--memory 256m`).
+Then it runs the container smoke of the mounted folder (#177) against the
+image R3 just built and checked: `IMAGE=sync-reader-check:X.Y.Z bash
+apps/reader/tools/smoke/mounted-resources.sh`, with `MSYS_NO_PATHCONV`
+unset (the smoke sets it itself for `docker`), builds nothing and must end
+with `PASS`. It also prints the memory peak of a folder
+at the limits; it must stay under 200 MiB (`--memory 256m`).
 
 ## Dry run (QA)
 
 The same steps without a tag, a token, a login, a push or a publish (AC54).
-From the repo, on the release PR's branch:
+From the repo, on the release PR's branch (committed: the dry run clones
+it):
 
 ```sh
-export V=1.0.0 REL="$(mktemp -d)"    # never the release folder of the same V
-export IMG="$REL/image"
-export REF="$(git rev-parse --abbrev-ref HEAD)" M="$(git rev-parse HEAD)" MODE=dry-run
+bash scripts/release/release.sh phase-b --dry-run
 ```
 
-1. Run the **step 2** block. With `MODE=dry-run` the build container runs
+It reads `V` from the four `package.json` files at `HEAD` (they must
+agree) and works in a new `mktemp -d` folder, never the release folder of
+the same `V`:
+
+1. **Step 2** with `MODE=dry-run` on the branch. The build container runs
    `pnpm release:dry-run` (no token, no `.npmrc`) and prints the three
    integrity lines. For each checked tarball it first asks
    `https://registry.npmjs.org` whether that exact version is published
@@ -1177,18 +832,41 @@ export REF="$(git rev-parse --abbrev-ref HEAD)" M="$(git rev-parse HEAD)" MODE=d
    - A **registry error** (network, timeout, any other status, a bad
      answer) fails the run too; re-run it later. So does
      `NODE_TLS_REJECT_UNAUTHORIZED=0`. Never treat a failed run as passed.
-2. Run the **step 4** block up to the token prompt, answer `yes` to the
-   integrity question, then abort at `npm token:` with Ctrl-D (no token
-   involved). `docker ps -a --filter name=sync-release-publish` must then
-   list no container.
-3. Run step 6's **check** block from your local clone instead of GitHub:
-   `export SRC_URL="file://$(if command -v cygpath >/dev/null; then cygpath -m "$(pwd)"; else pwd; fi)"`
-   first. Git Bash needs the `cygpath -m` form because the block sets
-   `MSYS_NO_PATHCONV=1`. The block then clones `$REF`, checks `M`, builds
+2. **Step 4** up to the token: the same checks in the publish container,
+   the integrity question auto-answered (and printed), no token prompt.
+   Then `docker ps -a --filter name=sync-release-publish` must list no
+   container.
+3. **Step 6's check** from your local clone instead of GitHub: `file://`
+   with the `cygpath -m` form in Git Bash (the script sets
+   `MSYS_NO_PATHCONV=1`). It clones the branch, checks `M`, builds
    `linux/amd64` with `--load` and checks that `/health` reports `V`. It
-   accepts this `REL` only with `MODE=dry-run` and the `TMPDIR` that
-   `mktemp -d` used, so run it in the same terminal as the export lines
-   above. Do not run the push block.
+   accepts only its own `mktemp -d` folder. It never pushes.
+4. The release notes draft, printed; the GitHub release is skipped.
+
+## Manual recovery
+
+- **Resume:** run the same command again (see
+  [Running the script](#running-the-script)); it starts at the first step
+  not recorded as done.
+- **A stuck container:** `docker rm -f sync-release-publish` (step 4),
+  `docker rm -f sync-release-build sync-release-redis` and
+  `docker network rm sync-release-net` (step 2),
+  `docker rm -f sync-release-health` or `sync-reader-health` (the image
+  checks). The script's cleanup does this on every exit; do it by hand only
+  after a killed terminal.
+- **Tokens:** if in doubt, revoke every token created for this release
+  (npmjs.com Access Tokens; GitHub Tokens (classic); Docker Hub Personal
+  access tokens) and create new ones when the script asks.
+- **The builder:** `docker buildx use default` switches the host back;
+  `docker buildx rm sync-release` removes the release builder (the script
+  creates it again on the pin when needed).
+- **A damaged state file:** the script stops and names the line. Look at
+  `$HOME/sync-release-$V/state` (or the reader's) by hand: it holds only
+  `key=value` lines, never a secret. Compare it with reality (the tag on
+  origin, the packages on npm, the image digests, the GitHub release), fix
+  or remove the wrong line, and run again. To start over, remove the whole
+  release folder by hand; a token still `requested` there means: revoke it
+  first.
 
 ## Residual risk
 
@@ -1206,6 +884,12 @@ export REF="$(git rev-parse --abbrev-ref HEAD)" M="$(git rev-parse HEAD)" MODE=d
   minutes (step 5). A host compromised during those minutes could use it.
 - Registry tokens are exposed the same way, briefly, on the host; they are
   scoped, short-lived and revoked after the release.
+- The script's own checks (that it is the reviewed, unmodified code of the
+  clone you are in, at the released commit, in an unchanged shell) catch
+  mistakes, not malice: a modified script, or a shell or `PATH` that someone
+  else controls, could skip or fake them. They are not a defence against a
+  compromised host. Run it yourself, from a clean clone at the commit you
+  release, in a fresh terminal.
 
 ## Known limits
 
@@ -1260,3 +944,8 @@ export REF="$(git rev-parse --abbrev-ref HEAD)" M="$(git rev-parse HEAD)" MODE=d
   `packageManager` pins (the one ADR 0021 verified the flag with), and stop
   without packing otherwise, for example when a global pnpm of another
   version is on `PATH` (#69).
+- The release scripts are bash. They run on the host and need Git Bash on
+  Windows; the static tests of `scripts/release/release-sh.test.ts` always
+  run, the behavioural ones run where `bash` is Git Bash or a Linux bash
+  (`RELEASE_SH_BASH_TESTS=1` on Windows), and the Docker-backed dry run only
+  with `RELEASE_DRY_RUN_DOCKER=1`.
