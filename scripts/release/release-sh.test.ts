@@ -560,6 +560,8 @@ describe('inherited variables (C2, L9)', () => {
       'BUILDX_CONFIG',
       'COREPACK_ENABLE_DOWNLOAD_PROMPT',
       'BASH_REMATCH',
+      // only in the environment of the reader dry run's smoke (env -u ... IMAGE=...)
+      'IMAGE',
     ]);
     const code = codeLines(script)
       .join('\n')
