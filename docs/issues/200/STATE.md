@@ -1,12 +1,12 @@
 # State: #200 feat: interactive release scripts for the maintainer
 - Path: full
-- Phase: implementation
+- Phase: validation
 - Branch: feat/200-interactive-release-scripts
 - PR: #201 (ready for review, base chore/devops-agent)
 - Plan approved by user: yes
 - Security-sensitive: yes
-- Review rounds: 0
-- Last updated by: engineer
+- Review rounds: 1
+- Last updated by: qa
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - pm gate1-update: sonnet (default) → DONE
@@ -15,6 +15,7 @@
 - architect revise-1: opus (rule) → DONE (all 12 security controls adopted, none declined; see architecture.md "Security")
 - security plan round 2: opus (rule) → PASS
 - engineer implement: opus (Implementer model) → DONE (resumed twice after API rate-limit stops; chunks 1-11 pushed)
+- qa review r1: opus (NEXT_MODEL) → FAIL (4 blocking: phase-a host pnpm and reader dry-run smoke fail in Git Bash under MSYS_NO_PATHCONV; D1 cannot pass; y/N missing before local builds and subfolder deletes vs spec AC)
 ## Open questions
 - none
 ## Gate 2 decisions (user)
