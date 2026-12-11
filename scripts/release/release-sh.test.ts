@@ -1882,7 +1882,7 @@ describe(
     skip: !dockerDryRun || !runBash,
   },
   () => {
-    it('D1: reader --dry-run and phase-b --dry-run pass on a throwaway clone of HEAD', (t) => {
+    it('D1: reader --dry-run passes and phase-b --dry-run passes or stops at #92 on a throwaway clone of HEAD', (t) => {
       const info = spawnSync('docker', ['info'], { encoding: 'utf8' });
       if (info.status !== 0) {
         t.skip('docker info failed: no Docker here');
@@ -1904,7 +1904,17 @@ describe(
             input: '',
             encoding: 'utf8',
           });
-          assert.equal(result.status, 0, `${args.join(' ')}:\n${result.stdout}${result.stderr}`);
+          const out = `${result.stdout}${result.stderr}`;
+          // HEAD's version is already on npm on every branch except a release PR
+          // between Phase A and publish, so phase-b's dry run stops at the #92
+          // check, which comes after install, audit, lint, typecheck, test, build
+          // and smoke (#201 Q3b). Any other result fails.
+          const stoppedAt92 =
+            args[0] === 'phase-b' &&
+            result.status === 1 &&
+            out.includes('the published tarball differs from this checkout') &&
+            out.includes('the build container failed (MODE=dry-run)');
+          assert.ok(result.status === 0 || stoppedAt92, `${args.join(' ')}:\n${out}`);
         }
         assert.deepEqual(readdirSync(s.tmp), []);
       } finally {
