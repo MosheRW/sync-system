@@ -28,7 +28,7 @@ phase_a_main() {
     say "$CHANGESETS"
     [ -x node_modules/.bin/changeset ] || die 'the changesets CLI is not installed: run pnpm install first'
     confirm 'Run pnpm changeset version (bumps the fixed group and writes the changelogs)?' || die 'stopped before the version bump'
-    pnpm changeset version || die 'pnpm changeset version failed'
+    env -u MSYS_NO_PATHCONV pnpm changeset version || die 'pnpm changeset version failed'
     git diff --stat || die 'git diff failed'
     NEWV="$(fixed_group_version)" || die 'the four package versions differ'
     check_version "$NEWV"
@@ -132,7 +132,7 @@ phase_a_dry_run() {
     say 'no pending changeset in .changeset/ (a live run needs one, or the version commit at HEAD)'
   fi
   if [ -x node_modules/.bin/changeset ]; then
-    pnpm changeset status || die 'pnpm changeset status failed'
+    env -u MSYS_NO_PATHCONV pnpm changeset status || die 'pnpm changeset status failed'
   else
     skip 'pnpm changeset status (dependencies not installed: pnpm install)'
   fi

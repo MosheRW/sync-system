@@ -1285,6 +1285,16 @@ describe('the host runs no project code (S6, C11)', () => {
       assert.ok(!projectCode.test(stripped), line.trim());
     }
   });
+
+  it('sh/phase-a.sh: every host pnpm runs without MSYS_NO_PATHCONV (Git Bash, #201 Q1)', () => {
+    const pnpmLines = hostLines(fileText('sh/phase-a.sh')).filter((line) =>
+      /(^|[\s;|&(])pnpm\s/.test(line),
+    );
+    assert.ok(pnpmLines.length >= 2, pnpmLines.join('\n'));
+    for (const line of pnpmLines) {
+      assert.match(line.trim(), /^env -u MSYS_NO_PATHCONV pnpm /, line.trim());
+    }
+  });
 });
 
 // --- behavioural: credentials, failures, dry runs ----------------------------
@@ -1785,6 +1795,41 @@ describe('the dry runs with stubs (B6, C5, ADR 0036)', { skip: !runBash }, () =>
       );
       assert.deepEqual(readdirSync(join(s.home, `sync-release-${V}`)), ['state']);
       assert.deepEqual(readdirSync(join(s.home, `sync-release-reader-${RV}`)), ['state']);
+    } finally {
+      rmSync(s.root, { recursive: true, force: true });
+    }
+  });
+
+  it('B6: the phase-a dry run runs the host pnpm without MSYS_NO_PATHCONV (#201 Q1)', () => {
+    const s = stubRun('release-sh-b6p-');
+    try {
+      const clone = join(s.root, 'clone');
+      cloneWithScripts(clone, true);
+      // an installed changesets CLI, so phase-a takes the pnpm branch
+      mkdirSync(join(clone, 'node_modules', '.bin'), { recursive: true });
+      writeFileSync(join(clone, 'node_modules', '.bin', 'changeset'), '#!/usr/bin/env bash\n', {
+        mode: 0o755,
+      });
+      // a pnpm that fails like the real one does in Git Bash when the variable is set
+      const pnpmBin = join(s.root, 'pnpm-bin');
+      mkdirSync(pnpmBin);
+      writeFileSync(
+        join(pnpmBin, 'pnpm'),
+        [
+          '#!/usr/bin/env bash',
+          'if [ -n "${MSYS_NO_PATHCONV+set}" ]; then echo "PNPM-SAW-MSYS_NO_PATHCONV" >&2; exit 1; fi',
+          'echo "PNPM-STUB $*"',
+        ].join('\n') + '\n',
+        { mode: 0o755 },
+      );
+      const a = dryRun(s, clone, ['phase-a', '--dry-run'], {
+        PATH: `${posix(pnpmBin)}:${process.env.PATH ?? ''}`,
+        STUB_GH_AUTH: '0',
+      });
+      assert.equal(a.status, 0, a.out);
+      assert.ok(a.stdout.includes('PNPM-STUB changeset status'), a.out);
+      assert.ok(!a.out.includes('PNPM-SAW-MSYS_NO_PATHCONV'), a.out);
+      assert.ok(a.stdout.includes('Phase A dry run done.'), a.out);
     } finally {
       rmSync(s.root, { recursive: true, force: true });
     }
