@@ -6,12 +6,13 @@
 - Plan approved by user: yes (Gate 2, 2026-12-11)
 - Security-sensitive: no
 - Review rounds: 1
-- Last updated by: qa
+- Last updated by: triage
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: sonnet (NEXT_MODEL, fast-path test-only) → DONE
 - engineer implement: sonnet (architect Implementer model) → DONE
 - qa validation round 1: sonnet (NEXT_MODEL) → PASS
+- triage round 1: opus (rule) → PASS
 ## Open questions
 - none
 ## Deviations from plan
