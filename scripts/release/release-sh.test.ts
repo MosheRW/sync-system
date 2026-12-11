@@ -16,7 +16,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { repoRoot } from './lib.ts';
@@ -1936,10 +1936,13 @@ describe(
         const clone = join(s.root, 'clone');
         cloneWithScripts(clone, true);
         const env = cleanEnv(s.home, s.tmp);
-        // the host's Docker config (its context and the buildx plugin), as in a real run:
-        // HOME is a temp folder here, and without it `docker buildx` is not found
-        const hostDockerConfig = process.env.DOCKER_CONFIG ?? join(homedir(), '.docker');
-        if (existsSync(hostDockerConfig)) env.DOCKER_CONFIG = hostDockerConfig;
+        if (process.env.DOCKER_CONFIG !== undefined) env.DOCKER_CONFIG = process.env.DOCKER_CONFIG;
+        // Docker Desktop on Windows finds its CLI plugins (buildx) under these folders;
+        // without them `docker buildx build` stops at "unknown flag: --platform"
+        for (const key of ['ProgramFiles', 'ProgramData']) {
+          const value = process.env[key];
+          if (value !== undefined) env[key] = value;
+        }
         for (const args of [
           ['reader', '--dry-run'],
           ['phase-b', '--dry-run'],
