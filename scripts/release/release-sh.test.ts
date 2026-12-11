@@ -1943,6 +1943,10 @@ describe(
           const value = process.env[key];
           if (value !== undefined) env[key] = value;
         }
+        // the clone is under the system temp folder, and Docker Desktop on Windows can hang
+        // on a bind mount from there (mounted-resources.sh): the smoke's folder goes to this
+        // checkout's git-ignored .work instead, as in a real run
+        env.SMOKE_TMP = posix(join(repoRoot, 'apps', 'reader', 'tools', 'smoke', '.work'));
         for (const args of [
           ['reader', '--dry-run'],
           ['phase-b', '--dry-run'],
