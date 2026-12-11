@@ -195,10 +195,12 @@ QA use --dry-run`. Every tag, push, publish, login, release and folder
 - **It refuses a changed shell in a live run.** Exported shell functions,
   `BASH_ENV`/`ENV`, `DEBUG`/`ERR`/`RETURN` traps, `errtrace`/`functrace`,
   the `GIT_DIR`-style overrides, `GIT_CONFIG_COUNT`/`GIT_CONFIG_PARAMETERS`
-  and `DOCKER_HOST`/`DOCKER_CONTEXT` each stop it, with the name; start a
-  fresh terminal without them. A dry run only warns. Before every token
-  prompt it shows `docker context show`: tokens go only to the engine of the
-  context you expect.
+  `DOCKER_HOST`/`DOCKER_CONTEXT`, `GH_REPO`/`GH_HOST` and `BUILDX_BUILDER`
+  each stop it, with the name; start a fresh terminal without them. A dry
+  run only warns. It also clears `CDPATH`. Before every token prompt it
+  shows the current Docker context (`docker context show`, read before the
+  logins' temporary config): tokens go only to the engine of the context
+  you expect.
 - **`--dry-run`** runs the same checks without a tag, a token, a login, a
   push or a publish, in its own `mktemp -d` folder that it removes on exit.
   It runs with or without a terminal (that is how QA runs it), never asks a

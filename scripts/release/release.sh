@@ -30,7 +30,7 @@ release_env_issues=''
 [[ -z "$(trap -p DEBUG ERR RETURN)" ]] || release_env_issues+=$'\n  an inherited DEBUG, ERR or RETURN trap'
 [[ -z "${BASH_ENV:-}" && -z "${ENV:-}" ]] || release_env_issues+=$'\n  BASH_ENV or ENV is set'
 [[ $- != *T* && $- != *E* ]] || release_env_issues+=$'\n  functrace or errtrace is on (SHELLOPTS)'
-for release_name in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS DOCKER_HOST DOCKER_CONTEXT; do
+for release_name in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS DOCKER_HOST DOCKER_CONTEXT GH_REPO GH_HOST BUILDX_BUILDER; do
   [[ -z "${!release_name+set}" ]] || release_env_issues+=$'\n  '"$release_name is set"
 done
 
@@ -38,6 +38,7 @@ set -euo pipefail
 shopt -s inherit_errexit
 umask 077
 IFS=$' \t\n'
+unset CDPATH
 export LC_ALL=C
 export MSYS_NO_PATHCONV=1
 

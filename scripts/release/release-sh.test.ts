@@ -273,11 +273,12 @@ describe('release.sh entry (S1, #200 C1.3, C10, L8)', () => {
       '"$(declare -F)"',
       '"$(trap -p DEBUG ERR RETURN)"',
       '[[ -z "${BASH_ENV:-}"',
-      'GIT_CONFIG_PARAMETERS DOCKER_HOST DOCKER_CONTEXT',
+      'GIT_CONFIG_PARAMETERS DOCKER_HOST DOCKER_CONTEXT GH_REPO GH_HOST BUILDX_BUILDER',
       'set -euo pipefail',
       'shopt -s inherit_errexit',
       'umask 077',
       "IFS=$' \\t\\n'",
+      'unset CDPATH',
       'export LC_ALL=C',
       'export MSYS_NO_PATHCONV=1',
       'unset V PR M REL IMG',
@@ -318,6 +319,9 @@ describe('release.sh entry (S1, #200 C1.3, C10, L8)', () => {
       'GIT_CONFIG_PARAMETERS',
       'DOCKER_HOST',
       'DOCKER_CONTEXT',
+      'GH_REPO',
+      'GH_HOST',
+      'BUILDX_BUILDER',
     ]) {
       assert.match(entry, new RegExp(`for release_name in [^\\n]*\\b${name}\\b`), name);
     }
@@ -522,7 +526,8 @@ describe('errexit-safe calls and explicit guards (S7, C1, M4)', () => {
 
 describe('inherited variables (C2, L9)', () => {
   const entry = fileText('release.sh');
-  const unsetText = /^unset ((?:[^\n]*\\\n)*[^\n]*)$/m.exec(entry)?.[1] ?? '';
+  // the globals list (unset V PR ...), not the unset CDPATH next to the IFS reset
+  const unsetText = /^unset (V (?:[^\n]*\\\n)*[^\n]*)$/m.exec(entry)?.[1] ?? '';
   const unsetList = new Set(unsetText.replace(/\\\n/g, ' ').split(/\s+/).filter(Boolean));
 
   it('unsets the token names and the helpers next to them before anything uses them', () => {
@@ -700,6 +705,9 @@ describe('release.sh refusals (B1, B2, B3, B9, B11)', { skip: !runBash }, () => 
         [{ GIT_CONFIG_PARAMETERS: "'core.x=y'" }, 'GIT_CONFIG_PARAMETERS is set'],
         [{ DOCKER_HOST: 'tcp://elsewhere:2375' }, 'DOCKER_HOST is set'],
         [{ DOCKER_CONTEXT: 'remote' }, 'DOCKER_CONTEXT is set'],
+        [{ GH_REPO: 'someone/else' }, 'GH_REPO is set'],
+        [{ GH_HOST: 'github.example.invalid' }, 'GH_HOST is set'],
+        [{ BUILDX_BUILDER: 'elsewhere' }, 'BUILDX_BUILDER is set'],
       ];
       for (const [extra, message] of cases) {
         const r = run(['phase-b', '--version', '1.0.0', '--pr', '1'], { ...base, ...extra });
