@@ -1721,7 +1721,7 @@ describe('the dry runs with stubs (B6, C5, ADR 0036)', { skip: !runBash }, () =>
       const clone = join(s.root, 'clone');
       cloneWithScripts(clone, true, {
         'apps/reader/tools/smoke/mounted-resources.sh':
-          '#!/usr/bin/env bash\necho SMOKE-STUB-PASS\n',
+          '#!/usr/bin/env bash\necho "SMOKE-STUB-PASS IMAGE=${IMAGE:-} PATHCONV=${MSYS_NO_PATHCONV-unset}"\n',
       });
       const head = execFileSync('git', ['-C', posix(clone), 'rev-parse', 'HEAD'], {
         encoding: 'utf8',
@@ -1769,7 +1769,11 @@ describe('the dry runs with stubs (B6, C5, ADR 0036)', { skip: !runBash }, () =>
       for (const step of ['R0', 'R1', 'R4', 'R5', 'R6']) {
         assert.ok(r.stdout.includes(`[dry run] skipped: ${step}`), `${step}: ${r.out}`);
       }
-      assert.ok(r.stdout.includes('SMOKE-STUB-PASS'), r.out);
+      // the smoke runs against R3's image, with Git Bash's path conversion (#201 Q2)
+      assert.ok(
+        r.stdout.includes(`SMOKE-STUB-PASS IMAGE=sync-reader-check:${RV} PATHCONV=unset`),
+        r.out,
+      );
       assert.ok(r.stdout.includes('Reader dry run passed.'), r.out);
 
       const a = dryRun(s, clone, ['phase-a', '--dry-run'], { ...stubs, STUB_GH_AUTH: '0' });

@@ -796,8 +796,10 @@ on exit. It builds `linux/amd64`, checks `/health`, the user and the
 labels, and builds `linux/arm64`. It never runs R1's tag, R4 or R5.
 
 Then it runs the container smoke of the mounted folder (#177) against the
-same code: `bash apps/reader/tools/smoke/mounted-resources.sh` builds the
-image and must end with `PASS`. It also prints the memory peak of a folder
+image R3 just built and checked: `IMAGE=sync-reader-check:X.Y.Z bash
+apps/reader/tools/smoke/mounted-resources.sh`, with `MSYS_NO_PATHCONV`
+unset (the smoke sets it itself for `docker`), builds nothing and must end
+with `PASS`. It also prints the memory peak of a folder
 at the limits; it must stay under 200 MiB (`--memory 256m`).
 
 ## Dry run (QA)

@@ -292,6 +292,8 @@ reader_dry_run() {
   cat "$REL/notes.md"
   skip "R5: gh release create reader-v$RV"
   skip 'R6: anonymous pulls and removing the release folder'
-  bash apps/reader/tools/smoke/mounted-resources.sh || die 'the mounted-folder smoke failed (#177)'
+  # against the image R3 just built and checked; the smoke sets MSYS_NO_PATHCONV
+  # itself for docker, and its curl output paths need Git Bash's conversion
+  env -u MSYS_NO_PATHCONV IMAGE="sync-reader-check:$RV" bash apps/reader/tools/smoke/mounted-resources.sh || die 'the mounted-folder smoke failed (#177)'
   say 'Reader dry run passed.'
 }
