@@ -1404,8 +1404,13 @@ echo STEP-DONE`,
     );
   }
 
-  /** push_image reader in the harness, after R3's marker and clone exist. */
-  function pushReader(s: StubRun, input: string, extra: Record<string, string> = {}): Result {
+  /** push_image reader in the harness, after R3's marker and clone exist; `before` runs first. */
+  function pushReader(
+    s: StubRun,
+    input: string,
+    extra: Record<string, string> = {},
+    before = '',
+  ): Result {
     const rel = join(s.home, 'sync-release-reader-1.0.0');
     const src = join(rel, 'image', 'src');
     const rm = existsSync(src)
@@ -1416,6 +1421,7 @@ echo STEP-DONE`,
       ['pins', 'common', 'reader'],
       `${STUBS_ON_PATH}
 RV=1.0.0; RM=${rm}; REL="$HOME/sync-release-reader-$RV"; IMG="$REL/image"; STATE_KIND=reader
+${before}
 push_image reader
 echo STEP-DONE`,
       s.env({
@@ -1479,6 +1485,29 @@ echo STEP-DONE`,
       const state = readFileSync(join(s.home, 'sync-release-reader-1.0.0', 'state'), 'utf8');
       assert.ok(state.includes('r4_token=requested'), state);
       assert.ok(state.includes(`image_digest=${DIGEST}`), state);
+    } finally {
+      rmSync(s.root, { recursive: true, force: true });
+    }
+  });
+
+  it('B8: push_image names the host Docker context, not the temporary config one, before each token (#201 S1)', () => {
+    const s = stubRun('release-sh-b8s-');
+    try {
+      // read -p shows no prompt without a terminal: print the question instead
+      const r = pushReader(
+        s,
+        'y\nghp_fakeghcr123\ndckr_fakehub456\n',
+        { STUB_HOST_CONTEXT: 'desktop-linux' },
+        `confirm() { printf 'CONFIRM: %s\\n' "$1"; local a; read -r a; [ "$a" = y ]; }`,
+      );
+      assert.equal(r.status, 0, r.out);
+      assert.ok(
+        r.out.includes('CONFIRM: Push ') &&
+          r.out.includes('on the Docker context desktop-linux. Ask for the GHCR token'),
+        r.out,
+      );
+      assert.ok(r.out.includes('Docker context: desktop-linux'), r.out);
+      assert.ok(!/Docker context:? default/.test(r.out), r.out);
     } finally {
       rmSync(s.root, { recursive: true, force: true });
     }

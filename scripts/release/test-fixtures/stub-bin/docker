@@ -39,7 +39,10 @@ case "${1:-}" in
       *) echo '{}' ;;
     esac
     ;;
-  context) echo default ;;
+  context)
+    # the host config knows the chosen context; a fresh DOCKER_CONFIG only "default" (like docker)
+    if [ -z "${DOCKER_CONFIG:-}" ]; then echo "${STUB_HOST_CONTEXT:-default}"; else echo default; fi
+    ;;
   buildx)
     case "$args" in
       *'imagetools inspect'*--format*) echo "\"${STUB_DIGEST:-}\"" ;;

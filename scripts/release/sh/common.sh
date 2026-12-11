@@ -442,7 +442,7 @@ build_container() (
 push_image() (
   require_live
   unset T S
-  local T='' S='' MAJOR='' MINOR='' COMMIT='' VERSION='' TOKEN_KEY='' DOCKERFILE='' D='' HOST_CFG='' BX='' CFG='' OUT='' DIGEST='' d='' ref=''
+  local T='' S='' MAJOR='' MINOR='' COMMIT='' VERSION='' TOKEN_KEY='' DOCKERFILE='' D='' HOST_CFG='' HOST_CTX='' BX='' CFG='' OUT='' DIGEST='' d='' ref=''
   local -a TAGS=() REFS=()
   export MSYS_NO_PATHCONV=1
   case "${1:-}" in
@@ -482,6 +482,8 @@ push_image() (
   HOST_CFG="${DOCKER_CONFIG:-$HOME/.docker}"; if command -v cygpath >/dev/null; then HOST_CFG="$(cygpath -m "$HOST_CFG")"; fi
   BX="${BUILDX_CONFIG:-$HOST_CFG/buildx}"; if command -v cygpath >/dev/null; then BX="$(cygpath -m "$BX")"; fi
   export BUILDX_CONFIG="$BX"
+  # the context the user chose, read from the host config: the temporary one names only "default" (#201 S1)
+  HOST_CTX="$(docker context show)" || die 'docker context show failed'
   CFG="$(mktemp -d)" || die 'mktemp -d failed'; if command -v cygpath >/dev/null; then CFG="$(cygpath -m "$CFG")"; fi
   export DOCKER_CONFIG="$CFG"
   PROMPTED=0
@@ -492,7 +494,7 @@ push_image() (
   fi
   docker buildx inspect sync-release || die 'no sync-release builder: create the pinned builder first'
   check_release_builder bootstrap
-  confirm "Push ${REFS[0]} and ${REFS[1]} (plus the X.Y, X and latest tags) from $COMMIT on the Docker context $(docker context show). Ask for the GHCR token now?" || die 'stopped before the registry tokens'
+  confirm "Push ${REFS[0]} and ${REFS[1]} (plus the X.Y, X and latest tags) from $COMMIT on the Docker context $HOST_CTX. Ask for the GHCR token now?" || die 'stopped before the registry tokens'
   state_set "$TOKEN_KEY" requested
   flush_input
   PROMPTED=1
@@ -503,7 +505,7 @@ push_image() (
   case "$S" in 'write:packages '|'read:packages write:packages ') ;; *) die "the GHCR token has the scopes [$S], not only write:packages (and read:packages): revoke it" ;; esac
   printf '%s' "$T" | docker login ghcr.io -u mosherw --password-stdin || die 'docker login ghcr.io failed'
   unset T
-  say "Docker context: $(docker context show)"
+  say "Docker context: $HOST_CTX"
   flush_input
   read -rs -p 'Docker Hub token, paste the token now: ' T; echo
   [ -n "$T" ] || die 'no token'
