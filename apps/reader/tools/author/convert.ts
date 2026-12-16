@@ -2,7 +2,7 @@ import type { ContentError } from '../../src/content/errors.js';
 import { parseContentText } from '../../src/content/parse.js';
 import { type Diagnostic, MAX_DIAGNOSTICS, parseVerseText } from './syntax.js';
 
-// Verse text -> a schema v2 book, validated by the reader's own parser
+// Verse text -> a schema v2 book (v3 with `schema: 3`, #186), validated by the reader's own parser
 // (#125 AC2, Q4: no second copy of the schema or its limits). Pure: no I/O,
 // so an in-app page can reuse it later (Q1).
 
@@ -16,7 +16,7 @@ export type ConvertResult =
 export const MAX_ERRORS = MAX_DIAGNOSTICS;
 
 /**
- * Converts verse text to schema v2 JSON: 2-space indent, fixed key order,
+ * Converts verse text to schema v2 (or v3) JSON: 2-space indent, fixed key order,
  * trailing newline (AC3). Returns every syntax error, or the reader's first
  * content error mapped back to its input line, and never a partial result
  * (AC6, AC7). Never throws.
@@ -53,7 +53,7 @@ export function convertVerseText(text: string): ConvertResult {
  */
 function readerError(error: ContentError, sourceMap: ReadonlyMap<string, number>): Diagnostic {
   if (error.kind !== 'invalid-content') {
-    // The converter always writes valid JSON with schemaVersion 2.
+    // The converter always writes valid JSON with schemaVersion 2 or 3.
     return { line: null, message: `the reader refused the output (${error.kind})` };
   }
   if (error.path === '') return { line: null, message: `header: ${error.detail}` };

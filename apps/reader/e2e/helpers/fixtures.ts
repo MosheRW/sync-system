@@ -28,6 +28,9 @@ export async function cutLeader(ms: number, stack: Stack = 'main'): Promise<void
   expect(response.ok).toBe(true);
 }
 
+/** Drops the proxied reader's connection, whoever uses it (a member too, #184). */
+export const cutProxy = cutLeader;
+
 /** Console errors Chromium prints for CSP and Trusted Types violations. */
 const VIOLATION_CONSOLE = /Content Security Policy|Trusted ?Type|requires 'Trusted/i;
 

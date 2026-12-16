@@ -1,0 +1,18 @@
+contentId: samples/emphasis-mixed-aid
+title: טיול בגשם
+lang: he
+dir: rtl
+schema: 3
+!first-word
+
+# בוקר
+> קוראים *לאט*:
+[א] **הרוח** נושבת *בין* העצים
+[ב] ***השמים*** בהירים | והדרך **ארוכה**
+הגשם יורד \*בשקט\* על האבנים
+\\*כוכבית* בתחילת השורה
+---
+!no-first-word
+The path turns *left* at the **old** bridge.
+Rain falls on 2 * 3 stones\[^n1].
+**Wind** and *leaves* | a ***quiet*** road

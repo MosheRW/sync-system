@@ -1,0 +1,22 @@
+/* Inline emphasis in schema v3 rich text (#186 design 4.1-4.3, ADR 0037).
+   Bold is a real 700 in every script. "Italic" never slants: upright, the
+   muted text colour and a little tracking; colour only in cursive scripts,
+   whose joins tracking would break. `font-synthesis: weight` (F1) still
+   lets the browser embolden a font with no bold face (Arabic fallback),
+   but never fakes a slant. The same in every READER_FONTS mode. */
+
+.strong {
+  font-weight: var(--weight-strong);
+  font-synthesis: weight;
+}
+
+.em {
+  font-style: normal;
+  color: var(--color-text-muted);
+  letter-spacing: var(--emphasis-tracking);
+  font-synthesis: weight;
+}
+
+.emCursive {
+  letter-spacing: normal;
+}

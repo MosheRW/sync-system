@@ -30,7 +30,7 @@ export const FLAG_ID_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
  * alike or show in a misleading order (Gate 2, security L4). Body text keeps
  * them: authors may need them there.
  */
-const BIDI_CONTROL = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
+export const BIDI_CONTROL = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
 
 export function hasBidiControl(value: string): boolean {
   return BIDI_CONTROL.test(value);
@@ -48,8 +48,8 @@ export function isFlagId(value: unknown): value is string {
 
 const NO_BIDI = { message: 'contains a bidi control character' };
 
-/** A short single-line string from the file: verse and flag labels. */
-function shortLabel(max: number) {
+/** A short single-line string from the file: verse and flag labels (and, in v3, section labels). */
+export function shortLabel(max: number) {
   return z
     .string()
     .min(1)
@@ -92,9 +92,10 @@ const part = z
 /**
  * Every v2 block field, each optional with its own type and caps. Which
  * fields a block may use, and which it needs, depends on its `type`:
- * `checkV2Rules` decides that after this structure has passed.
+ * `checkV2Rules` decides that after this structure has passed. Exported so
+ * schema v3 (ADR 0036) builds on the same definitions; v2 itself is unchanged.
  */
-const blockSchemaV2 = z.strictObject({
+export const blockFieldsV2 = {
   type: z.enum(['paragraph', 'heading', 'verse', 'instruction']).optional(),
   text: bodyText(CONTENT_LIMITS_V2.textLength).optional(),
   dir: blockDir.optional(),
@@ -114,20 +115,26 @@ const blockSchemaV2 = z.strictObject({
     .min(CONTENT_LIMITS_V2.repeatMin)
     .max(CONTENT_LIMITS_V2.repeatMax)
     .optional(),
-});
+};
 
-const pageSchemaV2 = z.strictObject({
+const blockSchemaV2 = z.strictObject(blockFieldsV2);
+
+/** The v2 page fields other than `blocks` (each schema version adds its own block list). */
+export const pageFieldsV2 = {
   dir: pageDir.optional(),
   lang: lang.optional(),
   firstWordEmphasis: z.boolean().optional(),
   quoteMarks: z.boolean().optional(),
   justify: z.boolean().optional(),
+};
+
+const pageSchemaV2 = z.strictObject({
+  ...pageFieldsV2,
   blocks: z.array(blockSchemaV2).min(1).max(CONTENT_LIMITS_V2.blocksPerPage),
 });
 
-/** Content schema v2, structure only (ADR 0028): strict at every level (C4). */
-export const contentSchemaV2 = z.strictObject({
-  schemaVersion: z.literal(2),
+/** The v2 document fields other than `schemaVersion` and `pages`. */
+export const documentFieldsV2 = {
   contentId,
   title: z
     .string()
@@ -141,6 +148,12 @@ export const contentSchemaV2 = z.strictObject({
   quoteMarks: z.boolean().optional(),
   justify: z.boolean().optional(),
   flags: z.array(flagSchema).min(1).max(CONTENT_LIMITS_V2.flags).optional(),
+};
+
+/** Content schema v2, structure only (ADR 0028): strict at every level (C4). */
+export const contentSchemaV2 = z.strictObject({
+  schemaVersion: z.literal(2),
+  ...documentFieldsV2,
   pages: z.array(pageSchemaV2).min(1).max(CONTENT_LIMITS_V2.pages),
 });
 
@@ -215,16 +228,39 @@ export type ContentDocumentV2 = DisplayOptions & {
 /** A rule broken in step 2: a path in the file and an existing error code (AC3). */
 export interface V2RuleIssue {
   path: (string | number)[];
-  code: 'unknown-field' | 'missing-field' | 'invalid-value' | 'empty' | 'too-long' | 'too-many';
+  /** `invalid-text` is only reported by a v3 rule (inline emphasis, ADR 0037). */
+  code:
+    | 'unknown-field'
+    | 'missing-field'
+    | 'invalid-value'
+    | 'invalid-text'
+    | 'empty'
+    | 'too-long'
+    | 'too-many';
   /** Author-facing text; file values are already quoted and truncated. */
   detail: string;
 }
 
-type BlockField = keyof ParsedV2['pages'][number]['blocks'][number];
+type ParsedBlockV2 = ParsedV2['pages'][number]['blocks'][number];
+type BlockField = keyof ParsedBlockV2;
+/**
+ * The block shape the per-type rules read: a v2 block, or a later version's
+ * whose `type` enum is wider (v3 `section`, #190). Unknown types are refused
+ * by the allowed-fields map.
+ */
+export type RuleBlock = Omit<ParsedBlockV2, 'type'> & { readonly type?: string | undefined };
 
-const COMMON_FIELDS: readonly BlockField[] = ['type', 'text', 'dir', 'lang', 'when'];
-const VERSE_FIELDS: readonly BlockField[] = [
-  ...COMMON_FIELDS,
+/** Fields every v2 block type may use. */
+export const COMMON_BLOCK_FIELDS_V2: readonly BlockField[] = [
+  'type',
+  'text',
+  'dir',
+  'lang',
+  'when',
+];
+/** Fields a v2 verse may use. */
+export const VERSE_BLOCK_FIELDS_V2: readonly BlockField[] = [
+  ...COMMON_BLOCK_FIELDS_V2,
   'label',
   'parts',
   'firstWordEmphasis',
@@ -233,13 +269,26 @@ const VERSE_FIELDS: readonly BlockField[] = [
   'repeat',
 ];
 
-/** Fields allowed per block type (ADR 0028 B1). A `Map`, never an object lookup (L3). */
-const ALLOWED_FIELDS = new Map<string, ReadonlySet<string>>([
-  ['paragraph', new Set(COMMON_FIELDS)],
-  ['heading', new Set(COMMON_FIELDS)],
-  ['instruction', new Set(COMMON_FIELDS)],
-  ['verse', new Set(VERSE_FIELDS)],
+/** Fields allowed per block type: a `Map`, never an object lookup (L3). */
+export type AllowedFields = ReadonlyMap<string, ReadonlySet<string>>;
+
+/** Fields allowed per v2 block type (ADR 0028 B1). */
+export const ALLOWED_FIELDS_V2: AllowedFields = new Map<string, ReadonlySet<string>>([
+  ['paragraph', new Set<string>(COMMON_BLOCK_FIELDS_V2)],
+  ['heading', new Set<string>(COMMON_BLOCK_FIELDS_V2)],
+  ['instruction', new Set<string>(COMMON_BLOCK_FIELDS_V2)],
+  ['verse', new Set<string>(VERSE_BLOCK_FIELDS_V2)],
 ]);
+
+/**
+ * The shape the rule pass reads: a v2 document, or a later version's (v3)
+ * whose blocks carry more fields. The extra fields are judged by the
+ * allowed-fields map the caller passes.
+ */
+export interface RuleDocument {
+  readonly flags?: readonly { readonly id: string }[] | undefined;
+  readonly pages: readonly { readonly blocks: readonly ParsedBlockV2[] }[];
+}
 
 const BLANK = /^\s*$/u;
 
@@ -249,27 +298,21 @@ const BLANK = /^\s*$/u;
  * its validated type. Returns the first problem, or `null`. O(blocks); flag
  * IDs are kept in a `Set` (C4). Never throws.
  */
-export function checkV2Rules(doc: ParsedV2, quote: (value: string) => string): V2RuleIssue | null {
-  const declared = new Set<string>();
-  const flags = doc.flags ?? [];
-  for (let i = 0; i < flags.length; i++) {
-    const id = flags[i]!.id;
-    if (declared.has(id)) {
-      return {
-        path: ['flags', i, 'id'],
-        code: 'invalid-value',
-        detail: `duplicate flag ${quote(id)}`,
-      };
-    }
-    declared.add(id);
-  }
+export function checkV2Rules(
+  doc: RuleDocument,
+  quote: (value: string) => string,
+  allowedFields: AllowedFields = ALLOWED_FIELDS_V2,
+): V2RuleIssue | null {
+  const flags = checkFlags(doc, quote);
+  if (flags.issue) return flags.issue;
+  const declared = flags.declared;
 
   let counted = 0;
   for (let p = 0; p < doc.pages.length; p++) {
     const blocks = doc.pages[p]!.blocks;
     for (let b = 0; b < blocks.length; b++) {
       const block = blocks[b]!;
-      const issue = checkBlock(block, declared, quote);
+      const issue = checkBlockV2(block, declared, quote, allowedFields);
       if (issue) return { ...issue, path: ['pages', p, 'blocks', b, ...issue.path] };
       // The counted-verse cap (ADR 0032): it bounds the group position's counts.
       if (block.repeat !== undefined) {
@@ -287,13 +330,46 @@ export function checkV2Rules(doc: ParsedV2, quote: (value: string) => string): V
   return null;
 }
 
-function checkBlock(
-  block: ParsedV2['pages'][number]['blocks'][number],
+/**
+ * The declared flag IDs, or the first duplicate (ADR 0028). IDs are kept in
+ * a `Set` (C4). Shared with the v3 rule pass (#190).
+ */
+export function checkFlags(
+  doc: Pick<RuleDocument, 'flags'>,
+  quote: (value: string) => string,
+): { issue: V2RuleIssue | null; declared: ReadonlySet<string> } {
+  const declared = new Set<string>();
+  const flags = doc.flags ?? [];
+  for (let i = 0; i < flags.length; i++) {
+    const id = flags[i]!.id;
+    if (declared.has(id)) {
+      return {
+        issue: {
+          path: ['flags', i, 'id'],
+          code: 'invalid-value',
+          detail: `duplicate flag ${quote(id)}`,
+        },
+        declared,
+      };
+    }
+    declared.add(id);
+  }
+  return { issue: null, declared };
+}
+
+/**
+ * The per-type rules of one block, with its path relative to the block.
+ * Shared with the v3 rule pass (#190), which runs it on a section's
+ * children too.
+ */
+export function checkBlockV2(
+  block: RuleBlock,
   declared: ReadonlySet<string>,
   quote: (value: string) => string,
+  allowedFields: AllowedFields,
 ): V2RuleIssue | null {
   const type = block.type ?? 'paragraph';
-  const allowed = ALLOWED_FIELDS.get(type);
+  const allowed = allowedFields.get(type);
   if (!allowed) return { path: ['type'], code: 'invalid-value', detail: 'unknown block type' };
   for (const key of Object.keys(block)) {
     if (!allowed.has(key)) {

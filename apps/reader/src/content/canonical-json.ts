@@ -2,7 +2,10 @@
 export type CanonicalJsonValue =
   string | number | boolean | null | CanonicalJsonValue[] | { [key: string]: CanonicalJsonValue };
 
-/** Deeper than any valid content (the schema nests 5 levels); a guard, not a feature. */
+/**
+ * Deeper than any valid content (the schema nests 7 levels: a section's
+ * child's `parts`, #190); a guard, not a feature (security S14).
+ */
 const MAX_DEPTH = 32;
 
 export class CanonicalJsonError extends Error {

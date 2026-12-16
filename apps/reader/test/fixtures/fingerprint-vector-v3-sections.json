@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 3,
+  "contentId": "acme/fingerprint-vector-v3-sections",
+  "title": "Two passages",
+  "lang": "en",
+  "flags": [{ "id": "extra", "label": "Extra lines" }],
+  "pages": [
+    {
+      "blocks": [
+        { "type": "heading", "text": "A quiet morning" },
+        {
+          "type": "section",
+          "repeat": 7,
+          "blocks": [
+            { "type": "heading", "text": "Passage A" },
+            { "type": "paragraph", "text": "The kettle hums on the *stove*[^tea]." }
+          ]
+        },
+        {
+          "type": "section",
+          "repeat": 7,
+          "label": "Garden lines",
+          "blocks": [
+            { "type": "verse", "label": "1", "text": "The gate is open." },
+            { "type": "verse", "parts": ["The path is wet", "and the grass is long."] },
+            { "type": "instruction", "text": "Pause here." }
+          ]
+        },
+        { "type": "verse", "text": "A bird on the fence.", "repeat": 3 },
+        {
+          "type": "section",
+          "repeat": 2,
+          "when": "extra",
+          "blocks": [{ "type": "paragraph", "text": "One more line." }]
+        }
+      ],
+      "notes": [{ "id": "tea", "title": "Tea", "text": "Mint, **no** sugar." }]
+    },
+    {
+      "dir": "rtl",
+      "lang": "he",
+      "layout": "spread",
+      "blocks": [
+        {
+          "type": "section",
+          "repeat": 7,
+          "blocks": [
+            { "type": "heading", "text": "קטע הגשם" },
+            { "type": "verse", "text": "הגשם יורד על הגג." },
+            { "type": "verse", "text": "והרוח עוברת בחלון." }
+          ]
+        }
+      ]
+    }
+  ]
+}

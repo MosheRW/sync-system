@@ -1,9 +1,21 @@
 import type { ContentIdIssue } from './content-id.js';
 import type { ContentError, InvalidContentCode } from './errors.js';
-import { CONTENT_LIMITS, CONTENT_LIMITS_V2, SUPPORTED_SCHEMA, type SchemaRange } from './limits.js';
+import {
+  CONTENT_LIMITS,
+  CONTENT_LIMITS_V2,
+  CONTENT_LIMITS_V3,
+  SUPPORTED_SCHEMA,
+  type SchemaRange,
+} from './limits.js';
 import { truncate } from './quote.js';
 import { type ContentDocument, contentSchemaV1 } from './schema.js';
-import { type ContentDocumentV2, checkV2Rules, contentSchemaV2 } from './schema-v2.js';
+import {
+  type ContentDocumentV2,
+  type V2RuleIssue,
+  checkV2Rules,
+  contentSchemaV2,
+} from './schema-v2.js';
+import { type ContentDocumentV3, checkV3Rules, contentSchemaV3 } from './schema-v3.js';
 import type { z } from './zod.js';
 
 export type ParseResult =
@@ -81,24 +93,36 @@ export function parseContentValue(
     if (!result.success) return refused(result.error.issues[0]);
     // Per-type rules and cross-references, on the typed document only (L1).
     const issue = checkV2Rules(result.data, quote);
-    if (issue) {
-      return {
-        ok: false,
-        error: {
-          kind: 'invalid-content',
-          path: pathLabel(issue.path),
-          code: issue.code,
-          detail: issue.detail,
-        },
-      };
-    }
+    if (issue) return ruleBroken(issue);
     // `checkV2Rules` has checked every per-type rule the type below states.
     const document = result.data as ContentDocumentV2;
+    return { ok: true, document };
+  }
+  if (version === 3) {
+    const result = contentSchemaV3.safeParse(value, { reportInput: true });
+    if (!result.success) return refused(result.error.issues[0]);
+    // Every v2 rule with the v3 fields map, then the v3 rules (ADR 0036).
+    const issue = checkV3Rules(result.data, quote);
+    if (issue) return ruleBroken(issue);
+    // `checkV3Rules` has checked every per-type rule the type below states.
+    const document = result.data as ContentDocumentV3;
     return { ok: true, document };
   }
   return {
     ok: false,
     error: { kind: 'schema-version-unsupported', version, min: supported.min, max: supported.max },
+  };
+}
+
+function ruleBroken(issue: V2RuleIssue): ParseResult {
+  return {
+    ok: false,
+    error: {
+      kind: 'invalid-content',
+      path: pathLabel(issue.path),
+      code: issue.code,
+      detail: issue.detail,
+    },
   };
 }
 
@@ -111,20 +135,31 @@ function invalid(code: InvalidContentCode, detail: string): ParseResult {
   return { ok: false, error: { kind: 'invalid-content', path: '', code, detail } };
 }
 
-/** `['pages', 2, 'blocks', 1, 'dir']` -> "Page 3, block 2"; `['flags', 0]` -> "flag 1". */
+/**
+ * `['pages', 2, 'blocks', 1, 'dir']` -> "Page 3, block 2"; `['flags', 0]` ->
+ * "flag 1"; `['pages', 2, 'notes', 1, 'title']` -> "Page 3, note 2";
+ * `['pages', 2, 'blocks', 1, 'blocks', 0]` -> "Page 3, block 2, inner block 1"
+ * (a section's child, #190). Built from integer segments only (security S12).
+ */
 export function pathLabel(path: readonly PropertyKey[]): string {
   const parts: string[] = [];
+  let inBlock = false;
   for (let i = 0; i < path.length; i++) {
     const key = path[i];
     const next = path[i + 1];
     if (key === 'pages' && typeof next === 'number') {
       parts.push(`Page ${next + 1}`);
+      inBlock = false;
       i++;
     } else if (key === 'blocks' && typeof next === 'number') {
-      parts.push(`block ${next + 1}`);
+      parts.push(inBlock ? `inner block ${next + 1}` : `block ${next + 1}`);
+      inBlock = true;
       i++;
     } else if (key === 'flags' && typeof next === 'number') {
       parts.push(`flag ${next + 1}`);
+      i++;
+    } else if (key === 'notes' && typeof next === 'number') {
+      parts.push(`note ${next + 1}`);
       i++;
     }
   }
@@ -185,6 +220,8 @@ const FIELD_NAMES = new Map<string, string>([
   ['quoteMarks', 'quote marks'],
   ['justify', 'justify'],
   ['repeat', 'repeat'],
+  ['layout', 'layout'],
+  ['notes', 'notes'],
 ]);
 
 /** The code a custom issue asks for (`params.contentCode`): an explicit switch (L3). */
@@ -210,9 +247,13 @@ function describeIssue(issue: z.core.$ZodIssue): ContentError {
       ? `part ${last + 1}`
       : field === 'flags' && typeof last === 'number'
         ? 'flag'
-        : field
-          ? (FIELD_NAMES.get(field) ?? `"${truncate(field)}"`)
-          : 'value';
+        : field === 'notes' && typeof last === 'number'
+          ? 'note'
+          : field === 'id' && issue.path.includes('notes')
+            ? 'note ID'
+            : field
+              ? (FIELD_NAMES.get(field) ?? `"${truncate(field)}"`)
+              : 'value';
   const make = (
     code: InvalidContentCode,
     detail: string,
@@ -241,6 +282,7 @@ function describeIssue(issue: z.core.$ZodIssue): ContentError {
       if (field === 'blocks') return make('empty', 'has no blocks');
       if (field === 'pages') return make('empty', 'has no pages');
       if (field === 'flags') return make('empty', 'has no flags');
+      if (field === 'notes') return make('empty', 'has no notes');
       if (field === 'parts' && issue.origin === 'array') {
         return make('wrong-type', 'parts must be a list of two texts');
       }
@@ -255,6 +297,9 @@ function describeIssue(issue: z.core.$ZodIssue): ContentError {
       if (field === 'pages') return make('too-many', `has more than ${CONTENT_LIMITS.pages} pages`);
       if (field === 'flags') {
         return make('too-many', `has more than ${CONTENT_LIMITS_V2.flags} flags`);
+      }
+      if (field === 'notes') {
+        return make('too-many', `has more than ${CONTENT_LIMITS_V3.notesPerPage} notes`);
       }
       if (field === 'parts' && issue.origin === 'array') {
         return make('wrong-type', 'parts must be a list of two texts');
