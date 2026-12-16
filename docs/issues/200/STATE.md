@@ -6,7 +6,7 @@
 - Plan approved by user: yes
 - Security-sensitive: yes
 - Review rounds: 1
-- Last updated by: engineer
+- Last updated by: pm
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - pm gate1-update: sonnet (default) → DONE
@@ -18,8 +18,9 @@
 - qa review r1: opus (NEXT_MODEL) → FAIL (4 blocking: phase-a host pnpm and reader dry-run smoke fail in Git Bash under MSYS_NO_PATHCONV; D1 cannot pass; y/N missing before local builds and subfolder deletes vs spec AC)
 - triage r1: opus (rule) → FAIL (FIX-NOW Q1, Q2, Q3a, Q3b, S1, S2; ASK-USER Q4; 1 follow-up later)
 - engineer fix r1: opus (rule) → DONE (Q1, Q2, Q3a, Q3b, S1, S2 fixed; merged origin/chore/devops-agent first; real reader dry run exit 0 at b3855c5; D1 pass at 9aa552d; resumed once after a weekly-limit stop)
+- pm spec-update (Q4): sonnet (default) → DONE
 ## Open questions
-- Q4 (triage r1, ASK-USER): the spec asks y/N before every docker build and folder deletion; the approved plan and code skip it for local credential-free check builds (step 2, step 6 check, R2, R3) and the script's own subfolders inside the guarded release folder. (a) narrow the spec AC to outward changes and removing the release folder (recommended), or (b) add live-run y/N before those builds and clean-ups. See docs/issues/200/triage.md.
+- None.
 ## Gate 2 decisions (user)
 - ADR 0036: option 2, Accepted.
 - ADR 0037: option 2, Accepted.

@@ -16,7 +16,7 @@ Issue: https://github.com/MosheRW/sync-system/issues/200
 ## Acceptance criteria
 General
 - [ ] One entry script `scripts/release/release.sh` with subcommands `phase-a`, `phase-b`, `reader`, sharing checks and resume state. Pure bash for the operator flow; the existing TypeScript checks still run inside the build container. Scripts are bash only, start with `set -euo pipefail`, never use `-x`, and run in Git Bash on Windows (`export MSYS_NO_PATHCONV=1`, `cygpath -m` for host paths passed to docker).
-- [ ] Every step that changes state (git tag/push, docker build/push, npm publish, token use, release creation, deleting a folder) shows what it will do and asks y/N; default is No.
+- [ ] Every step that changes state outside the maintainer's machine (git tag/push, image push, npm publish, token use, GitHub release creation) and the removal of the release folder itself shows what it will do and asks y/N; default is No. Local, credential-free check builds (step 2 build container, step 6 check build, reader R2/R3) and clearing the script's own subfolders inside the guarded release folder run without a prompt, because they also run in the dry run, which cannot prompt (ADR 0036).
 - [ ] Every script has a dry-run mode that performs no publish, push, tag push, registry login or release creation, and needs no credential; it exits 0 on a clean run and prints each skipped step.
 - [ ] Working folders are outside the repo (`$HOME/sync-release-$V` or `mktemp -d`); before deleting, the script refuses symlinks and unexpected paths.
 - [ ] All images are pinned by tag and digest, taken from one place (no new unpinned image); the BuildKit reference is identical wherever used (existing `release-files.test.ts` still passes).
@@ -66,6 +66,9 @@ Separate workstream (planned branch `chore/copilot-review-autofix`, not yet merg
 6. The scripts become the single source; RELEASING.md describes them, plus a short manual-recovery section (no duplicated copy-paste blocks).
 7. Pure bash for the operator flow; the existing TypeScript checks still run inside the build container.
 8. Reader and server are separate runs (separate versions and tags, ADR 0023).
+
+## Decisions (review round 1)
+1. The y/N criterion is narrowed (triage r1, Q4, option a): it covers changes outside the maintainer's machine and removing the release folder itself. Local credential-free check builds and clearing the script's own subfolders inside the guarded release folder run without a prompt, since the dry run runs them too and cannot prompt (ADR 0036).
 
 ## Open questions
 None.
