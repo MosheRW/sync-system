@@ -1393,11 +1393,13 @@ describe('RELEASING.md reader image release (#77, ADR 0023, security.md controls
       '[Reader image release](#reader-image-release)',
     );
     expect(reader).toContain('reader-v$RV');
-    expect(reader).toMatch(/do not release the reader image until #27 and #28 are closed/i);
+    expect(reader.replace(/\s+/g, ' ')).toContain(
+      'list the issues that must be closed before this reader release in `BLOCKERS` (R1 block), or leave it empty; the block enforces the list.',
+    );
   });
 
   it('tags only after the blockers are fixed in RM, with no date heuristic (L1)', () => {
-    expect(tagBlock).toContain('BLOCKERS="27 28"');
+    expect(tagBlock).toMatch(/^\s*BLOCKERS="[0-9 ]*"$/m);
     expect(tagBlock).toContain('gh issue view "$n" --json state,stateReason');
     expect(tagBlock).toContain('CLOSED');
     expect(tagBlock).toContain('[ "$S" != \'CLOSED COMPLETED\' ]');

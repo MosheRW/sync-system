@@ -849,9 +849,9 @@ the packages: the tag and the image push run on the host, the checks run
 in the build container with no credential. Only the maintainer runs it;
 agents never tag, push an image or create a release.
 
-**Blocked:** do not release the reader image until #27 and #28 are closed.
-The R1 block enforces it (`BLOCKERS`); for a later release, edit that list
-to the issues that block it, or leave it empty.
+**Blocked:** list the issues that must be closed before this reader
+release in `BLOCKERS` (R1 block), or leave it empty; the block enforces
+the list. 1.0.0 waited for #27 and #28 (both closed); 1.1.0 has none.
 
 The reader version is bumped by hand in a reviewed PR before this section
 is run: `apps/reader/package.json`, `READER_VERSION` in
@@ -861,7 +861,7 @@ Set these in your shell first (none of them is a secret). `RV` and `RM` are
 the reader's own names, so they never mix with the packages' `V` and `M`:
 
 ```sh
-export RV=1.0.0                # the reader version on main (apps/reader/package.json)
+export RV=1.1.0                # the reader version on main (apps/reader/package.json)
 export REL="$(mktemp -d)"      # outside the repo: R2's bundle and outputs
 export IMG="$(mktemp -d)"      # outside the repo: the fresh clone of R3 and R4
 ```
@@ -893,7 +893,7 @@ unless you list it in `ACCEPT_UNFIXED` (for example
 
 ```sh
 ( set -euo pipefail
-  BLOCKERS="27 28"
+  BLOCKERS=""
   [[ "$RV" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'set RV=X.Y.Z'; exit 1; }
   git fetch origin
   RM="${RM:-$(git rev-parse origin/main)}"
@@ -1137,7 +1137,7 @@ R3 without a tag, a token, a login or a push. From the repo, on the PR's
 branch, with the reader version that branch sets:
 
 ```sh
-export RV=1.0.0 IMG="$(mktemp -d)"
+export RV=1.1.0 IMG="$(mktemp -d)"
 export REF="$(git rev-parse --abbrev-ref HEAD)" RM="$(git rev-parse HEAD)"
 export SRC_URL="file://$(if command -v cygpath >/dev/null; then cygpath -m "$(pwd)"; else pwd; fi)"
 ```
