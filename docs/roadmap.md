@@ -105,7 +105,7 @@ Scope of items 7-9 is taken from the PRD ("Product 1: the reading app", "Deliver
 
 Still open (2026-12-16):
 
-- The reader image with #176, #177 and the content schema v3 work below has not been built or released yet. The last reader image is 1.0.0 (`reader-v1.0.0`). That release is still on the user.
+- Reader 1.1.0 (#210, PR #213): the reader with #176, #177, #185 and the content schema v3 work below is versioned 1.1.0 on its branch (minor; content schema v3 freezes with it) and, once merged, waits for the maintainer's `RELEASING.md` steps R1-R6. The last reader image is 1.0.0 (`reader-v1.0.0`). The finished button (#185) stays hidden until a sync server release carries it (pending changeset). Follow-up after R4: pin `compose.production.yaml` and `docs/production.md` to the 1.1.0 digest.
 - The server and the three packages are released as 1.1.0 (2026-12-03, see #129); nothing merged since needs a new release by itself.
 - In progress: PR #199 `chore(agents): add devops agent and release skill` and PR #201 `feat(release): add interactive release scripts for the maintainer` (issue #200) are open. Issue #208 `chore: tighten devops agent remote-ssh and model consistency` is open.
 - #185 `feat(reader): finished button so the group can signal the leader`: done (PR #188 merged 2026-12-10 as e1600da, ADR 0039). `docs/issues/185/`.
