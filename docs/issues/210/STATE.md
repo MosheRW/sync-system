@@ -1,18 +1,23 @@
-# State: #210 chore(reader): release reader X.Y.Z
+# State: #210 chore(reader): release reader 1.1.0
 - Path: fast
-- Phase: architecture
+- Phase: implementation
 - Branch: chore/210-reader-release
 - PR: #213
-- Plan approved by user: no
+- Plan approved by user: yes (Gate 2, 2026-12-16)
 - Security-sensitive: no
 - Review rounds: 0
-- Last updated by: architect
+- Last updated by: engineer
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: opus (NEXT_MODEL from pm) → DONE
+- engineer implement: opus (rule: architect Implementer model) → DONE
+## Gate 2 decisions (user, 2026-12-16)
+- Version **1.1.0** (Option A, minor); chunk 5 records in `docs/versioning.md` that a new look is minor.
+- R1 `BLOCKERS` **emptied** (`BLOCKERS=""`); Blocked paragraph and `release-files.test.ts` updated as planned.
+- Rest of the plan approved, including the CHANGELOG note that the finished button needs the pending server changeset and is hidden on older servers.
 ## Open questions
-- Gate 2: reader version 1.1.0 (recommended, minor) or 2.0.0 (treat the new default fonts as a visible default change); see architecture.md section 1.1.
-- Gate 2: empty R1 `BLOCKERS` for 1.1.0 (recommended) or keep "27 28" (both closed as completed).
 - The finished button (#185) needs a server release that is not out yet (pending changeset); release order is the user's call.
 ## Deviations from plan
-- none
+- Docker dry run not run by the engineer: the Docker Desktop Linux engine on this machine answered every API call with `500 Internal Server Error` (`dockerDesktopLinuxEngine`, no WSL VM running) for more than 10 minutes, so neither the "Reader dry run (QA)" R3 block (`RV=1.1.0`) nor `apps/reader/tools/smoke/mounted-resources.sh` could start; the 401 fallbacks never applied. The engine was not restarted (user's machine). QA (or the maintainer's optional pre-R1 dry run) must run both once the engine is back. The only other context, `my-remote`, is the production host and was not used.
+- CHANGELOG: the authoring-aid sentences of #186 moved into their own "Bold and italic in the authoring aid" bullet, the section/verse shared `counts` cap into the repeat-counter bullet, the group behaviour of notes into "Notes in a group", and the three samples into one bullet (grouping per plan section 4.7); no fact dropped except "`[^id]` is reserved for notes", which #184 superseded.
+- `docs/roadmap.md`: only the reader-image "Still open" bullet changed; the separate "Content schema v3 ... freezes at the next reader release" bullet was left as is.
