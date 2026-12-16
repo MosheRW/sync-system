@@ -6,7 +6,7 @@
 - Plan approved by user: yes
 - Security-sensitive: yes
 - Review rounds: 1
-- Last updated by: triage
+- Last updated by: engineer
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - pm gate1-update: sonnet (default) → DONE
@@ -17,6 +17,7 @@
 - engineer implement: opus (Implementer model) → DONE (resumed twice after API rate-limit stops; chunks 1-11 pushed)
 - qa review r1: opus (NEXT_MODEL) → FAIL (4 blocking: phase-a host pnpm and reader dry-run smoke fail in Git Bash under MSYS_NO_PATHCONV; D1 cannot pass; y/N missing before local builds and subfolder deletes vs spec AC)
 - triage r1: opus (rule) → FAIL (FIX-NOW Q1, Q2, Q3a, Q3b, S1, S2; ASK-USER Q4; 1 follow-up later)
+- engineer fix r1: opus (rule) → DONE (Q1, Q2, Q3a, Q3b, S1, S2 fixed; merged origin/chore/devops-agent first; real reader dry run exit 0 at b3855c5; D1 pass at 9aa552d; resumed once after a weekly-limit stop)
 ## Open questions
 - Q4 (triage r1, ASK-USER): the spec asks y/N before every docker build and folder deletion; the approved plan and code skip it for local credential-free check builds (step 2, step 6 check, R2, R3) and the script's own subfolders inside the guarded release folder. (a) narrow the spec AC to outward changes and removing the release folder (recommended), or (b) add live-run y/N before those builds and clean-ups. See docs/issues/200/triage.md.
 ## Gate 2 decisions (user)
@@ -36,3 +37,6 @@
 - Chunk 9/10 sequencing: chunk 9 added the script-side replacement of every RELEASING.md block test while the blocks still existed; chunk 10 removed the blocks and the block tests together and rewrote the prose tests.
 - RELEASING.md holds no image digest anymore (also not in prose); the BuildKit pin is referred to as BUILDKIT_IMAGE in pins.sh.
 - D1 (Docker-backed dry run) was not run by the engineer (gated on RELEASE_DRY_RUN_DOCKER=1); the stubbed dry runs (B6) and manual stubbed runs of all three dry runs passed.
+- Fix r1 (Q3a/Q3b): the real D1 run needed three more test-only changes beyond triage's text: the nested clone in the build container gets the branch `release-sh-test-nested` (its default branch is `release-sh-test`, where Phase A refuses); D1 passes `ProgramFiles`/`ProgramData` so Docker Desktop finds the buildx plugin; and D1 sets `SMOKE_TMP` to this checkout's git-ignored `apps/reader/tools/smoke/.work` because its clone sits under the system temp folder (bind-mount hang). A host `DOCKER_CONFIG` attempt (d499c80) did not help and was reverted in 27a2dc5.
+- Fix r1 (Q2): the C2 unset test treats `IMAGE` as a child-environment name (it is only set in the smoke's environment); the test's unset-list regex now anchors on `unset V ...`, since S2 adds a separate `unset CDPATH` line.
+- Fix r1 (S2): RELEASING.md lists the new refused names and the `CDPATH` reset.
