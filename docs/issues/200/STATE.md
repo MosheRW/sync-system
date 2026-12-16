@@ -6,7 +6,7 @@
 - Plan approved by user: yes
 - Security-sensitive: yes
 - Review rounds: 2
-- Last updated by: triage
+- Last updated by: engineer
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - pm gate1-update: sonnet (default) → DONE
@@ -21,11 +21,12 @@
 - pm spec-update (Q4): sonnet (default) → DONE
 - qa review r2: opus (rule) → PASS (6 FIX-NOW items verified; AC1, AC2 (narrowed), AC3, AC10, AC16 met; real phase-a --dry-run exit 0; Docker down, so reader/phase-b dry runs and D1 not re-run: judged on the engineer's results (b3855c5, 9aa552d); 1 advisory: RELEASING.md:191 y/N wording)
 - triage r2: opus (rule) → PASS (3 findings: 2 REAL, 1 NOISE; FOLLOW-UP-LATER Q7 (RELEASING.md y/N wording), ACCEPT Q8, DISMISS S3; no FIX-NOW, no ASK-USER)
+- engineer fix (merge main): opus (rule) → DONE (merged origin/chore/devops-agent, which now carries main, at e023287; one conflict in docs/conventions.md (next free ADR number); ADRs renumbered at dad7a76; install, lint, typecheck, test incl. RELEASE_SH_BASH_TESTS=1 green; Docker down, D1 and Docker-backed checks not run)
 ## Open questions
 - None.
 ## Gate 2 decisions (user)
-- ADR 0041: option 2, Accepted.
-- ADR 0042: option 2, Accepted.
+- ADR 0041 (numbered 0036 at Gate 2): option 2, Accepted.
+- ADR 0042 (numbered 0037 at Gate 2): option 2, Accepted.
 - Q1: the Docker-backed dry-run test (D1) runs only when RELEASE_DRY_RUN_DOCKER=1 is set and Docker is available; otherwise skipped.
 - Security round-2 advisories M4, L7, L8, L9, L10, L11 are in scope, with the round-2 conditions on the accepted C4 deviations.
 ## Deviations from plan
@@ -43,3 +44,4 @@
 - Fix r1 (Q3a/Q3b): the real D1 run needed three more test-only changes beyond triage's text: the nested clone in the build container gets the branch `release-sh-test-nested` (its default branch is `release-sh-test`, where Phase A refuses); D1 passes `ProgramFiles`/`ProgramData` so Docker Desktop finds the buildx plugin; and D1 sets `SMOKE_TMP` to this checkout's git-ignored `apps/reader/tools/smoke/.work` because its clone sits under the system temp folder (bind-mount hang). A host `DOCKER_CONFIG` attempt (d499c80) did not help and was reverted in 27a2dc5.
 - Fix r1 (Q2): the C2 unset test treats `IMAGE` as a child-environment name (it is only set in the smoke's environment); the test's unset-list regex now anchors on `unset V ...`, since S2 adds a separate `unset CDPATH` line.
 - Fix r1 (S2): RELEASING.md lists the new refused names and the `CDPATH` reset.
+- Merge main (via #199): main merged ADRs 0036-0040 for the reader schema v3 work, so this PR's ADRs 0036 (release dry run) and 0037 (Node image bump entry) were renumbered to 0041 and 0042 (dad7a76), with every reference updated; the next free ADR number is 0043. Commit subjects already pushed (e.g. `docs(adr): accept 0036 ...`) keep the old numbers.
