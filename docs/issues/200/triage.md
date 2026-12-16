@@ -99,3 +99,50 @@ requested. Reviewed at `94c2405`.
   - (b) Add a y/N in live runs before step 2, the step 6 check, R2 and R3
     builds and their subfolder clean-up (about 5 `confirm` lines plus test
     updates). Dry runs stay unprompted.
+
+## Round 2
+
+Inputs: QA round 2 (PASS, 1 advisory, 1 unverified hunch), security code
+review round 2 (PASS, no findings, 1 unverified hunch). No Copilot review
+(`@copilot` is not available on this repo). Reviewed at `f5a6850`. Fix diff
+since round 1: `2ded503..2c63098` plus the spec change `61a8253`. Docker was
+down, so the Docker-backed dry runs and D1 rest on the engineer's results at
+`b3855c5` and `9aa552d` (QA re-ran everything else).
+
+### Counts
+- Findings: 3 (QA advisory Q7, QA hunch Q8, security hunch S3)
+- Verdicts: 2 REAL, 1 NOISE, 0 UNSURE
+- Dispositions: FIX-NOW 0, FOLLOW-UP-NOW 0, FOLLOW-UP-LATER 1, ACCEPT 1,
+  DISMISS 1, ASK-USER 0
+
+### Table
+
+| ID | Source | Severity (reported → rated) | Verdict | Disposition | Evidence | Reason |
+|---|---|---|---|---|---|---|
+| Q7 | QA r2 advisory | advisory → low | REAL | FOLLOW-UP-LATER | `RELEASING.md:191-192` "Every tag, push, publish, login, release and folder removal waits for a `[y/N]`". Unprompted `rm -rf` of the script's own subfolders: `common.sh:391`, `phase-b.sh:337`, `reader.sh:156` (`rm -rf "$D/src" "$D/checked"`). Narrowed AC: `spec.md:19`. `git blame -L 189,193 RELEASING.md` → all `b90c2e97` (2026-12-11, before round 1). | The doc overstates the prompts against the narrowed AC. Wording only, behaviour is correct. The text predates the fix diff, so under the no-ping-pong rule it can't be FIX-NOW in round 2. |
+| Q8 | QA r2 hunch | n/a → low | REAL | ACCEPT | `reader.sh:297` runs `apps/reader/tools/smoke/mounted-resources.sh` from the current checkout; the image comes from R3's fresh clone of `HEAD` (`reader.sh:156-163`). `reader.sh:275` already prints `note: uncommitted changes are not in the dry run`. The live path never runs the smoke (`grep mounted-resources scripts/release/sh/*.sh` → only `reader.sh:297`, inside `reader_dry_run`). | Dry run only. An uncommitted smoke edit can only make the check stricter or looser for a local run, never a release. Running the working-copy smoke also helps test smoke edits. Not worth a change. |
+| S3 | Security r2 hunch | n/a | NOISE | DISMISS | `release.sh:33` refuses `GH_REPO`/`GH_HOST` (the target-redirect names). `GH_TOKEN`/`GITHUB_TOKEN`/`GH_CONFIG_DIR` only choose *which account* `gh` acts as; `gh` calls (`phase-a.sh:108`, `phase-b.sh:410-416`, `reader.sh:108,117,219-225`) still target this repo, and a different account without write access just fails. The "token never from the environment" rule (RELEASING.md:193-194) covers the npm/registry tokens the script reads itself, not `gh`'s own auth (`gh auth status`, `phase-a.sh:108`). | Out of the C10 threat model (redirection of the target, not the maintainer's choice of credential). Security itself found no harmful path. |
+
+### Follow-up groups (drafts for `pm`; all rounds, max 3)
+
+1. **later** (round 1): `fix(reader): build the mounted-folder smoke image from a Windows path in Git Bash`
+   (unchanged from round 1; findings Q2b).
+2. **later** (round 2): `docs(release): match RELEASING.md's y/N summary to the narrowed criterion`
+   - Problem: `RELEASING.md:191-192` says every "folder removal" waits for a
+     `[y/N]`, but since `61a8253` the criterion (and the code) only prompts
+     before changes outside the machine and before removing the release
+     folder itself; local check builds and the script's own scratch
+     subfolders run unprompted.
+   - Findings: Q7 (PR #201 triage round 2).
+   - Acceptance criteria:
+     - RELEASING.md says "removing the release folder" instead of "folder
+       removal" and states that local check builds (step 2, step 6 check,
+       R2, R3) and the script's own scratch subfolders run without a prompt.
+     - `pnpm lint` passes.
+   - Note: a two-line doc change; if an engineer pass on PR #201 happens
+     anyway (for example when it is retargeted to `main`), it can be folded
+     in there instead of a separate PR.
+
+### ASK-USER
+
+None.
