@@ -5,8 +5,8 @@
 - PR: #201 (ready for review, base chore/devops-agent)
 - Plan approved by user: yes
 - Security-sensitive: yes
-- Review rounds: 1
-- Last updated by: pm
+- Review rounds: 2
+- Last updated by: qa
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - pm gate1-update: sonnet (default) → DONE
@@ -19,6 +19,7 @@
 - triage r1: opus (rule) → FAIL (FIX-NOW Q1, Q2, Q3a, Q3b, S1, S2; ASK-USER Q4; 1 follow-up later)
 - engineer fix r1: opus (rule) → DONE (Q1, Q2, Q3a, Q3b, S1, S2 fixed; merged origin/chore/devops-agent first; real reader dry run exit 0 at b3855c5; D1 pass at 9aa552d; resumed once after a weekly-limit stop)
 - pm spec-update (Q4): sonnet (default) → DONE
+- qa review r2: opus (rule) → PASS (6 FIX-NOW items verified; AC1, AC2 (narrowed), AC3, AC10, AC16 met; real phase-a --dry-run exit 0; Docker down, so reader/phase-b dry runs and D1 not re-run: judged on the engineer's results (b3855c5, 9aa552d); 1 advisory: RELEASING.md:191 y/N wording)
 ## Open questions
 - None.
 ## Gate 2 decisions (user)
