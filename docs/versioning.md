@@ -94,7 +94,10 @@ Breaking for the reader (major):
 - dropping support for a sync server major the reader worked with.
 
 New variables with a default, new bundled books and new pages are minor;
-fixes, translations and docs are patch.
+fixes, translations and docs are patch. A new look (fonts, weights,
+spacing, colours) that keeps every setting, URL, content file and the
+image contract working is minor, not a changed default: 1.1.0 changed
+the default fonts and the bold weight this way (#210).
 
 ## Protocol versions
 
