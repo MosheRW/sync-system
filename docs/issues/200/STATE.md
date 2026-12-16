@@ -5,8 +5,8 @@
 - PR: #201 (ready for review, base chore/devops-agent)
 - Plan approved by user: yes
 - Security-sensitive: yes
-- Review rounds: 2
-- Last updated by: engineer
+- Review rounds: 3
+- Last updated by: qa
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - pm gate1-update: sonnet (default) → DONE
@@ -22,6 +22,7 @@
 - qa review r2: opus (rule) → PASS (6 FIX-NOW items verified; AC1, AC2 (narrowed), AC3, AC10, AC16 met; real phase-a --dry-run exit 0; Docker down, so reader/phase-b dry runs and D1 not re-run: judged on the engineer's results (b3855c5, 9aa552d); 1 advisory: RELEASING.md:191 y/N wording)
 - triage r2: opus (rule) → PASS (3 findings: 2 REAL, 1 NOISE; FOLLOW-UP-LATER Q7 (RELEASING.md y/N wording), ACCEPT Q8, DISMISS S3; no FIX-NOW, no ASK-USER)
 - engineer fix (merge main): opus (rule) → DONE (merged origin/chore/devops-agent, which now carries main, at e023287; one conflict in docs/conventions.md (next free ADR number); ADRs renumbered at dad7a76; install, lint, typecheck, test incl. RELEASE_SH_BASH_TESTS=1 green; Docker down, D1 and Docker-backed checks not run)
+- qa review r3 (main merge): opus (rule) → PASS (#199 e1bb233 and #201 e023287/dad7a76/b80eacb verified; lint incl. link check, typecheck, test incl. RELEASE_SH_BASH_TESTS=1 green; Docker down, Docker checks not run; #199 and #201 were merged at 2026-12-16 17:44 UTC (main 2936efc, tree identical to b80eacb) during this review, so this STATE commit is on the branch only, not on main)
 ## Open questions
 - None.
 ## Gate 2 decisions (user)
