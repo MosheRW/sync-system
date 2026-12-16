@@ -125,9 +125,9 @@ down, so the Docker-backed dry runs and D1 rest on the engineer's results at
 
 ### Follow-up groups (drafts for `pm`; all rounds, max 3)
 
-1. **later** (round 1): `fix(reader): build the mounted-folder smoke image from a Windows path in Git Bash`
+1. **later** (round 1): `fix(reader): build the mounted-folder smoke image from a Windows path in Git Bash` -> #211
    (unchanged from round 1; findings Q2b).
-2. **later** (round 2): `docs(release): match RELEASING.md's y/N summary to the narrowed criterion`
+2. **later** (round 2): `docs(release): match RELEASING.md's y/N summary to the narrowed criterion` -> #212
    - Problem: `RELEASING.md:191-192` says every "folder removal" waits for a
      `[y/N]`, but since `61a8253` the criterion (and the code) only prompts
      before changes outside the machine and before removing the release
