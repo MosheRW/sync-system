@@ -2,7 +2,7 @@
 - Path: fast
 - Phase: architecture
 - Branch: chore/210-reader-release
-- PR: none
+- PR: #213
 - Plan approved by user: no
 - Security-sensitive: no
 - Review rounds: 0
