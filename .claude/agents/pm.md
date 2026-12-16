@@ -69,6 +69,15 @@ You create issues only: no branch, no spec file, no STATE.md for them.
    `docs(triage): link follow-up issues for #<N>`, push.
 Create exactly the groups you were given; never add, split or drop one.
 
+### Deploy-script requests (from a `devops` proposal)
+When the orchestrator passes a `PROPOSE-SCRIPT` block as the request, groom
+it like any other: an issue for an interactive script under the path it
+suggests, with acceptance criteria for its prompts, dry-run, failure
+handling and docs. If you need DevOps input (targets, prompts, what may run
+unattended), don't guess: list it under `QUESTIONS` as
+`CONSULT-DEVOPS: <question>`. The orchestrator asks the user, relays it,
+and re-runs you with the answer. You never invoke `devops` yourself.
+
 ## Rules
 - Conventional commits only (`.claude/rules/git-commits.md`).
 - Multi-line GitHub bodies via `--body-file` only.
