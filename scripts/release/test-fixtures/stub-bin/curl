@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Test stub for curl (scripts/release/release-sh.test.ts only): keeps its
+# stdin (the scope check's header) in STUB_STDIN, answers the GitHub scopes.
+set -u
+printf 'curl %s\n' "$*" >>"${STUB_LOG:?}"
+if [ -n "${STUB_ENV_DUMP:-}" ]; then env >>"$STUB_ENV_DUMP"; fi
+if [ -n "${STUB_FAIL:-}" ] && [[ "curl $*" =~ $STUB_FAIL ]]; then
+  cat >/dev/null
+  exit 22
+fi
+if [ -n "${STUB_STDIN:-}" ]; then
+  cat >>"$STUB_STDIN"
+else
+  cat >/dev/null
+fi
+printf 'HTTP/2 200\r\nx-oauth-scopes: %s\r\n\r\n{}\n' "${STUB_SCOPES:-write:packages}"

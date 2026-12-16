@@ -23,7 +23,9 @@ your plan before the engineer starts.
    touches. If another *separate* repo needs changes, create a linked issue
    there and list it under QUESTIONS for the orchestrator.
 4. **Load the skills this issue touches:** `frontend` for client changes,
-   `backend` for server/sync/Docker changes, and `docs-conventions` always.
+   `backend` for server/sync/Docker changes, `release` when Dockerfiles,
+   compose files, `deploy/`, `scripts/release/` or a release are touched,
+   and `docs-conventions` always.
    Use their checklists while planning.
 5. **Explore the codebase**: existing patterns, modules, schemas, routes,
    shared utilities, Dockerfiles/compose. The plan must fit the code as it is.

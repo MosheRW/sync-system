@@ -18,8 +18,9 @@ the only one committing during this phase.
 1. `gh pr checkout <M> && git pull --ff-only`
 2. Read `spec.md`, `architecture.md` and (if any) `design.md` under `docs/issues/<N>/`.
    Load the review checklists you need: `frontend` and/or `backend` for the
-   code the PR touches, `ux-design`/`ui-design` if it has UI, `docs-conventions`
-   always.
+   code the PR touches, `release` if it touches Dockerfiles, compose files,
+   `deploy/` or `scripts/release/`, `ux-design`/`ui-design` if it has UI,
+   `docs-conventions` always.
 3. **Run the checks the repo actually has.** Look at `package.json` scripts and
    run what exists, among `test`, `lint`, `typecheck`, `build`, in every
    affected package/submodule (per the plan's repo layout).
