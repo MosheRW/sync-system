@@ -1,13 +1,14 @@
-import type { GroupState, Position } from '@mosherw/sync-system-react';
+import type { GroupState, JsonObject, Position } from '@mosherw/sync-system-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { verseName } from '../components/RepeatCounter.js';
+import { countedName } from '../repeat/name.js';
 import type { RepeatTable } from '../content/repeat.js';
 import type { I18n } from '../i18n/index.js';
 import { type RemoteAnnouncer, createRemoteAnnouncer } from '../repeat/announce-throttle.js';
 import { type Counts, reset as resetCount, sameCounts, tap, zeros } from '../repeat/counts.js';
 import { useRepeatCounts } from '../repeat/use-repeat-counts.js';
-import { type RepeatView, countInfo } from '../repeat/view.js';
-import { decodeGroupPosition, encodePosition, keepFinishedFor } from './position.js';
+import { type RepeatView, countInfo, itemAt } from '../repeat/view.js';
+import { decodeGroupPosition } from './position.js';
+import { sendSamePage } from './same-page.js';
 
 export interface GroupRepeatOptions {
   table: RepeatTable;
@@ -18,9 +19,20 @@ export interface GroupRepeatOptions {
   previewing: boolean;
   /** The page this reader views (0-based). */
   ownIndex: () => number;
+  /**
+   * Whether this device shows the top-level block at this page and index
+   * (its own flags, #123): a counted item it hides is never announced
+   * (#190 security S10).
+   */
+  isShown: (pageIndex: number, blockIndex: number) => boolean;
   leaderActivity: () => void;
   announce: (text: string) => void;
   i18n: I18n;
+  /**
+   * The leader position for a page with these counts (#184): adds the
+   * leader's open notes in a notes book (v3), so a count never drops them.
+   */
+  compose: (page: number, counts: readonly number[]) => JsonObject;
 }
 
 /** A group reset waiting for its confirmation (D1). */
@@ -133,14 +145,15 @@ export function useGroupRepeat(options: GroupRepeatOptions): GroupRepeat {
   const leadingRef = useRef(leading);
   leadingRef.current = leading;
 
-  /** One position update with these counts on the group's page (C5, C6). */
+  /**
+   * One position update with these counts on the group's page (C5, C6): a
+   * same-page update, so it keeps members' finished flags (ADR 0038 F1).
+   */
   const send = useCallback((counts: Counts) => {
-    const { position: current, ownIndex, leaderActivity } = optionsRef.current;
+    const { position: current, ownIndex, leaderActivity, compose } = optionsRef.current;
     const groupPage = decodedRef.current?.pageIndex ?? null;
     const page = groupPage ?? ownIndex();
-    // The hook returns an ActionResult and never throws (security M1). A
-    // count on the group's page keeps the finished flags (#185).
-    current.updatePosition(encodePosition(page, counts), keepFinishedFor(page, groupPage));
+    sendSamePage(current, compose(page, counts), page, groupPage);
     leaderActivity();
   }, []);
 
@@ -171,8 +184,7 @@ export function useGroupRepeat(options: GroupRepeatOptions): GroupRepeat {
   const pending = leading && !sameCounts(localCounts, decoded?.counts ?? null);
 
   const name = useCallback(
-    (ordinal: number) =>
-      verseName(table.verses[ordinal]!.label, table.verses[ordinal]!.verseNumber, t, format),
+    (ordinal: number) => countedName(table.items[ordinal]!, t, format),
     [table, t, format],
   );
   const announceReset = useCallback(
@@ -180,7 +192,7 @@ export function useGroupRepeat(options: GroupRepeatOptions): GroupRepeat {
       optionsRef.current.announce(
         format(t.repeatAnnounceReset, {
           verse: name(ordinal),
-          total: table.verses[ordinal]!.total,
+          total: table.items[ordinal]!.total,
         }),
       );
     },
@@ -279,11 +291,14 @@ export function useGroupRepeat(options: GroupRepeatOptions): GroupRepeat {
     if (groupCounts === null) return;
     baseline.current = groupCounts;
     if (before === undefined || before === null || before.length !== groupCounts.length) return;
-    const page = optionsRef.current.ownIndex();
+    const { ownIndex, isShown } = optionsRef.current;
+    const page = ownIndex();
     for (let k = 0; k < groupCounts.length; k++) {
-      const verse = table.verses[k]!;
-      // Only verses on the page being viewed: "verse n" is page-relative (A5).
+      const verse = table.items[k]!;
+      // Only items on the page being viewed: "verse n" is page-relative (A5).
       if (before[k] === groupCounts[k] || verse.pageIndex !== page) continue;
+      // Never one this device hides by its own flags (S10).
+      if (!isShown(verse.pageIndex, verse.blockIndex)) continue;
       const count = groupCounts[k]!;
       const done = count >= verse.total;
       const template =
@@ -298,6 +313,7 @@ export function useGroupRepeat(options: GroupRepeatOptions): GroupRepeat {
   const view = useMemo(
     (): RepeatView => ({
       countFor: (pageIndex, blockIndex) => countInfo(table, shown, pageIndex, blockIndex),
+      itemAt: (pageIndex, blockIndex) => itemAt(table, pageIndex, blockIndex),
       mode: interactive ? 'interactive' : 'readonly',
       pending,
       onCount: interactive ? onCount : undefined,

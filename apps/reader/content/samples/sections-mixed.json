@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 3,
+  "contentId": "samples/sections-mixed",
+  "title": "Passages to repeat",
+  "lang": "en",
+  "dir": "ltr",
+  "flags": [{ "id": "extra", "label": "Extra passage" }],
+  "pages": [
+    {
+      "blocks": [
+        { "type": "heading", "text": "A quiet morning" },
+        {
+          "type": "section",
+          "repeat": 7,
+          "blocks": [
+            { "type": "heading", "text": "Passage A" },
+            {
+              "text": "Passage A, line one: the kettle hums on the stove while the window fogs over and the first light reaches the table."
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "repeat": 7,
+          "blocks": [
+            { "type": "heading", "text": "Passage B" },
+            { "type": "verse", "label": "1", "text": "The gate is open to the garden." },
+            { "type": "verse", "label": "2", "text": "The path is wet after the rain." },
+            { "type": "verse", "label": "3", "text": "A bird waits on the fence." }
+          ]
+        },
+        { "type": "verse", "text": "Breathe in, breathe out, and begin again.", "repeat": 3 }
+      ]
+    },
+    {
+      "blocks": [
+        {
+          "type": "section",
+          "repeat": 2,
+          "label": "Morning lines",
+          "blocks": [
+            { "text": "The bread is warm and the butter is soft." },
+            { "type": "instruction", "text": "Read slowly." }
+          ]
+        },
+        {
+          "type": "section",
+          "repeat": 4,
+          "blocks": [{ "text": "Clouds move across the hill, one after another." }]
+        },
+        {
+          "type": "section",
+          "repeat": 5,
+          "when": "extra",
+          "blocks": [
+            { "type": "heading", "text": "Extra passage" },
+            { "text": "An extra line for the evening walk." }
+          ]
+        },
+        {
+          "type": "section",
+          "repeat": 3,
+          "blocks": [
+            { "type": "heading", "text": "Passage with a note" },
+            { "text": "The old map[^map] still hangs by the door." }
+          ]
+        }
+      ],
+      "notes": [{ "id": "map", "title": "The old map", "text": "Drawn by hand, *long* ago." }]
+    },
+    {
+      "dir": "rtl",
+      "lang": "he",
+      "layout": "spread",
+      "blocks": [
+        {
+          "type": "section",
+          "repeat": 7,
+          "blocks": [
+            { "type": "heading", "text": "קטע הגשם" },
+            { "type": "verse", "text": "הגשם יורד על הגג ועל העצים שבחצר." },
+            { "type": "verse", "text": "והרוח עוברת בחלון ונעלמת אל ההרים." }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -151,6 +151,7 @@ export function NoticeBar({
   autoFocus = false,
   autoHideMs,
   onAutoHide,
+  action,
 }: {
   children: ReactNode;
   onDismiss?: () => void;
@@ -161,6 +162,8 @@ export function NoticeBar({
   /** Info notices: hide after this much visible time (#25 design 2.4); no visual timer. */
   autoHideMs?: number;
   onAutoHide?: () => void;
+  /** An action button before Dismiss (the note banner's "Show", #184 D5). */
+  action?: ReactNode;
 }) {
   const dismissRef = useRef<HTMLButtonElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -175,6 +178,7 @@ export function NoticeBar({
       className={`${styles.notice} ${tone === 'warning' ? styles.noticeWarning : ''}`}
     >
       <p className={styles.noticeText}>{children}</p>
+      {action}
       {onDismiss ? (
         <button ref={dismissRef} type="button" className={styles.textButton} onClick={onDismiss}>
           {dismissLabel}

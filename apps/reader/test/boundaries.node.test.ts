@@ -93,7 +93,7 @@ describe('dependencies stay confined (#24 security R10)', () => {
   });
 });
 
-describe('localStorage stays confined (ADR 0027, #123)', () => {
+describe('localStorage stays confined (ADR 0027, #123, ADR 0036)', () => {
   const files = sourceFiles(srcDir);
   // Code only: comments may name it.
   const code = (file: string) =>
@@ -101,7 +101,7 @@ describe('localStorage stays confined (ADR 0027, #123)', () => {
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/(^|[^:])\/\/.*$/gm, '$1');
 
-  it('is read only by the guard, and handed only to the flag store at the app root', () => {
+  it('is read only by the guard, and handed only to the flag and theme stores at the app root', () => {
     const users = files
       .filter((file) => /\blocalStorage\b/.test(code(file)))
       .map((file) => relative(srcDir, file).split(sep).join('/'));
@@ -110,8 +110,26 @@ describe('localStorage stays confined (ADR 0027, #123)', () => {
       .filter((file) => /\bsafeLocalStorage\b/.test(code(file)))
       .map((file) => relative(srcDir, file).split(sep).join('/'))
       .filter((file) => file !== 'group/session-store.ts');
-    // Created once at the app root and given to createFlagStore; nothing else asks for it.
+    // Created once at the app root and given to the flag and theme stores; nothing else asks for it.
     expect(guarded.every((file) => ['main.tsx', 'app/App.tsx'].includes(file))).toBe(true);
+  });
+
+  it('outside src, only public/theme-init.js uses it: it reads reader:v1:theme and never writes (C10)', () => {
+    const publicDir = join(appRoot, 'public');
+    const scripts = readdirSync(publicDir).filter((name) => /\.(m?js|ts)$/.test(name));
+    expect(scripts).toEqual(['theme-init.js']);
+    const script = code(join(publicDir, 'theme-init.js'));
+    expect(script.match(/\blocalStorage\b/g)).toHaveLength(1);
+    expect(script).toContain("window.localStorage.getItem('reader:v1:theme')");
+    expect(script.match(/getItem\(/g)).toHaveLength(1);
+    expect(script).not.toMatch(/setItem|removeItem|clear\(|sessionStorage|indexedDB|cookie/);
+  });
+
+  it('the theme store is the only other module that names the theme key', () => {
+    const users = files
+      .filter((file) => code(file).includes("'reader:v1:theme'"))
+      .map((file) => relative(srcDir, file).split(sep).join('/'));
+    expect(users).toEqual(['theme/theme-store.ts']);
   });
 });
 

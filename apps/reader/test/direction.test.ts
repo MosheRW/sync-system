@@ -6,7 +6,7 @@ import {
   effectiveOption,
   pageDir,
 } from '../src/direction/effective.js';
-import { firstStrongDirection } from '../src/direction/first-strong.js';
+import { firstStrongDirection, firstStrongScript } from '../src/direction/first-strong.js';
 
 const LRM = '\u{200E}';
 const RLM = '\u{200F}';
@@ -109,5 +109,36 @@ describe('v2 effective values (#123 AC7, AC8, AC10, AC12)', () => {
       ),
     ).toBe(true);
     expect(effectiveOption({ quoteMarks: true }, {}, {}, 'justify')).toBe(false);
+  });
+});
+
+describe('firstStrongScript (#186 design 4.2, D4)', () => {
+  it.each([
+    ['Arabic', 'مرحبا', 'cursive'],
+    ['Arabic supplement', '\u{0750}', 'cursive'],
+    ['Arabic extended-A', '\u{08A0}', 'cursive'],
+    ['Arabic presentation form A', '\u{FB50}', 'cursive'],
+    ['Arabic presentation form B', '\u{FEFB}', 'cursive'],
+    ['Syriac', 'ܫܠܡܐ', 'cursive'],
+    ['NKo', '\u{07CA}', 'cursive'],
+    ['Mandaic', '\u{0840}', 'cursive'],
+    ['Adlam (SMP)', '\u{1E900}', 'cursive'],
+    ['Hebrew', 'שלום', 'other'],
+    ['Thaana', 'ދިވެހި', 'other'],
+    ['English', 'Hello', 'other'],
+    ['Greek', 'Καλημέρα', 'other'],
+    ['digits then Arabic', '12 مرحبا', 'cursive'],
+    ['digits then English', '12 abc', 'other'],
+    ['digits only', '123', null],
+    ['punctuation only', '!?', null],
+    ['empty', '', null],
+  ])('%s -> %s', (_name, text, expected) => {
+    expect(firstStrongScript(text)).toBe(expected);
+  });
+
+  it('skips isolates like firstStrongDirection', () => {
+    expect(firstStrongScript(`${LRI}abc${PDI}مرحبا`)).toBe('cursive');
+    expect(firstStrongScript(`${RLI}مرحبا${PDI}abc`)).toBe('other');
+    expect(firstStrongScript(`${FSI}abc`)).toBe(null);
   });
 });

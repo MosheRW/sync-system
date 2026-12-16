@@ -88,10 +88,17 @@ The server never reads either; they are your app's contract with itself.
   a different version of the same book asks first
   ([Group metadata and comparison](../apps/reader/README.md#group-metadata-and-comparison)).
 - **Position** is what the leader moves. The reader's is
-  `{ "v": 1, "pageIndex": 3 }`, or `{ "v": 2, "pageIndex": 3, "counts": [2, 0] }`
-  for a book with repeat counters, where the version is chosen by the book
+  `{ "v": 1, "pageIndex": 3 }`, `{ "v": 2, "pageIndex": 3, "counts": [2, 0] }`
+  for a book with repeat counters, or
+  `{ "v": 3, "pageIndex": 3, "counts": [2, 0], "notes": [1] }` for a book
+  with page notes (`counts` only when it also has repeat counters; `notes`
+  are the leader's open notes on that page; `counts[k]` is the k-th counted
+  verse or counted section in file order), where the version is chosen
+  by the book
   ([`position.ts`](../apps/reader/src/group/position.ts),
-  [ADR 0032](decisions/0032-verse-repeat-counts-on-the-group-position.md)).
+  [ADR 0032](decisions/0032-verse-repeat-counts-on-the-group-position.md),
+  [ADR 0038](decisions/0038-page-notes-in-schema-v3-and-on-the-group-position.md),
+  [ADR 0040](decisions/0040-counted-sections-in-schema-v3.md)).
   Shared state beyond the page can ride on the position this way, as long as
   it stays small and every reader that can meet it understands it.
 - Treat both as **untrusted input** on receipt: check the exact shape (the

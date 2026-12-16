@@ -13,6 +13,7 @@ import { type FlagStore, createFlagStore } from '../flags/flag-store.js';
 import { type PageStore, type StorageLike, createPageStore } from '../group/session-store.js';
 import { I18nProvider, type UiLanguage, useI18n } from '../i18n/index.js';
 import type { LibraryEntry } from '../library/types.js';
+import { ThemeProvider } from '../theme/ThemeProvider.js';
 import type { Route } from './resolve-entry.js';
 import { useContent } from './use-content.js';
 
@@ -36,6 +37,11 @@ export interface AppProps {
    * closes.
    */
   flagStorage?: StorageLike | null;
+  /**
+   * The same guarded `localStorage`, for the theme setting (ADR 0036 E1).
+   * `null` or absent: the setting lasts until the page closes.
+   */
+  themeStorage?: StorageLike | null;
   /**
    * A QR ticket this page load arrived with, already removed from the URL
    * (#24 R3). Memory only; ignored when sync is off.
@@ -115,7 +121,7 @@ function Routes({
   qrLanding = null,
   pastedLinks,
   syncClient,
-}: Omit<AppProps, 'uiLang'>) {
+}: Omit<AppProps, 'uiLang' | 'themeStorage'>) {
   const pages = useMemo(() => createPageStore(storage), [storage]);
   const flags = useMemo(() => createFlagStore(flagStorage), [flagStorage]);
   const bundledIds = useMemo(() => entries.map((entry) => entry.contentId), [entries]);
@@ -198,10 +204,12 @@ function RouteView({
 }
 
 /** The reading app: one route per page load (architecture P4). */
-export function App({ uiLang, ...rest }: AppProps) {
+export function App({ uiLang, themeStorage = null, ...rest }: AppProps) {
   return (
-    <I18nProvider lang={uiLang}>
-      <Routes {...rest} />
-    </I18nProvider>
+    <ThemeProvider storage={themeStorage}>
+      <I18nProvider lang={uiLang}>
+        <Routes {...rest} />
+      </I18nProvider>
+    </ThemeProvider>
   );
 }

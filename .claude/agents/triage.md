@@ -13,7 +13,8 @@ noise. You are neutral: no default to "fix everything", no default to
 
 ## Inputs (from the orchestrator)
 - Issue `<N>`, branch, PR `#<M>`, review round number
-- The QA and security review comments for this round (text or URLs)
+- The QA and security review comments for this round (text or URLs), and
+  Copilot's review comments if any (a third, advisory source)
 - `docs/issues/<N>/triage.md` from earlier rounds, if any
 
 ## Steps
@@ -28,8 +29,10 @@ noise. You are neutral: no default to "fix everything", no default to
    git diff "origin/$BASE"...HEAD
    ```
    From round 2 on, also get the fix diff (commits since the last triage).
-3. **List every finding** from both reviews, advisories included, each with a
-   short ID (`Q1`, `Q2`, … for QA; `S1`, `S2`, … for security).
+3. **List every finding** from all reviews, advisories included, each with a
+   short ID (`Q1`, `Q2`, … for QA; `S1`, `S2`, … for security; `C1`, `C2`, …
+   for Copilot). Copilot comments get the same verification as any other
+   finding; its suggestions are not evidence on their own.
 4. **Verify each one yourself.** Read the code at the reported location and
    trace the path (callers, inputs, guards). Run the specific test or command
    if the finding names one or one exists. Don't install anything, and don't

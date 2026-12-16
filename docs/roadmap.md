@@ -28,7 +28,7 @@ Scope of items 7-9 is taken from the PRD ("Product 1: the reading app", "Deliver
 
 ## Parked follow-ups
 
-- #9 `fix(client): harden forgetAllGroups cut-off against clock skew (follow-up to #7)`: done (PR #72 merged 2026-11-25 as f732c3e): `docs/issues/9/`. Not yet in a published client; #129 releases it as 1.1.0.
+- #9 `fix(client): harden forgetAllGroups cut-off against clock skew (follow-up to #7)`: done (PR #72 merged 2026-11-25 as f732c3e): `docs/issues/9/`. Released in client 1.1.0 (2026-12-03).
 - #12 `fix(server): limit group creation and live groups per app (follow-up to #10)`: done (PR #46 merged 2026-11-22 as 145ca98).
 - #21 `fix(reader): enforce trusted types in the csp (follow-up to #19)`: done (PR #49 merged 2026-11-23 as 8242f68; blocker for 9c).
 - #27 Hebrew header bidi bugs (follow-up to #19): done (PR #73 merged 2026-11-25 as 3fcf1a9): `docs/issues/27/`. QA saw it again in 8b (#25).
@@ -77,7 +77,7 @@ Scope of items 7-9 is taken from the PRD ("Product 1: the reading app", "Deliver
 - #126 `test(server): close the last gaps in the operator-guide secret check (follow-up to #59)` (security N1-N3, low): done (PR #136 merged 2026-12-01 as 0743d25): `docs/issues/126/`.
 - #127 `test(sync-server): heartbeat 'keeps a client that answers pings' flaky under load` (seen during #59): done (PR #147 merged 2026-12-01 as ab8cee7): `docs/issues/127/`.
 - #128 `fix(release): run reader R2 checks without the npm packages dry run (follow-up to #77)`: done (PR #140 merged 2026-12-01 as 22264c6, first PR of GitHub stack #144); #100 was folded into it: `docs/issues/128/`. Follow-up #139 is done.
-- #129 `chore(release): release the unreleased client changes as 1.1.0`: versioned in PR #167 (merged 2026-12-03 as 78e8631); publishing by hand is pending (see "Work after the PRD"). 1.1.0 rather than 1.0.1 because the new `_FILE` variables are a minor change under `docs/versioning.md`.
+- #129 `chore(release): release the unreleased client changes as 1.1.0`: versioned in PR #167 (merged 2026-12-03 as 78e8631); published by hand on 2026-12-03 (see "Work after the PRD"). 1.1.0 rather than 1.0.1 because the new `_FILE` variables are a minor change under `docs/versioning.md`.
 - #131 `test(server): drop scripting and keyspace-scan commands from the userWithoutGet ACL user` (follow-up to #113, security low 1): done (PR #137 merged 2026-12-01 as 4f476f2): `docs/issues/131/`. Follow-up #142 (security M1) is done.
 - #134 `test(server): close secrets-context gap and add CODEOWNERS for the ci.yml guard (follow-up to #56)`: done (PR #138 merged 2026-12-01 as ca89e93): `docs/issues/134/`. Follow-up #141 is done.
 - #139 `fix(release): Node image bump dry run can fail the #92 integrity check on a new image digest` (found by #100's architect): done (PR #157 merged 2026-12-01 as 504f288, top PR of the release stack #154, #156, #157, merged bottom-up); ADR 0029 accepted: `docs/issues/139/`.
@@ -97,17 +97,27 @@ Scope of items 7-9 is taken from the PRD ("Product 1: the reading app", "Deliver
 - #125 `feat(reader): authoring aid for verse texts`: done (PR #168 merged 2026-12-03 as afc9794).
 - #163 `build(deps): bump ws to 8.23.0 or later for GHSA-37g9-w4hg-h9qr`: done (PR #166 merged 2026-12-03 as 78e8631).
 - #164 `chore: small pre-existing findings from #150/#152/#151 reviews`: done (PR #165 merged 2026-12-03 as 78e8631). ADR 0030 (#151) is accepted.
-- #129 `chore(release): release the unreleased client changes`: versioned in PR #167 (merged 2026-12-03 as 78e8631; stack #166, #165, #167 merged bottom-up). The packages are at 1.1.0 on main. The manual 1.1.0 release (`RELEASING.md` Phase B) is not done yet.
+- #129 `chore(release): release the unreleased client changes`: versioned in PR #167 (merged 2026-12-03 as 78e8631; stack #166, #165, #167 merged bottom-up). The packages are at 1.1.0 on main. Released by hand on 2026-12-03: tag `v1.1.0` -> `03bb1b7` (the merge commit of PR #173), npm packages at 1.1.0, GitHub release v1.1.0.
 - #174 `feat: production compose with nginx and Let's Encrypt for server and reader`: done (PR #175 merged 2026-12-03 as c94c451; ADR 0033).
 - #176 `feat(reader): free Hebrew and Latin fonts, self-hosted or Google Fonts`: done (PR #178 merged 2026-12-07 as a8c4cff; ADR 0034). Noto Serif Hebrew and Noto Sans Hebrew; `READER_FONTS=self|google|system`.
 - #177 `feat: reader loads books and fonts from a host-mounted folder`: done (PR #179 merged 2026-12-07 as a8c4cff; ADR 0035). `/resources` bind mount, `READER_RESOURCES_DIR` and `READER_RESOURCES_MODE`, `READER_FONT_UI` and `READER_FONT_READING`. PR #178 and PR #179 are one stack, merged together.
 - #180 `chore: reader fonts: address #176 review advisories`: done (PR #181 merged 2026-12-07 as 4412f0e). Font tool cleanup and streaming cap, CSP narrowing, docs.
 
-Still open (2026-12-08):
+Still open (2026-12-16):
 
-- The reader image with #176 and #177 has not been built or released yet. The last reader image is 1.0.0 (`reader-v1.0.0`).
-- The 1.1.0 release of the server and the three packages is not done yet (see #129).
-- #183 `feat(reader): display verses with the hadlakat-nerot spacing and layout`, #184 `feat(reader): collapsible notes section linked to the page text, leader-synced`, #185 `feat(reader): finished button so the group can signal the leader` and #186 `feat(reader): bold and italic inline emphasis in book content`: open, not started (no spec yet).
+- The reader image with #176, #177 and the content schema v3 work below has not been built or released yet. The last reader image is 1.0.0 (`reader-v1.0.0`). That release is still on the user.
+- The server and the three packages are released as 1.1.0 (2026-12-03, see #129); nothing merged since needs a new release by itself.
+- In progress: PR #199 `chore(agents): add devops agent and release skill` and PR #201 `feat(release): add interactive release scripts for the maintainer` (issue #200) are open. Issue #208 `chore: tighten devops agent remote-ssh and model consistency` is open.
+- #185 `feat(reader): finished button so the group can signal the leader`: done (PR #188 merged 2026-12-10 as e1600da, ADR 0039). `docs/issues/185/`.
+- #183 `feat(reader): display verses with the hadlakat-nerot spacing and layout`: done (PR #189 merged 2026-12-10 as 571ff1c). `docs/issues/183/`.
+- #186 `feat(reader): bold and italic inline emphasis in book content`: done (PR #191 merged 2026-12-10 as 571ff1c). `docs/issues/186/`.
+- #184 `feat(reader): collapsible notes section linked to the page text, leader-synced`: done (PR #192 merged 2026-12-10 as 571ff1c). `docs/issues/184/`. The reconnect advisory was decided on 2026-12-10 (a note the leader changed while a member was away glows and is announced; a late join stays silent) and pinned by #206 (PR #207).
+- #190 `feat(reader): repeat counter for a whole section, not only a verse`: done (PR #193 merged 2026-12-10 as 571ff1c, ADR 0040). `docs/issues/190/`. PRs #189, #191, #192 and #193 were one stack, merged together.
+- Content schema v3 is complete and freezes at the next reader release (ADR 0040 F1). That release is still on the user.
+- #194 `feat(reader): notes syntax in the authoring aid`: done (PR #196 merged 2026-12-10 as eba7440, the merge commit of PR #197). `docs/issues/194/`.
+- #195 `feat(reader): counted sections in the authoring aid`: done (PR #197 merged 2026-12-10 as eba7440). `docs/issues/195/`. PRs #196 and #197 were merged together (#196 at 17:48:26Z, #197 at 17:48:27Z, one stack).
+- #206 `test(reader): pin the reconnect glow and announcement for leader note changes` (follow-up to #184, triage group A): done (PR #207 merged 2026-12-11 as ba36e53). Tests for the reconnect glow with one announcement and the silent late join; `design.md` F6.1 of #184 now records the decision. `docs/issues/206/`.
+- Workflow chores: PR #198 `chore(agents): add triage agent to filter review findings` (merged 2026-12-10 as c03141c); PR #203 `docs(triage): record triage of review round 2 for #184` (merged 2026-12-10 as fa3cf10); PR #204 roadmap refresh (merged 2026-12-11 as bd409f1); PR #205 `docs(workflow): add Copilot review and Auto-fix to the validation loop` (merged 2026-12-10 as 4536a7c).
 
 ## Key accepted decisions
 

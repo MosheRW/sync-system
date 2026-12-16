@@ -48,6 +48,9 @@ const loader = config
     })
   : null;
 
+// One guarded localStorage for the flag choices and the theme (ADR 0027, 0036).
+const local = safeLocalStorage();
+
 const container = document.getElementById('root');
 if (container) {
   createRoot(container).render(
@@ -60,7 +63,8 @@ if (container) {
         entries={library.entries}
         loader={loader}
         storage={safeSessionStorage()}
-        flagStorage={safeLocalStorage()}
+        flagStorage={local}
+        themeStorage={local}
         qrLanding={qrLanding}
         pastedLinks={pastedLinks}
       />

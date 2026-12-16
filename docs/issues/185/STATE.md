@@ -1,12 +1,13 @@
 # State: #185 feat: finished button
 - Path: full
-- Phase: validation
+- Phase: merged
 - Branch: feat/185-finished-button
 - PR: #188
 - Plan approved by user: yes (Gate 2, 2026-12-08)
 - Security-sensitive: yes
 - Review rounds: 2
-- Last updated by: qa
+- Last updated by: pm
+- Merged: PR #188 merged by the user on 2026-12-10 as e1600da
 - QA verdict (round 1, 046b6cc): PASS (host checks + RELEASING.md step 2 MODE=check in Docker with Redis all pass; 34/34 criteria met)
 - QA verdict (round 2, f0c58db): PASS (diff since round 1 is tests + STATE.md only; host lint, typecheck, server + reader tests pass; round-1 Docker MODE=check at 046b6cc still covers it; 34/34 criteria met)
 - QA Docker check (2372c79): PASS (RELEASING.md step 2 MODE=check, node:24 + redis:7.2.17-alpine sidecar, SYNC_TEST_REDIS_URL set; audit clean; lint, typecheck, build, smoke ok; tests: protocol 220, sync-server 2697 + 2 skipped (159 files, 28 redis files all pass), client 594, react 234, reader 2103, scripts 175; first attempt hit a Docker engine 500 on network create, retry green)

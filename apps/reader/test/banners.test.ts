@@ -144,3 +144,52 @@ describe('banner slot controller (#25 architecture 6.2, design 2.3)', () => {
     expect(bannerTone(CHANGED)).toBe('info');
   });
 });
+
+describe('note banner, row 7 (#184 design 4.4, D5)', () => {
+  const NOTE = (noteIndex: number): Banner => ({
+    row: 7,
+    kind: 'note',
+    pageIndex: 0,
+    noteIndex,
+    title: `Note ${noteIndex}`,
+  });
+
+  it('is the lowest priority info notice that hides by itself', () => {
+    expect(autoHides(NOTE(1))).toBe(true);
+    expect(bannerTone(NOTE(1))).toBe('info');
+    expect(bannerText(NOTE(1))).toBe('notesBanner');
+    expect(kinds(run(show(QR), show(NOTE(1))))).toEqual({
+      current: 'qr-pasted',
+      waiting: ['note'],
+    });
+    expect(kinds(run(show(NOTE(1)), show(QR)))).toEqual({ current: 'qr-pasted', waiting: [] });
+  });
+
+  it('a newer note banner replaces the older one', () => {
+    const state = run(show(NOTE(1)), show(NOTE(2)));
+    expect(state.current).toMatchObject({ kind: 'note', noteIndex: 2 });
+  });
+
+  it('goes for one note, or for all on a page change', () => {
+    const state = run(show(NOTE(1)));
+    expect(banners(state, { type: 'drop-note', noteIndex: 2 }).current).not.toBeNull();
+    expect(banners(state, { type: 'drop-note', noteIndex: 1 }).current).toBeNull();
+    expect(banners(state, { type: 'drop-note' }).current).toBeNull();
+    // Other banners stay.
+    expect(banners(run(show(QR)), { type: 'drop-note' }).current?.kind).toBe('qr-pasted');
+  });
+
+  it('is member-side: it goes when leading, and with the member notices', () => {
+    const state = run(show(NOTE(1)));
+    expect(
+      banners(state, { type: 'context', ctx: { ...MEMBER, isLeader: true } }).current,
+    ).toBeNull();
+    expect(
+      banners(state, { type: 'context', ctx: { ...MEMBER, inGroup: false } }).current,
+    ).toBeNull();
+    expect(banners(state, { type: 'clear-member-notices' }).current).toBeNull();
+    expect(banners(run(show(QR)), { type: 'clear-member-notices' }).current?.kind).toBe(
+      'qr-pasted',
+    );
+  });
+});

@@ -1,0 +1,26 @@
+contentId: samples/sections-en-aid
+title: Rounds by the River
+lang: en
+dir: ltr
+flag: dusk = At dusk
+schema: 3
+
+# Rounds by the River
+> Read each round as many times as it says.
+
+::: x3 | The ferry round
+# The Ferry
+[1] The ferry[^ferry] leaves the near bank.
+[2] The oars dip | and the oars rise.
+^ferry Ferry | A flat boat on a rope across the water.
+:::
+
+x2 [3] The heron waits on one leg.
+
+::: x4 @dusk | Lantern round
+> Softly.
+[4] A lantern sways on the far pier.
+!justify [5] The *light* falls on the water and the water carries it home.
+:::
+
+\::: this line starts with three colons.

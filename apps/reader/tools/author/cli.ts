@@ -1,5 +1,5 @@
 // Authoring aid for verse texts (#125): converts the plain-text verse format
-// to a schema v2 book. Run with
+// to a schema v2 book, or v3 with a `schema: 3` header line (#186). Run with
 //   pnpm --filter @mosherw/sync-system-reader author <input.txt> [--out <file>|-] [--force]
 // Local only: no network, no child processes (AC10, security C9).
 

@@ -96,6 +96,8 @@ export function renderApp(options: {
   storage?: StorageLike | null;
   /** The flag choices' storage (ADR 0027); absent: in memory only. */
   flagStorage?: StorageLike | null;
+  /** The theme setting's storage (ADR 0036); absent: in memory only. */
+  themeStorage?: StorageLike | null;
   qrLanding?: QrLanding | null;
   syncClient?: SyncClientLike;
   pastedLinks?: PastedLinkSignal;
@@ -119,6 +121,7 @@ export function renderApp(options: {
       loader={loader}
       storage={options.storage ?? null}
       flagStorage={options.flagStorage ?? null}
+      themeStorage={options.themeStorage ?? null}
       qrLanding={options.qrLanding ?? null}
       {...(options.syncClient ? { syncClient: options.syncClient } : {})}
       {...(options.pastedLinks ? { pastedLinks: options.pastedLinks } : {})}

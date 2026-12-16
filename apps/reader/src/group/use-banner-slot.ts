@@ -17,6 +17,8 @@ export interface BannerSlot {
   readonly expire: (id: number) => void;
   /** Now leading: member-side notices go (design 2.5). */
   readonly clearMemberNotices: () => void;
+  /** Note banners go: all of them, or the one of a note (#184). */
+  readonly dropNotes: (noteIndex?: number) => void;
 }
 
 /**
@@ -26,7 +28,7 @@ export interface BannerSlot {
  * (polite), except the ended notice, which the ended flow announces.
  */
 export function useBannerSlot(ctx: BannerContext, announce: (text: string) => void): BannerSlot {
-  const { t } = useI18n();
+  const { t, format } = useI18n();
   const [state, dispatch] = useReducer(banners, INITIAL_BANNERS);
   const { isLeader, isVice, locked, inGroup } = ctx;
   useEffect(() => {
@@ -39,15 +41,23 @@ export function useBannerSlot(ctx: BannerContext, announce: (text: string) => vo
   useEffect(() => {
     if (current === null || current.id <= announced.current) return;
     announced.current = current.id;
-    if (current.kind !== 'ended') announce(t[bannerText(current)]);
-  }, [current, announce, t]);
+    if (current.kind === 'note') {
+      // A plain string into the live region (security N7).
+      announce(format(t.notesBanner, { title: current.title }));
+    } else if (current.kind !== 'ended') announce(t[bannerText(current)]);
+  }, [current, announce, t, format]);
 
   const show = useCallback((banner: Banner) => dispatch({ type: 'show', banner }), []);
   const dismiss = useCallback((id: number) => dispatch({ type: 'dismiss', id }), []);
   const expire = useCallback((id: number) => dispatch({ type: 'expire', id }), []);
   const clearMemberNotices = useCallback(() => dispatch({ type: 'clear-member-notices' }), []);
+  const dropNotes = useCallback(
+    (noteIndex?: number) =>
+      dispatch(noteIndex === undefined ? { type: 'drop-note' } : { type: 'drop-note', noteIndex }),
+    [],
+  );
   return useMemo(
-    () => ({ shown: current, show, dismiss, expire, clearMemberNotices }),
-    [current, show, dismiss, expire, clearMemberNotices],
+    () => ({ shown: current, show, dismiss, expire, clearMemberNotices, dropNotes }),
+    [current, show, dismiss, expire, clearMemberNotices, dropNotes],
   );
 }

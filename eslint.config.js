@@ -143,5 +143,14 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // Classic scripts served as is from apps/reader/public (#183, ADR 0036
+    // F1): no modules, only the browser globals they need, read-only.
+    files: ['apps/reader/public/**/*.js'],
+    languageOptions: {
+      sourceType: 'script',
+      globals: { window: 'readonly', document: 'readonly' },
+    },
+  },
   prettier,
 );

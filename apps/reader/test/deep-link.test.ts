@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildJoinLink, stripLaterTickets, takeQrTicket } from '../src/group/deep-link.js';
 
 /** A ticket of the protocol's shape: payload, dot, 43-character signature. */
@@ -50,6 +50,21 @@ describe('QR ticket intake (#24 AC17, R3)', () => {
     expect(location.hash).toBe('');
     expect(location.search).toBe('?book=x');
     stop();
+  });
+
+  it('ignores a note marker fragment (hashchange, #184 L2)', () => {
+    history.replaceState(null, '', '/?book=x#note-r1-0');
+    const replace = vi.spyOn(history, 'replaceState');
+    const onIgnored = vi.fn();
+    const stop = stripLaterTickets(window, onIgnored);
+    // A note marker's href (`#note-…`, NotesSection.tsx) is not a ticket.
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    expect(location.hash).toBe('#note-r1-0');
+    expect(location.search).toBe('?book=x');
+    expect(replace).not.toHaveBeenCalled();
+    expect(onIgnored).not.toHaveBeenCalled();
+    stop();
+    replace.mockRestore();
   });
 
   it('runs first in main.tsx, before the config, the book or React', () => {

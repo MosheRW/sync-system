@@ -59,3 +59,51 @@ export function firstStrongDirection(text: string): Direction | null {
   }
   return null;
 }
+
+/**
+ * Cursive joining scripts (#186 design 4.2, ADR 0037): letter-spacing would
+ * break their joins, so their "italic" is colour only. Arabic and its
+ * supplements, extensions and presentation forms; Syriac, NKo, Mandaic and
+ * Adlam.
+ */
+const CURSIVE_RANGES: readonly (readonly [number, number])[] = [
+  [0x0600, 0x06ff],
+  [0x0700, 0x074f],
+  [0x0750, 0x077f],
+  [0x07c0, 0x07ff],
+  [0x0840, 0x085f],
+  [0x08a0, 0x08ff],
+  [0xfb50, 0xfdff],
+  [0xfe70, 0xfeff],
+  [0x1e900, 0x1e95f],
+];
+
+function isCursiveCodePoint(cp: number): boolean {
+  for (const [from, to] of CURSIVE_RANGES) {
+    if (cp >= from && cp <= to) return true;
+  }
+  return false;
+}
+
+/**
+ * The script class of the first letter, with the same isolate skipping as
+ * `firstStrongDirection`: `cursive` for a cursive joining script, `other`
+ * for any other letter, `null` when the text has no letter.
+ */
+export function firstStrongScript(text: string): 'cursive' | 'other' | null {
+  let isolateDepth = 0;
+  for (const char of text) {
+    const cp = char.codePointAt(0) ?? 0;
+    if (cp === LRI || cp === RLI || cp === FSI) {
+      isolateDepth++;
+      continue;
+    }
+    if (cp === PDI) {
+      if (isolateDepth > 0) isolateDepth--;
+      continue;
+    }
+    if (isolateDepth > 0) continue;
+    if (LETTER.test(char)) return isCursiveCodePoint(cp) ? 'cursive' : 'other';
+  }
+  return null;
+}
