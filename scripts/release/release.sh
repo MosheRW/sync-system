@@ -146,7 +146,7 @@ if [[ -n "$release_env_issues" ]]; then
   echo "release.sh: warning, the shell brought in (the dry run goes on):$release_env_issues" >&2
 fi
 
-# ADR 0036: a live run needs a terminal on stdin; a dry run runs either way.
+# ADR 0041: a live run needs a terminal on stdin; a dry run runs either way.
 if [[ "$DRY_RUN" = 0 && ! -t 0 ]]; then
   echo 'release.sh: a live release needs a terminal (run it yourself in Git Bash); for QA use --dry-run' >&2
   exit 1

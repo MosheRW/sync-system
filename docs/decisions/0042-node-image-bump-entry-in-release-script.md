@@ -1,4 +1,4 @@
-# 0037. Node image bump: a `release.sh` entry for the step 2 build, pins in one file
+# 0042. Node image bump: a `release.sh` entry for the step 2 build, pins in one file
 
 - Status: Accepted
 - Date: 2026-12-10

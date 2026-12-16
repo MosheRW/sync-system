@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every image the release flow runs, pinned by tag and digest (ADR 0037).
+# Every image the release flow runs, pinned by tag and digest (ADR 0042).
 # release.sh sources this file, so it holds nothing but comments, the pin
 # lines and one readonly line. The Node image bump reads NODE_IMAGE with sed
 # (RELEASING.md, Before you start). Bump one pin per reviewed PR.

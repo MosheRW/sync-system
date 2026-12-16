@@ -348,7 +348,7 @@ describe('release.sh entry (S1, #200 C1.3, C10, L8)', () => {
 
 // --- S4: pins -----------------------------------------------------------------
 
-describe('image pins in sh/pins.sh only (S4, ADR 0037, C11)', () => {
+describe('image pins in sh/pins.sh only (S4, ADR 0042, C11)', () => {
   const pins = fileText('sh/pins.sh');
 
   it('holds only comments, NAME=pin lines and one readonly line', () => {
@@ -597,7 +597,7 @@ describe('inherited variables (C2, L9)', () => {
 // --- behavioural: the entry point --------------------------------------------
 
 describe('release.sh refusals (B1, B2, B3, B9, B11)', { skip: !runBash }, () => {
-  it('B1: a live run without a terminal stops at once and runs no stub (ADR 0036)', () => {
+  it('B1: a live run without a terminal stops at once and runs no stub (ADR 0041)', () => {
     const t = tempRoot('release-sh-b1-');
     try {
       const { bin, log } = loggingStubs(t.root);
@@ -1737,7 +1737,7 @@ REL="$HOME/sync-release-reader-$RV"; IMG="$REL/image"`;
   },
 );
 
-describe('the dry runs with stubs (B6, C5, ADR 0036)', { skip: !runBash }, () => {
+describe('the dry runs with stubs (B6, C5, ADR 0041)', { skip: !runBash }, () => {
   const V = pkgVersion('packages/protocol');
   const RV = pkgVersion('apps/reader');
 

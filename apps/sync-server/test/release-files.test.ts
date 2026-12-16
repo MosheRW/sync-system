@@ -346,7 +346,7 @@ describe('RELEASING.md prose around release.sh (#200; was the load-bearing lines
     expect(commands.length).toBeGreaterThanOrEqual(7);
   });
 
-  it('explains how to run the script: bash, a terminal, y/N, resume, refusals (#81 AC1, ADR 0036, C3, C10)', () => {
+  it('explains how to run the script: bash, a terminal, y/N, resume, refusals (#81 AC1, ADR 0041, C3, C10)', () => {
     const before = flat(section('Before you start', '##'));
     for (const text of [
       'never PowerShell or cmd',
@@ -610,7 +610,7 @@ describe('RELEASING.md prose around release.sh (#200; was the load-bearing lines
     expect(dry).toContain('MODE=dry-run');
   });
 
-  it('runs the Node image bump through image-bump-build, then the offline same-content check (#139, ADR 0029, 0037)', () => {
+  it('runs the Node image bump through image-bump-build, then the offline same-content check (#139, ADR 0029, 0042)', () => {
     const before = section('Before you start', '##');
     const bump = before.slice(
       before.indexOf('Bump the Node image only'),
@@ -652,7 +652,7 @@ describe('RELEASING.md prose around release.sh (#200; was the load-bearing lines
       expect(text, part).toContain(part);
     }
     expect(text).not.toMatch(/\bignore (the|a|any) (failure|error|mismatch)/i);
-    // the offline check: PIN() reads pins.sh with sed only, never sources it (ADR 0037, C11)
+    // the offline check: PIN() reads pins.sh with sed only, never sources it (ADR 0042, C11)
     const check = [...bump.matchAll(/```sh\r?\n([\s\S]*?)```/g)]
       .map((m) => m[1] ?? '')
       .find((block) => block.includes('same-content.ts'));
@@ -1031,7 +1031,7 @@ describe('release.sh code (#200, migrated from the RELEASING.md blocks, C11)', (
     expect(script).not.toContain(['docker.io/', 'mosherw/'].join(''));
   });
 
-  it('pins every image by tag and digest, in sh/pins.sh only (L1, ADR 0037)', () => {
+  it('pins every image by tag and digest, in sh/pins.sh only (L1, ADR 0042)', () => {
     const pins = read('scripts/release/sh/pins.sh');
     expect(pins).toMatch(/^NODE_IMAGE='node:24@sha256:[0-9a-f]{64}'$/m);
     expect(pins).toMatch(/^GITLEAKS_IMAGE='zricethezav\/gitleaks:v8\.24\.0@sha256:[0-9a-f]{64}'$/m);
@@ -1499,7 +1499,7 @@ describe('release.sh code (#200, migrated from the RELEASING.md blocks, C11)', (
     expect(copy).toBeGreaterThan(otherwiseHost);
     expect(at(host, 'cat "$H/out/INTEGRITY.txt"')).toBeGreaterThan(copy);
     // who sets which MODE: release only for Phase B, check only for the reader,
-    // dry-run only in the Phase B dry run, image-bump only in the bump (ADR 0037)
+    // dry-run only in the Phase B dry run, image-bump only in the bump (ADR 0042)
     const setters: Record<string, string[]> = {};
     for (const [, body] of files) {
       let current = '';

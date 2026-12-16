@@ -14,7 +14,7 @@ retargeted to `main` after #199 merges.
 |---|---|---|
 | `scripts/release/` (new `release.sh`, `sh/*.sh`, `release-sh.test.ts`) | The release scripts and their node:test tests | root `pnpm lint` (eslint over `scripts`, prettier, links), `pnpm typecheck` (`tsc -p scripts`), `pnpm test` (`node --test "scripts/release/*.test.ts"`) |
 | `apps/sync-server/test/release-files.test.ts` | The guard tests of the release code, migrated from `RELEASING.md` blocks to the script | `pnpm --filter @mosherw/sync-system-server test` |
-| `RELEASING.md`, `docs/conventions.md`, `docs/decisions/0036`, `0037`, `.claude/skills/release/SKILL.md`, `README.md` | Docs | `pnpm lint` (prettier, `check-links.ts`) |
+| `RELEASING.md`, `docs/conventions.md`, `docs/decisions/0041`, `0042`, `.claude/skills/release/SKILL.md`, `README.md` | Docs | `pnpm lint` (prettier, `check-links.ts`) |
 
 No other repo is involved. Docker images, compose files and Dockerfiles are not changed.
 
@@ -22,12 +22,12 @@ No other repo is involved. Docker images, compose files and Dockerfiles are not 
 
 Two ADRs, both `Proposed`, recommendation in each:
 
-- [ADR 0036](../../decisions/0036-release-script-dry-run-without-a-terminal.md):
+- [ADR 0041](../../decisions/0041-release-script-dry-run-without-a-terminal.md):
   live runs refuse without a terminal on stdin; `--dry-run` runs with or without
   one, never reaches a token prompt or a state change, and auto-answers only the
   informational questions of credential-free checks. **Recommended: option 2.**
   (Needed because "no TTY fails" and "QA/tests run the dry run" conflict.)
-- [ADR 0037](../../decisions/0037-node-image-bump-entry-in-release-script.md):
+- [ADR 0042](../../decisions/0042-node-image-bump-entry-in-release-script.md):
   the Node image bump gets a narrow `release.sh image-bump-build` subcommand
   (step 2 with `MODE=image-bump`, mktemp folder only), and every image pin moves
   to `scripts/release/sh/pins.sh`, which the bump's `PIN()` reads.
@@ -92,7 +92,7 @@ Create:
   refuses xtrace; for a live run, the hostile-shell refusals (C10, below);
   `export MSYS_NO_PATHCONV=1`; unsets the inherited names; resolves its own
   directory (symlinks refused) and ties it to the working directory's repo
-  (C3); parses arguments; checks the terminal rule (ADR 0036); sources `sh/*.sh`
+  (C3); parses arguments; checks the terminal rule (ADR 0041); sources `sh/*.sh`
   by fixed names from its own directory (refusing symlinks); dispatches. The
   dispatcher calls each step as a plain statement and records it on the next
   line (C1).
@@ -123,7 +123,7 @@ Create:
 - `scripts/release/test-fixtures/stub-bin/` (`docker`, `gh`, `curl`): stub
   commands for the behavioural tests; they log their argv to a file and answer
   with fixtures. Test-only, never on the release `PATH`.
-- `docs/decisions/0036-...md`, `docs/decisions/0037-...md` (this commit).
+- `docs/decisions/0041-...md`, `docs/decisions/0042-...md` (this commit).
 
 Modify:
 
@@ -132,7 +132,7 @@ Modify:
 - `RELEASING.md`: blocks replaced by "run `release.sh ...`, it does ..."; headings
   and anchors kept; new "Running the script" and "Manual recovery" sections;
   "Resume in another terminal" describes the state file.
-- `docs/conventions.md`: release rows mention `release.sh`; ADR 0036/0037 rows;
+- `docs/conventions.md`: release rows mention `release.sh`; ADR 0041/0042 rows;
   next free ADR number.
 - `.claude/skills/release/SKILL.md`: the script is the entry point; pins in
   `pins.sh`; the BuildKit rule ("identical in every `buildx create` and `BK=`")
@@ -277,7 +277,7 @@ bash scripts/release/release.sh --help
 | RELEASING.md block | Function | Live run | Dry run |
 |---|---|---|---|
 | Before you start: `NODE_IMAGE` / `GITLEAKS_IMAGE` lines; BuildKit reference | `sh/pins.sh` | sourced | sourced |
-| Node bump: `REL`/`OLD_M` setup + "run the step 2 block" (x3) | `image_bump_build` via `release.sh image-bump-build` (ADR 0037) | step 2 body, `MODE=image-bump`, into `--dir` | n/a |
+| Node bump: `REL`/`OLD_M` setup + "run the step 2 block" (x3) | `image_bump_build` via `release.sh image-bump-build` (ADR 0042) | step 2 body, `MODE=image-bump`, into `--dir` | n/a |
 | Node bump: `same-content.ts` block | stays in `RELEASING.md` (not duplicated by any script); `PIN()` reads `scripts/release/sh/pins.sh` | | |
 | Phase A 1-3 (prose: changeset, `pnpm changeset version`, commit, dry run) | `phase_a_main` | checks branch + clean tree; lists `.changeset/*.md` (stops if none); y/N `pnpm changeset version`; shows `git diff --stat` and the four versions (must agree); refuses if `git status --porcelain` lists anything but the four `package.json`, the four `CHANGELOG.md` and deleted `.changeset/*.md` (C9); y/N commit `chore(release): version packages for X.Y.Z`, staging those paths by name (never `git add -A`/`.`); y/N run the Phase B dry run on this branch; y/N `git push -u origin <branch>` (refuses `main`); reports the PR read-only | checks + `pnpm changeset status`; skips version, commit, push; reports the PR |
 | Phase A: PR state (new) | `phase_a_pr_status` | `gh pr view <branch> --json number,state,isDraft,mergeable,reviewDecision,statusCheckRollup`, printed; never waits for Copilot, never merges, approves or closes | same (skipped with a note if `gh` is not logged in) |
@@ -354,7 +354,7 @@ with `-q` (C10).
   revoke tokens; `docker buildx use default`; what to do if the state file is
   damaged).
 - `docs/conventions.md`, `README.md`, `.claude/skills/release/SKILL.md`,
-  ADR 0036/0037 (accepted in chunk 1).
+  ADR 0041/0042 (accepted in chunk 1).
 
 ## Test migration (release-files.test.ts)
 
@@ -488,7 +488,7 @@ Behavioural (bash; `it.skip` on `win32` like the existing guard test, since
   `release_dir_guard`/`dry_dir_guard`, plus the reader folder cases.
 - B6 (AC dry run): `phase-b --dry-run`, `reader --dry-run`, `phase-a --dry-run`
   with stub `docker`/`gh`/`curl` on `PATH` (fixtures emulate `docker cp` output,
-  `INTEGRITY.txt`, `/health`, `ls -A /release`), stdin not a terminal (ADR 0036):
+  `INTEGRITY.txt`, `/health`, `ls -A /release`), stdin not a terminal (ADR 0041):
   exit 0; every skipped step printed; the argv log has no `push`, `login`,
   `tag -a`, `npm publish`, `release create`, `--push`; no `read -rs` prompt text
   in the output; the mktemp folder is gone afterwards. Added (C5): a
@@ -578,7 +578,7 @@ QA never runs a live credential step.
   `check-links.ts` fails otherwise.
 - The reader folder moving to `$HOME`: a stale `$HOME/sync-release-reader-$RV`
   from an aborted run is offered for resume, never silently reused.
-- ADR numbers 0036/0037 may collide with a parallel branch; renumber at merge if so.
+- ADR numbers 0036/0037 collided with ADRs merged on main; renumbered to 0041/0042 at the main merge.
 - The step 7 release gains `--verify-tag` (safer; behaviour change noted).
 - R4 gains the `ghp_` prefix check step 6 already had (safer; behaviour change).
 
@@ -637,8 +637,8 @@ confirmation. The trap reminder names the token (`sync-system-release-vX.Y.Z`
 on npm; "both registry tokens") and never a value. Step 5's, step 6's and
 R4's confirmations say "every token created for this release". B10 tests it.
 
-**C5 (L1, ADR 0036): a dry run can never reach a live path. Adopted**, and
-written into ADR 0036's consequences (the decision and the option numbers do
+**C5 (L1, ADR 0041): a dry run can never reach a live path. Adopted**, and
+written into ADR 0041's consequences (the decision and the option numbers do
 not change). `require_live` checks the read-only mode variable **and**
 `[ -t 0 ]`; every function that runs an S3 forbidden command or `read -rs`
 calls it first. `confirm` dies with "confirm reached in a dry run" in a dry
@@ -648,7 +648,7 @@ touched by a dry run (B6 pre-creates one and checks it is untouched and not
 offered for resume). `image-bump-build` is not in the S3 allow-list.
 
 **C6 (L2): argument formats. Adopted**, see "CLI contract"; B3 table extended.
-Written into ADR 0037's consequences.
+Written into ADR 0042's consequences.
 
 **C7 (L3): state file and folder hygiene. Adopted**, see "State file
 contract". `remove_release_dir` also refuses a symlink or a non-directory and
@@ -730,14 +730,14 @@ order-sensitive test migration; none of the `sonnet` conditions hold.
   Docker is not available". Recommendation: also skip it unless
   `RELEASE_DRY_RUN_DOCKER=1` is set, so `pnpm test` on a machine with Docker stays
   fast; QA sets it. (If you prefer it to run whenever Docker is up, say so.)
-- Q2 (ADR 0036): dry run without a terminal, live only with one. Recommended
+- Q2 (ADR 0041): dry run without a terminal, live only with one. Recommended
   option 2.
-- Q3 (ADR 0037): `image-bump-build` subcommand and pins in `sh/pins.sh`.
+- Q3 (ADR 0042): `image-bump-build` subcommand and pins in `sh/pins.sh`.
   Recommended option 2.
 
-The security plan review changed none of these three questions. ADR 0036's
+The security plan review changed none of these three questions. ADR 0041's
 consequences gained C5 (`require_live` also checks the tty, `confirm` fails
-closed in a dry run, live folders untouched) and ADR 0037's gained C6 (`--ref`
+closed in a dry run, live folders untouched) and ADR 0042's gained C6 (`--ref`
 format) and the `PIN()` sed-only rule; the options and recommendations are
 unchanged. Security agreed with option 2 in both.
 
@@ -763,7 +763,7 @@ unchanged. Security agreed with option 2 in both.
    same controls, `--accept-unfixed` format per C6)
 6. `feat(release): add the phase-a subcommand` (`sh/phase-a.sh`; path
    allow-list and by-name staging per C9)
-7. `feat(release): add the image-bump-build subcommand` (ADR 0037; `--ref`/
+7. `feat(release): add the image-bump-build subcommand` (ADR 0042; `--ref`/
    `--commit` formats per C6)
 8. `test(release): cover credential handling and the dry runs` (S2, S3, S6, B6,
    B7, B8, B10, D1, stub commands and the sourcing harness)

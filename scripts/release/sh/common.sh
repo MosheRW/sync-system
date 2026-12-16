@@ -367,7 +367,7 @@ ensure_release_builder() (
 # no remote, no credential), with a Redis sidecar; keeps the three checked
 # tarballs and prints their integrity lines (not with MODE=check).
 # MODE: release (Phase B), dry-run (QA, the #92 registry comparison), check
-# (reader R2: all checks, no npm package packed) or image-bump (ADR 0029/0037).
+# (reader R2: all checks, no npm package packed) or image-bump (ADR 0029/0042).
 build_container() (
   export MSYS_NO_PATHCONV=1
   local H

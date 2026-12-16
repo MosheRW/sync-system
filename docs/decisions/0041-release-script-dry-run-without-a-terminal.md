@@ -1,4 +1,4 @@
-# 0036. Release script: dry run without a terminal, live runs only in one
+# 0041. Release script: dry run without a terminal, live runs only in one
 
 - Status: Accepted
 - Date: 2026-12-10

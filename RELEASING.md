@@ -6,7 +6,7 @@ hand, without GitHub Actions. The decisions behind it are
 and [ADR 0017](docs/decisions/0017-server-image-publishing.md) (image); the
 version rules are [`docs/versioning.md`](docs/versioning.md). The steps run
 through one interactive script, `scripts/release/release.sh`
-([ADR 0036](docs/decisions/0036-release-script-dry-run-without-a-terminal.md)); this file
+([ADR 0041](docs/decisions/0041-release-script-dry-run-without-a-terminal.md)); this file
 says what each step does and why, and what to do by hand around it.
 
 The reading app's image has its own standalone release: see
@@ -61,7 +61,7 @@ that holds a credential runs no project code. Three places:
 - The container images are pinned by tag and digest in one file,
   `scripts/release/sh/pins.sh` (`NODE_IMAGE`, `REDIS_IMAGE`,
   `GITLEAKS_IMAGE`, `BUILDKIT_IMAGE`;
-  [ADR 0037](docs/decisions/0037-node-image-bump-entry-in-release-script.md)). Every step
+  [ADR 0042](docs/decisions/0042-node-image-bump-entry-in-release-script.md)). Every step
   reads them from there. Bump the Node image only on purpose, like this
   ([ADR 0020](docs/decisions/0020-deterministic-packed-manifests.md)):
   - Make the bump its own PR, reviewed by a second person (or a second

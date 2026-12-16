@@ -90,7 +90,7 @@ requested. Reviewed at `94c2405`.
   tokens, releases and removing the release folder. They don't ask before the
   local check builds (step 2 build container, step 6 check build, R2, R3) or
   before clearing the script's own subfolders inside the guarded release
-  folder. These builds also run in the dry run, which can't prompt (ADR 0036).
+  folder. These builds also run in the dry run, which can't prompt (ADR 0041).
   Which do you want?
   - (a) Narrow the spec (recommended): y/N applies to changes outside the
     machine (tag/push, image push, publish, token use, release creation) and

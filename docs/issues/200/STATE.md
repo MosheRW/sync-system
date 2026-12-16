@@ -24,8 +24,8 @@
 ## Open questions
 - None.
 ## Gate 2 decisions (user)
-- ADR 0036: option 2, Accepted.
-- ADR 0037: option 2, Accepted.
+- ADR 0041: option 2, Accepted.
+- ADR 0042: option 2, Accepted.
 - Q1: the Docker-backed dry-run test (D1) runs only when RELEASE_DRY_RUN_DOCKER=1 is set and Docker is available; otherwise skipped.
 - Security round-2 advisories M4, L7, L8, L9, L10, L11 are in scope, with the round-2 conditions on the accepted C4 deviations.
 ## Deviations from plan

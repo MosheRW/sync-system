@@ -1,6 +1,6 @@
 # Security review (plan): interactive release scripts (#200)
 
-Mode: plan, round 1. Reviewed: `spec.md`, `architecture.md`, ADR 0036, ADR 0037
+Mode: plan, round 1. Reviewed: `spec.md`, `architecture.md`, ADR 0041, ADR 0042
 (both Proposed), `RELEASING.md` (the rule, Phase B, reader R1-R6, dry runs),
 `.claude/skills/release/SKILL.md`, `apps/sync-server/test/release-files.test.ts`.
 
@@ -51,7 +51,7 @@ tree". That is the right control, but see M2 for its limits.
 | M1 | Medium | architecture.md "Approach" (unset list), "Credential handling" | The unset list (`V PR M REL IMG REF MODE SRC_URL RV RM ACCEPT_UNFIXED`) leaves out the token variables `NPM_TOKEN` and `T`. If the operator's shell exports `NPM_TOKEN` (common among npm users), `read -rs … NPM_TOKEN` writes the release token into an **exported** variable. Every host child process started before `unset` then gets it in its environment: `docker exec -i`, `docker exec … npm whoami`, and for `T` also `curl` and `docker login`. That breaks the spec AC "never … an environment variable of a command". | C2 |
 | M2 | Medium | architecture.md "Preconditions of a live run", "Risks" (first bullet), "CLI contract" | `HEAD == M` and a clean tree are checked by the very code they are meant to vouch for. (a) `release.sh` sources `sh/*.sh` from **its own directory**, but the plan checks `HEAD` and status of the **current directory's** repo. Running `bash ../other-clone/scripts/release/release.sh phase-b` from a clean `main` checkout passes every check and runs unreviewed code that prompts for tokens. (b) `git status --porcelain` skips ignored files and files marked `assume-unchanged` / `skip-worktree`. (c) Unreviewed code would simply skip the check, so the check guards against mistakes, not malice. That must be said plainly. | C3 |
 | M3 | Medium | architecture.md "State file contract", "Risks" (Ctrl-C) | The state records only finished steps. If step 4 or `push_image` dies after the token prompt (failed `npm whoami`, failed scope check, Ctrl-C, failed build), the subshell trap logs out, but nothing records that a token exists. A rerun resumes at the same step and asks for a **new** token, so the first one stays alive until it expires (up to a day). Step 5 / step 6's revoke confirmation names only the current token. | C4 |
-| L1 | Low | ADR 0036, architecture.md "CLI contract" | ADR 0036's "auto-answers only the informational questions" does not say how auto-answering is kept away from the y/N gates. It also does not say that the dry run never reads, resumes or writes the live `$HOME/sync-release-*` folder of the same `V`. | C5 |
+| L1 | Low | ADR 0041, architecture.md "CLI contract" | ADR 0041's "auto-answers only the informational questions" does not say how auto-answering is kept away from the y/N gates. It also does not say that the dry run never reads, resumes or writes the live `$HOME/sync-release-*` folder of the same `V`. | C5 |
 | L2 | Low | architecture.md "CLI contract" (`image-bump-build --ref`, `reader --accept-unfixed`) | `--ref` has no format rule. It reaches `git bundle create "$H/release.bundle" "$REF"`, so a value starting with `-` is read as a git option. `--accept-unfixed N[,N...]` has no stated regex either. These are typed by the operator, not by an attacker, so this is hygiene. | C6 |
 | L3 | Low | architecture.md "State file contract" | The atomic write goes through a fixed `state.tmp` name. If that name is a symlink, the write follows it. `HOME` is used as a path root with no sanity check: empty `HOME` gives `/sync-release-…`, and the repo could also be checked out at `$HOME`. | C7 |
 | L4 | Low | architecture.md mapping rows "6. Push" / "R4" (`push_image server\|reader`) | Merging the two push blocks into one parameterised function must not drop either side's guards. Server: `REL = $HOME/sync-release-$V`, no symlinks. Reader: the `$IMG/checked` marker. The server push today has no "check passed" marker at all. The image name, Dockerfile and tag set must come from a fixed `case`, not from a caller-supplied string. | C8 |
@@ -151,7 +151,7 @@ Advisory notes that need no finding of their own are folded into the controls
   revocation confirmation ("type yes") before anything else. Step 5's and
   step 6's confirmations say "every token created for this release".
 
-**C5 (L1, ADR 0036), dry run can never reach a live path**
+**C5 (L1, ADR 0041), dry run can never reach a live path**
 - `require_live` checks both the read-only mode variable **and** `[ -t 0 ]`
   (defence in depth). Every function that runs a forbidden command (S3 list)
   or `read -rs` calls it first.
@@ -239,7 +239,7 @@ Advisory notes that need no finding of their own are folded into the controls
   the engineer is not pushed to widen the allow-list.
 - S4 also asserts `pins.sh` has only comment lines, `NAME='…'` pin lines and
   one `readonly` line (it is sourced, so it must hold no other code). ADR
-  0037's `PIN()` reads `pins.sh` with `sed` only, never `source <(git show …)`.
+  0042's `PIN()` reads `pins.sh` with `sed` only, never `source <(git show …)`.
 - Behavioural tests skip on `win32` but run inside the build container (Linux)
   through `pnpm test` in step 2 / R2. Confirm that in the plan, since CI is
   paused (ADR 0018) and the maintainer's machine is Windows.
@@ -264,11 +264,11 @@ Advisory notes that need no finding of their own are folded into the controls
 - **State file:** parsed and never sourced, allow-listed keys and values, mode
   600, outside the repo, resume asks before re-running a published step. That
   is sound with C7 and the C4 keys.
-- **Dry run without a terminal (ADR 0036):** it cannot reach a token prompt or
+- **Dry run without a terminal (ADR 0041):** it cannot reach a token prompt or
   a state change as long as C5 holds (`require_live` checks the mode and the
   tty; `confirm` fails closed; the live folder is never touched). I agree with
   option 2.
-- **`image-bump-build` (ADR 0037):** credential-free and narrow. It needs C6
+- **`image-bump-build` (ADR 0042):** credential-free and narrow. It needs C6
   for `--ref`, and the `PIN()` sed-only rule. I agree with option 2.
 - **Reviewed code on `main`:** see M2 / C3. The check is necessary but not
   sufficient. The plan must tie the check to the script's own repo and state
@@ -314,7 +314,7 @@ Advisory notes that need no finding of their own are folded into the controls
 ## Round 2
 
 Mode: plan, round 2. Reviewed: `architecture.md` at 1b43e9e (whole file, with
-its new "Security (plan review round 1)" section), the ADR 0036 / 0037
+its new "Security (plan review round 1)" section), the ADR 0041 / 0042
 consequence lines added in the same commit.
 
 **Verdict: PASS**: 0 critical, 0 high, 1 medium, 5 low (all advisory). H1 is
@@ -358,8 +358,8 @@ while C1.1/S7 hold.
 | M1 | Medium | Resolved | unset list incl. `NPM_TOKEN T SAME S OK`; `local`; S2; B8 (see L7) |
 | M2 | Medium | Resolved | "Preconditions of a live run" (all subcommands: script-dir/top-level/prefix; live: tracked, `diff --quiet`, index bits); residual-risk wording; B11 |
 | M3 | Medium | Resolved | State file contract token keys; `PROMPTED` + trap reminder; B10 |
-| L1 | Low | Resolved | C5; ADR 0036 consequences; B6 additions |
-| L2 | Low | Resolved | CLI contract (`--ref` resolves as `refs/heads/`/`refs/tags/` and equals `--commit`); ADR 0037; B3 |
+| L1 | Low | Resolved | C5; ADR 0041 consequences; B6 additions |
+| L2 | Low | Resolved | CLI contract (`--ref` resolves as `refs/heads/`/`refs/tags/` and equals `--commit`); ADR 0042; B3 |
 | L3 | Low | Resolved | `mktemp` state write, `umask 077`, `HOME`/repo checks; B4 |
 | L4 | Low | Resolved | C8 (`case`, `*) die`, markers incl. the new server marker) |
 | L5 | Low | Resolved | C9 Phase A path allow-list, staging by name |

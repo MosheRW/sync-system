@@ -6,7 +6,7 @@ description: 'Release and container-file guidance for this repo: what RELEASING.
 # Release
 
 `RELEASING.md`, `docs/versioning.md`, `docs/production.md` and the accepted
-ADRs (0016, 0017, 0019, 0020, 0023, 0024, 0029, 0033, 0036, 0037) are the source of truth.
+ADRs (0016, 0017, 0019, 0020, 0023, 0024, 0029, 0033, 0041, 0042) are the source of truth.
 The release runs through `scripts/release/release.sh` (`phase-a`, `phase-b`,
 `reader`, `image-bump-build`, each with `--dry-run` except the bump);
 `RELEASING.md` explains each step.
@@ -24,7 +24,7 @@ disagree with this file, they win; flag the drift as a finding.
 `release.sh` is product code (changed through the pipeline), but only the
 maintainer runs it live: a live run needs a terminal and asks y/N before
 every change. Agents and QA run only `--dry-run` (no terminal needed, no
-token, no tag, login, push or publish; ADR 0036).
+token, no tag, login, push or publish; ADR 0041).
 
 ## The credential rule (RELEASING.md "The rule")
 Code that runs project dependencies never sees a credential; the place that
@@ -42,7 +42,7 @@ project code into the publish container, is a critical finding.
 - Images are pinned by **tag and digest** (`name:tag@sha256:…`) in every
   compose file and Dockerfile `FROM`; the release flow's images
   (`NODE_IMAGE`, `REDIS_IMAGE`, `GITLEAKS_IMAGE`, `BUILDKIT_IMAGE`) only in
-  `scripts/release/sh/pins.sh` (ADR 0037). A new unpinned image, or a digest
+  `scripts/release/sh/pins.sh` (ADR 0042). A new unpinned image, or a digest
   in another release file, is a finding. Node image bumps follow ADR 0029 (own PR, provenance checks,
   baseline build before the bump).
 - The BuildKit reference is the one `BUILDKIT_IMAGE` in `pins.sh`; every

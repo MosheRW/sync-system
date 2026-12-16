@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Phase B of RELEASING.md (steps 0-8), its dry run, and the Node image bump
-# build (ADR 0037). Sourced by release.sh, never run.
+# build (ADR 0042). Sourced by release.sh, never run.
 
 # --- live run -----------------------------------------------------------------
 
@@ -484,7 +484,7 @@ step_4_dry_run() (
   skip 'step 4: npm token and publish'
 )
 
-# --- Node image bump (ADR 0037) ---------------------------------------------
+# --- Node image bump (ADR 0042) ---------------------------------------------
 
 # Step 2 with MODE=image-bump only, into a mktemp -d folder only, at a clean
 # HEAD = --commit; --ref must be a branch or tag that resolves to --commit (C6).
