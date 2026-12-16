@@ -1759,15 +1759,17 @@ describe('release candidate 1.1.0 (AC48, AC49)', () => {
     expect(changelog).toMatch(/^## 1\.0\.0$/m);
   });
 
-  it('keeps the reader private at its own 1.0.0, outside the group (ADR 0023 B1)', () => {
-    expect(manifest('apps/reader').version).toBe('1.0.0');
+  it('keeps the reader private at its own 1.1.0, outside the group (ADR 0023 B1)', () => {
+    expect(manifest('apps/reader').version).toBe('1.1.0');
     expect(manifest('apps/reader').private).toBe(true);
     expect(read('apps/reader/src/config/version.ts')).toMatch(
-      /^export const READER_VERSION = '1\.0\.0';$/m,
+      /^export const READER_VERSION = '1\.1\.0';$/m,
     );
     const changelog = read('apps/reader/CHANGELOG.md');
     expect(changelog).toMatch(/^# @mosherw\/sync-system-reader$/m);
+    expect(changelog).toMatch(/^## 1\.1\.0$/m);
     expect(changelog).toMatch(/^## 1\.0\.0$/m);
+    expect(changelog).not.toMatch(/^## Unreleased$/m);
     const config = JSON.parse(read('.changeset/config.json')) as {
       fixed: string[][];
       ignore: string[];

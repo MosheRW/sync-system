@@ -5,7 +5,7 @@ and is never published to npm. This file is written by hand with each
 reader release ([ADR 0023](../../docs/decisions/0023-reader-version-tag-and-image.md),
 [`docs/versioning.md`](../../docs/versioning.md)).
 
-## Unreleased
+## 1.1.0
 
 - Spread reading layout (#183, content schema version 3,
   [ADR 0036](../../docs/decisions/0036-content-schema-v3-layout-and-theme-setting.md)):
