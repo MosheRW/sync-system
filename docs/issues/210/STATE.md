@@ -6,12 +6,13 @@
 - Plan approved by user: yes (Gate 2, 2026-12-16)
 - Security-sensitive: no
 - Review rounds: 1
-- Last updated by: qa
+- Last updated by: engineer
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: opus (NEXT_MODEL from pm) → DONE
 - engineer implement: opus (rule: architect Implementer model) → DONE
 - qa review: sonnet (NEXT_MODEL from engineer/security) → BLOCKED (INCOMPLETE: vite audit advisory fails the dry run; disk full prevented reader tests and smoke)
+- engineer fix: opus (rule: fix round) → DONE
 ## Gate 2 decisions (user, 2026-12-16)
 - Version **1.1.0** (Option A, minor); chunk 5 records in `docs/versioning.md` that a new look is minor.
 - R1 `BLOCKERS` **emptied** (`BLOCKERS=""`); Blocked paragraph and `release-files.test.ts` updated as planned.
@@ -19,8 +20,10 @@
 ## Open questions
 - The finished button (#185) needs a server release that is not out yet (pending changeset); release order is the user's call.
 - QA round 1 (incomplete): `release.sh reader --dry-run` fails at pnpm audit (critical vite GHSA-p4f5-76q4-ffq7, lockfile vite 8.3.5, needs >= 8.3.7); the C: volume was full, so reader tests, scripts tests and the smoke were not completed. Needs a vite bump PR and free disk, then QA re-run.
+- Fix round 1 (user decision 2026-12-17, fix in this PR): vite `^8.3.7`, locked at 8.3.7 (97fa028; rolldown 1.2.16 → 1.2.19 as vite 8.3.7 requires `~1.2.18`), and the moderate semver GHSA-rfgr-cjwv-66j6 locked at 7.8.6 for `apps/sync-server` and `@changesets/cli` (290ea96, lockfile only, in range). `pnpm audit` reports no known vulnerabilities. QA re-runs the image dry run.
 ## Deviations from plan
 - Docker dry run not run by the engineer: the Docker Desktop Linux engine on this machine answered every API call with `500 Internal Server Error` (`dockerDesktopLinuxEngine`, no WSL VM running) for more than 10 minutes, so neither the "Reader dry run (QA)" R3 block (`RV=1.1.0`) nor `apps/reader/tools/smoke/mounted-resources.sh` could start; the 401 fallbacks never applied. The engine was not restarted (user's machine). QA (or the maintainer's optional pre-R1 dry run) must run both once the engine is back; after the #201 merge the dry run is `bash scripts/release/release.sh reader --dry-run` (it reads `RV=1.1.0` from `apps/reader/package.json`). The only other context, `my-remote`, is the production host and was not used.
 - CHANGELOG: the authoring-aid sentences of #186 moved into their own "Bold and italic in the authoring aid" bullet, the section/verse shared `counts` cap into the repeat-counter bullet, the group behaviour of notes into "Notes in a group", and the three samples into one bullet (grouping per plan section 4.7); no fact dropped except "`[^id]` is reserved for notes", which #184 superseded.
+- CHANGELOG `## 1.1.0` gained a Vite 8.3.7 hardening bullet (same style as the sync server's `ws` GHSA note). The semver fix is its own commit (`fix(deps)`) rather than part of the vite commit: it touches another package's lock entries.
 - `docs/roadmap.md`: only the reader-image "Still open" bullet changed; the separate "Content schema v3 ... freezes at the next reader release" bullet was left as is.
 - Merged `main` (2936efc, #201 interactive release scripts) into the branch as 50e8c07 at the orchestrator's request. #201 moved the reader R1 block out of `RELEASING.md` into `scripts/release/sh/reader.sh`, so the plan's `BLOCKERS=""` and `RV=1.1.0` edits to `RELEASING.md` no longer apply: `RELEASING.md` now uses `--version X.Y.Z` (no reader version to bump). The blocker list is now `READER_BLOCKERS=""` in `reader.sh`; its dry-run skip line prints `none` for an empty list; the Blocked paragraph names `READER_BLOCKERS`; `release-files.test.ts` pins `READER_BLOCKERS="[0-9 ]*"` and the new prose, and the reader at 1.1.0. Every R1 check is unchanged. `scripts/release/*.test.ts` (192) and the release-files test pass; their `1.0.0` reader values are fixtures in throwaway repos, not the real version.
