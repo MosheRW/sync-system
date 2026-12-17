@@ -5,8 +5,8 @@
 - PR: #213
 - Plan approved by user: yes (Gate 2, 2026-12-16)
 - Security-sensitive: no
-- Review rounds: 3
-- Last updated by: engineer
+- Review rounds: 4
+- Last updated by: qa
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: opus (NEXT_MODEL from pm) → DONE
@@ -18,9 +18,11 @@
 - qa review r3: opus (rule: round 3) → PASS
 - engineer fix r3: sonnet (orchestrator: one-line docs fix) → DONE
 - engineer fix r4: opus (rule: fix round) → DONE
+- qa review r4: opus (rule: round 4) → PASS
 ## QA verdict
 - Round 2 (f4a9861): PASS. `pnpm audit` clean; reader 2993 tests, scripts 192, release-files, lint, typecheck, build pass; `release.sh reader --dry-run` passed; mounted-resources smoke PASS, peak 166 MiB. The hand-edited lockfile stays byte-identical after `pnpm install --lockfile-only`. The `"use client"` MODULE_LEVEL_DIRECTIVE build warnings were already on origin/main. Advisories: the smoke's own build fails in Git Bash without `IMAGE=` (already on main); no server changeset for semver 7.8.6.
 - Round 3 (14c5bd8, delta 700afab..HEAD): PASS. Mounted-resources smoke without `IMAGE=` in Git Bash builds and passes (cgroup peak 176 MiB, gate 200); the `cygpath` branch is skipped when `cygpath` is absent (Linux path unchanged); `pnpm changeset status` (server stays minor), root lint, scripts 192/192, release-files 89 (+2 skipped), reader 2993 (+4 skipped) pass; all 20 commits signed. Advisory: `.changeset/semver-ghsa.md` says semver parses only operator config, the server's own version and the Redis version, but `apps/sync-server/src/ws/handshake.ts:53-56` also parses the client-sent `hello.appVersion` (after API-key check, capped at 64 chars).
+- Round 4 (68d92ea, delta 8accc9e..HEAD): PASS. The lockfile changes only the sync-server importer's semver specifier (`^7.8.6`, still 7.8.6, no drift); `pnpm install --frozen-lockfile` and `pnpm audit` are clean; server tests 2355 (+321 skipped), root typecheck/lint, scripts 192/192, release-files 89 (+2 skipped), build + `pack:check`, `pnpm changeset status` (server minor) pass. The changeset text matches `handshake.ts:48-56` and `MAX_APP_VERSION_LENGTH = 64`. All 4 commits signed. No findings.
 
 ## Gate 2 decisions (user, 2026-12-16)
 - Version **1.1.0** (Option A, minor); chunk 5 records in `docs/versioning.md` that a new look is minor.
