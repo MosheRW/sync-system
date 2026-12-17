@@ -6,7 +6,7 @@
 - Plan approved by user: yes (Gate 2, 2026-12-16)
 - Security-sensitive: no
 - Review rounds: 2
-- Last updated by: qa
+- Last updated by: engineer
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: opus (NEXT_MODEL from pm) → DONE
@@ -14,6 +14,7 @@
 - qa review: sonnet (NEXT_MODEL from engineer/security) → BLOCKED (INCOMPLETE: vite audit advisory fails the dry run; disk full prevented reader tests and smoke)
 - engineer fix: opus (rule: fix round) → DONE
 - qa review r2: opus (rule: round 2) → PASS
+- engineer fix r2: opus (rule: fix round) → DONE
 ## QA verdict
 - Round 2 (f4a9861): PASS. `pnpm audit` clean; reader 2993 tests, scripts 192, release-files, lint, typecheck, build pass; `release.sh reader --dry-run` passed; mounted-resources smoke PASS, peak 166 MiB. The hand-edited lockfile stays byte-identical after `pnpm install --lockfile-only`. The `"use client"` MODULE_LEVEL_DIRECTIVE build warnings were already on origin/main. Advisories: the smoke's own build fails in Git Bash without `IMAGE=` (already on main); no server changeset for semver 7.8.6.
 
@@ -31,3 +32,5 @@
 - CHANGELOG `## 1.1.0` gained a Vite 8.3.7 hardening bullet (same style as the sync server's `ws` GHSA note). The semver fix is its own commit (`fix(deps)`) rather than part of the vite commit: it touches another package's lock entries.
 - `docs/roadmap.md`: only the reader-image "Still open" bullet changed; the separate "Content schema v3 ... freezes at the next reader release" bullet was left as is.
 - Merged `main` (2936efc, #201 interactive release scripts) into the branch as 50e8c07 at the orchestrator's request. #201 moved the reader R1 block out of `RELEASING.md` into `scripts/release/sh/reader.sh`, so the plan's `BLOCKERS=""` and `RV=1.1.0` edits to `RELEASING.md` no longer apply: `RELEASING.md` now uses `--version X.Y.Z` (no reader version to bump). The blocker list is now `READER_BLOCKERS=""` in `reader.sh`; its dry-run skip line prints `none` for an empty list; the Blocked paragraph names `READER_BLOCKERS`; `release-files.test.ts` pins `READER_BLOCKERS="[0-9 ]*"` and the new prose, and the reader at 1.1.0. Every R1 check is unchanged. `scripts/release/*.test.ts` (192) and the release-files test pass; their `1.0.0` reader values are fixtures in throwaway repos, not the real version.
+- Fix round 2 (triage S1/Q2): `.changeset/semver-ghsa.md` (669a38c) says the server is built and tested with semver 7.8.6 and that the declared range `^7.7.0` already allows it, rather than "requires 7.8.6+": the fix was lockfile only (290ea96), so npm consumers are not forced to 7.8.6 and the changeset tells them to update a lockfile that pins an older 7.x. The server is already at `minor` from `finished-button.md`, so the patch does not change the bump.
+- Fix round 2 (triage Q1, f9abcd9): the smoke builds with `cygpath -m` paths only when `cygpath` exists; the run-time bind mount keeps its existing `cygpath -w` helper. Verified in Git Bash without `IMAGE=`: build and smoke PASS, cgroup peak 185 MiB (gate 200).
