@@ -177,6 +177,10 @@ Changes:
   Psalm 23 in the King James Version), `samples/repeat-he` (Psalm 136 in
   Hebrew) and `samples/pointed-he` (Genesis 1:1-5 with niqqud and
   cantillation, mixed Hebrew and English).
+- The reader now builds with Vite 8.3.7 or later, which fixes remote code
+  execution through a network-exposed development server
+  (GHSA-p4f5-76q4-ffq7). The image never runs the Vite development
+  server, so this is a hardening update for anyone running `pnpm dev`.
 
 ## 1.0.0
 
