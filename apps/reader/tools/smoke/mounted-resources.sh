@@ -32,7 +32,12 @@ SMOKE_TMP="${SMOKE_TMP:-$here/.work}"
 
 if [ -z "${IMAGE:-}" ]; then
   IMAGE=reader-smoke:177
-  dk build -f "$reader/Dockerfile" -t "$IMAGE" "$root"
+  # Git Bash: dk turns path conversion off, so hand docker Windows paths.
+  if command -v cygpath >/dev/null; then
+    dk build -f "$(cygpath -m "$reader/Dockerfile")" -t "$IMAGE" "$(cygpath -m "$root")"
+  else
+    dk build -f "$reader/Dockerfile" -t "$IMAGE" "$root"
+  fi
 fi
 
 mkdir -p "$SMOKE_TMP"

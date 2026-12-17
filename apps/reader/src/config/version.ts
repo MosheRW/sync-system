@@ -5,4 +5,4 @@
  * `CHANGELOG.md`; a test keeps it equal to `package.json`; a constant works
  * in both the Vite and the server build.
  */
-export const READER_VERSION = '1.0.0';
+export const READER_VERSION = '1.1.0';

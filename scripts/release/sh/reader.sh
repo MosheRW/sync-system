@@ -3,7 +3,7 @@
 # Sourced by release.sh, never run.
 
 # The issues that block a reader release; edit by PR (empty: none).
-READER_BLOCKERS="27 28"
+READER_BLOCKERS=""
 
 # --- live run -----------------------------------------------------------------
 
@@ -283,7 +283,7 @@ reader_dry_run() {
   say "Reader dry run of $RV at $RM ($BRANCH), in $REL"
   skip 'R0 (first reader release)'
   reader_version_guard "$RM"
-  skip "R1: the blocker issues ($READER_BLOCKERS) and the tag reader-v$RV"
+  skip "R1: the blocker issues (${READER_BLOCKERS:-none}) and the tag reader-v$RV"
   build_container
   r3_check_image
   skip 'R4: registry logins and the push'

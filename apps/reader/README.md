@@ -84,9 +84,11 @@ For the reader and the sync server on one domain behind nginx with Let's
 Encrypt (the reader connects to `wss://<domain>/ws`), use the production
 compose: see [`docs/production.md`](../../docs/production.md).
 
-**Release status:** the first image, `1.0.0` (git tag `reader-v1.0.0`), is
-published only after #27 and #28 are closed. Until then, build it locally
-with `docker compose up --build reader` (see [Run](#run)).
+**Releases:** each reader version has a git tag `reader-vX.Y.Z` and a
+section in [`CHANGELOG.md`](CHANGELOG.md) (read its upgrade notes before
+moving to a new minor or major). The version on `main` may be ahead of the
+newest published image until the maintainer releases it; to run `main`,
+build it locally with `docker compose up --build reader` (see [Run](#run)).
 
 Tags: `X.Y.Z`, `X.Y`, `X` and `latest`, each for `linux/amd64` and
 `linux/arm64`. The reader's `latest` is the reader's newest release, not the
@@ -103,11 +105,11 @@ docker run -d --name reader --restart unless-stopped \
   --read-only --cap-drop ALL --security-opt no-new-privileges \
   -e READER_SYNC_URL=wss://sync.example.org/ws \
   -e READER_SYNC_API_KEY='<the reader app key from the sync server apps file>' \
-  ghcr.io/mosherw/sync-system-reader:1.0.0
+  ghcr.io/mosherw/sync-system-reader:1.1.0
 ```
 
 The same from Docker Hub: replace the last line with
-`docker.io/moshewin/sync-system-reader:1.0.0`. Without any `-e` the image
+`docker.io/moshewin/sync-system-reader:1.1.0`. Without any `-e` the image
 starts the library of bundled books with groups off.
 
 - **Settings.** Every setting is an environment variable, all optional:

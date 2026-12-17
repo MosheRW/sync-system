@@ -645,10 +645,10 @@ the packages: the tag and the image push run on the host, the checks run
 in the build container with no credential. Only the maintainer runs it;
 agents never tag, push an image or create a release.
 
-**Blocked:** do not release the reader image until #27 and #28 are closed.
-R1 enforces it (`READER_BLOCKERS` in `scripts/release/sh/reader.sh`); for a
-later release, edit that list in a reviewed PR to the issues that block it,
-or leave it empty.
+**Blocked:** list the issues that must be closed before this reader
+release in `READER_BLOCKERS` (in `scripts/release/sh/reader.sh`, edited in
+a reviewed PR), or leave it empty; R1 enforces the list. 1.0.0 waited for
+#27 and #28 (both closed); 1.1.0 has none.
 
 The reader version is bumped by hand in a reviewed PR before this section
 is run: `apps/reader/package.json`, `READER_VERSION` in

@@ -573,7 +573,10 @@ describe('RELEASING.md prose around release.sh (#200; was the load-bearing lines
 
   it('describes the reader release through the script (#77, ADR 0023, Gate 1 decision 4)', () => {
     const reader = flat(section('Reader image release', '##'));
-    expect(reader).toMatch(/do not release the reader image until #27 and #28 are closed/i);
+    expect(reader).toContain(
+      'list the issues that must be closed before this reader release in `READER_BLOCKERS`',
+    );
+    expect(reader).toContain('or leave it empty; R1 enforces the list.');
     expect(reader).toContain('`READER_BLOCKERS`');
     expect(reader).toContain('bash scripts/release/release.sh reader --version X.Y.Z');
     expect(reader).toContain('`$HOME/sync-release-reader-$RV`');
@@ -755,15 +758,17 @@ describe('release candidate 1.1.0 (AC48, AC49)', () => {
     expect(changelog).toMatch(/^## 1\.0\.0$/m);
   });
 
-  it('keeps the reader private at its own 1.0.0, outside the group (ADR 0023 B1)', () => {
-    expect(manifest('apps/reader').version).toBe('1.0.0');
+  it('keeps the reader private at its own 1.1.0, outside the group (ADR 0023 B1)', () => {
+    expect(manifest('apps/reader').version).toBe('1.1.0');
     expect(manifest('apps/reader').private).toBe(true);
     expect(read('apps/reader/src/config/version.ts')).toMatch(
-      /^export const READER_VERSION = '1\.0\.0';$/m,
+      /^export const READER_VERSION = '1\.1\.0';$/m,
     );
     const changelog = read('apps/reader/CHANGELOG.md');
     expect(changelog).toMatch(/^# @mosherw\/sync-system-reader$/m);
+    expect(changelog).toMatch(/^## 1\.1\.0$/m);
     expect(changelog).toMatch(/^## 1\.0\.0$/m);
+    expect(changelog).not.toMatch(/^## Unreleased$/m);
     const config = JSON.parse(read('.changeset/config.json')) as {
       fixed: string[][];
       ignore: string[];
@@ -1518,7 +1523,7 @@ describe('release.sh code (#200, migrated from the RELEASING.md blocks, C11)', (
   });
 
   it('the reader: blockers, a checked commit of origin/main, the version files (L1, control 4)', () => {
-    expect(read('scripts/release/sh/reader.sh')).toMatch(/^READER_BLOCKERS="27 28"$/m);
+    expect(read('scripts/release/sh/reader.sh')).toMatch(/^READER_BLOCKERS="[0-9 ]*"$/m);
     const tag = text('r1_tag');
     expect(tag).toContain('BLOCKERS="$READER_BLOCKERS"');
     expect(tag).toContain('gh issue view "$n" --json state,stateReason');
