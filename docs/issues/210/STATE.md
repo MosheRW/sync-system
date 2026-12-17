@@ -5,8 +5,8 @@
 - PR: #213
 - Plan approved by user: yes (Gate 2, 2026-12-16)
 - Security-sensitive: no
-- Review rounds: 2
-- Last updated by: engineer
+- Review rounds: 3
+- Last updated by: qa
 ## Model log
 - pm grooming: sonnet (default) → DONE
 - architect plan: opus (NEXT_MODEL from pm) → DONE
@@ -15,8 +15,10 @@
 - engineer fix: opus (rule: fix round) → DONE
 - qa review r2: opus (rule: round 2) → PASS
 - engineer fix r2: opus (rule: fix round) → DONE
+- qa review r3: opus (rule: round 3) → PASS
 ## QA verdict
 - Round 2 (f4a9861): PASS. `pnpm audit` clean; reader 2993 tests, scripts 192, release-files, lint, typecheck, build pass; `release.sh reader --dry-run` passed; mounted-resources smoke PASS, peak 166 MiB. The hand-edited lockfile stays byte-identical after `pnpm install --lockfile-only`. The `"use client"` MODULE_LEVEL_DIRECTIVE build warnings were already on origin/main. Advisories: the smoke's own build fails in Git Bash without `IMAGE=` (already on main); no server changeset for semver 7.8.6.
+- Round 3 (14c5bd8, delta 700afab..HEAD): PASS. Mounted-resources smoke without `IMAGE=` in Git Bash builds and passes (cgroup peak 176 MiB, gate 200); the `cygpath` branch is skipped when `cygpath` is absent (Linux path unchanged); `pnpm changeset status` (server stays minor), root lint, scripts 192/192, release-files 89 (+2 skipped), reader 2993 (+4 skipped) pass; all 20 commits signed. Advisory: `.changeset/semver-ghsa.md` says semver parses only operator config, the server's own version and the Redis version, but `apps/sync-server/src/ws/handshake.ts:53-56` also parses the client-sent `hello.appVersion` (after API-key check, capped at 64 chars).
 
 ## Gate 2 decisions (user, 2026-12-16)
 - Version **1.1.0** (Option A, minor); chunk 5 records in `docs/versioning.md` that a new look is minor.
